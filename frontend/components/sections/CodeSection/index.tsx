@@ -351,6 +351,7 @@ export const CodeSection = container((props: {
                             key={store.activeTabPath}
                             value={store.fileContents.get(store.activeTabPath) ?? ""}
                             fontSize={store.editorFontSize}
+                            onFontSizeChange={store.setEditorFontSize}
                             onChange={(v: string) => { if (store.activeTabPath) store.setFileContent(store.activeTabPath, v); }}
                         />
                     </Suspense>

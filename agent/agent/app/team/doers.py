@@ -394,13 +394,22 @@ class DoerOps:
             raise RuntimeError(f"task {task.id} has no folder")
         sid = (self._doers.get(member_id) or {}).get(task.id)
         session = self._session(sid)
+        missing = not os.path.isdir(folder)
+        if missing and task.id != GENERIC:
+            # Its folder went missing: made anew on its last handed-in change before the doer runs in it.
+            await self._doer_worktree(await self._get_container(), member_id, task.id)
+            self._log(member_id, "doer_folder_recreated", task=task.id, path=folder)
         if session is None:
             if task.id == GENERIC:
                 task = await self._reset_generic_folder(member_id)
+                folder = self._worktree_path(task)
             session = await self._new_doer_session(pm, task, folder)
             await session._get_infra_session()
             return session, True
         rt = self._doer_rt(session.id)
+        if missing and task.id == GENERIC:
+            rt.fresh_next, rt.folder_clean = True, False  # a fresh start makes a new generic folder at the branch
+            self._log(member_id, "doer_folder_missing", task=task.id, path=folder)
         cm = self._catalog_member(member_id)
         if session.cwd != folder:  # a new folder (the generic task reset, a task from before fixed folders)
             reason = "folder"
@@ -411,11 +420,12 @@ class DoerOps:
         else:
             reason = self._doer_stale(session, rt)
         if not reason:
-            if session._infra_session is not None and session._engine_generation == rt.seeded_generation:
+            if session._infra_session is not None and session._engine_generation == rt.seeded_generation and not missing:
                 return session, False  # its process still runs (e.g. items one after another)
             self._apply_doer_settings(pm, session)
-            if session._infra_session is None or not session._resumed:
-                await session.restart_engine()  # a new process resumes its ACP session
+            if session._infra_session is None or not session._resumed or missing:
+                # A new process resumes its ACP session (a recreated folder: the old process still sat in the lost one).
+                await session.restart_engine()
             try:
                 await session._get_infra_session()
             except Exception:
@@ -435,6 +445,7 @@ class DoerOps:
                 rt.folder_clean = False
             else:
                 task = await self._reset_generic_folder(member_id)
+                folder = self._worktree_path(task)
         session.cwd = folder
         self._apply_doer_settings(pm, session)
         await session._persist()

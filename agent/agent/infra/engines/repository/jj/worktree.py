@@ -614,11 +614,18 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
         if root and os.path.realpath(root) != os.path.realpath(self.path) and os.path.isdir(os.path.join(root, ".jj")):
             raise ValueError(f"workspace s-{self.session_id} lives in {root}, not in {self.path}")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        kept_name = _KEPT_PREFIX + self.session_id
+        if root:
+            # Its folder went missing: work it had recorded is kept (forgotten, it would count as
+            # a commit), and becomes the new folder's working copy below.
+            logger.info("jj: workspace s-%s lost its folder %s: recreating it", self.session_id, self.path)
+            found = await jj.commits(self.SW)
+            if found and not found[0].empty and not await repo._local_bookmark_exists(kept_name):
+                await jj.bookmark_set(kept_name, change(found[0].change_id))
         try:
             await jj.workspace_forget(f"s-{self.session_id}")
         except JJError:
             pass
-        kept_name = _KEPT_PREFIX + self.session_id
         at = bookmark(kept_name) if await repo._local_bookmark_exists(kept_name) else ""
         if at:
             base = at

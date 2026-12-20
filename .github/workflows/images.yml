@@ -48,30 +48,3 @@ jobs:
           docker build -t "${PREFIX}-agent:${TAG}" -t "${PREFIX}-agent:latest" -f agent/Dockerfile agent
           docker push "${PREFIX}-agent:${TAG}"
           docker push "${PREFIX}-agent:latest"
-
-      # ── mrgr-backend ─────────────────────────────────────────────────────────
-      - name: Build mrgr-backend
-        run: |
-          PREFIX="${{ steps.meta.outputs.prefix }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-          docker build -t "${PREFIX}-backend:${TAG}" -t "${PREFIX}-backend:latest" backend
-          docker push "${PREFIX}-backend:${TAG}"
-          docker push "${PREFIX}-backend:latest"
-
-      # ── mrgr-frontend ────────────────────────────────────────────────────────
-      - name: Build mrgr-frontend
-        run: |
-          PREFIX="${{ steps.meta.outputs.prefix }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-          docker build -t "${PREFIX}-frontend:${TAG}" -t "${PREFIX}-frontend:latest" frontend
-          docker push "${PREFIX}-frontend:${TAG}"
-          docker push "${PREFIX}-frontend:latest"
-
-      # ── mrgr-notifications ───────────────────────────────────────────────────
-      - name: Build mrgr-notifications
-        run: |
-          PREFIX="${{ steps.meta.outputs.prefix }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-          docker build -t "${PREFIX}-notifications:${TAG}" -t "${PREFIX}-notifications:latest" notifications
-          docker push "${PREFIX}-notifications:${TAG}"
-          docker push "${PREFIX}-notifications:latest"
