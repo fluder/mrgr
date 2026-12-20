@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+    <title>mrgr</title>
+    <link rel="icon" type="image/png" href="/icon-192.png">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0d0d0d">
+    <!-- fetch the app bundle while Monaco loads; it still runs after Monaco (see below) -->
+    <link rel="preload" href="/main.js" as="script">
+    <script src="/config.js"></script>
+</head>
+<body>
+    <div id="application"></div>
+    <!-- Monaco comes prebuilt from monaco-editor/min (AMD). The app bundle uses the global
+         `monaco`, so main.js starts only after the editor has loaded; if the editor files
+         fail to load, a message is shown instead of a blank page. -->
+    <script>
+        function showEditorLoadError(what) {
+            var el = document.getElementById("application");
+            if (!el || el.getAttribute("data-load-error")) return;
+            el.setAttribute("data-load-error", "1");
+            el.style.cssText = "padding:24px;font:14px sans-serif;color:#ddd;white-space:pre-wrap";
+            el.textContent = "Editor files failed to load, reload the page.\n" + (what || "");
+        }
+    </script>
+    <script src="/vs/loader.js" onerror="showEditorLoadError(this.src)"></script>
+    <script>
+        if (typeof require === "function" && require.config) {
+            require.config({ paths: { vs: "/vs" } });
+            require(["vs/editor/editor.main"], function () {
+                var app = document.createElement("script");
+                app.src = "/main.js";
+                document.body.appendChild(app);
+            }, function (err) {
+                var mods = (err && (err.requireModules || (err.moduleId ? [err.moduleId] : null))) || [];
+                showEditorLoadError(mods.length ? mods.join(", ") : String((err && err.message) || err));
+            });
+        } else {
+            showEditorLoadError(location.origin + "/vs/loader.js");
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"repeat": 60, "steps": [
+      {"text": "Item pair {n} of 60: a text item."},
+      {"tool": "echo item {n}", "kind": "execute", "output": "tool item {n} of 60"}
+    ]},
+    {"text": "120 items written: past the 100 shown and the trim at 105."}
+  ]
+}

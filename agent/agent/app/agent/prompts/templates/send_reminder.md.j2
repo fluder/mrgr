@@ -1,0 +1,13 @@
+{#
+  Team member: its turn ended with a held draft or without answering someone who wrote to it (sent once).
+
+  Variables: drafts (list of .id, .to, .address), owed (list of .to, .address, .ids: their message ids)
+#}
+Your turn ended, but:
+{% for d in drafts %}
+- You have an unsent message to {{ d.to }} (draft {{ d.id }}). Send it as it is with `mrgr msg confirm {{ d.id }}`, or send the fixed text with `mrgr msg send {{ d.address }} '…'`. Otherwise it is sent as it is when this turn ends.
+{% endfor %}
+{% for o in owed %}
+- You did not answer {{ o.to }} (message {{ o.ids|join(", ") }}). Reply with `mrgr msg send {{ o.address }} '…'`, or run `mrgr msg ack {{ o.ids|first }}` if it needs no answer.
+{% endfor %}
+Do only that, then stop.

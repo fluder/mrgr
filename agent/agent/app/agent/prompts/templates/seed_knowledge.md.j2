@@ -1,0 +1,16 @@
+{#
+  Team member seed: the member's knowledge in this project (mrgr kb). Included by
+  member_seed.md.j2.
+  Variables: knowledge (.entries: .id, .kind, .text, .why, .from_user; .more: .id, .kind, .title; .count)
+#}
+## Your knowledge ({{ knowledge.count }} entr{{ "y" if knowledge.count == 1 else "ies" }})
+{% for e in knowledge.entries %}
+- #{{ e.id }} [{{ e.kind }}{% if e.from_user %}, from the user{% endif %}] {{ e.text }}{% if e.why %} — why: {{ e.why }}{% endif %}
+{% endfor %}
+{% if knowledge.more %}
+
+More entries (titles only; `mrgr kb search <words>` shows them):
+{% for e in knowledge.more %}
+- #{{ e.id }} [{{ e.kind }}] {{ e.title }}
+{% endfor %}
+{% endif %}

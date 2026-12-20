@@ -1,0 +1,23 @@
+.loading_overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1100;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.loading_overlay__spinner {
+    display: block;
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-accent);
+    border-radius: 50%;
+    animation: loading_overlay_spin 0.7s linear infinite;
+}
+
+@keyframes loading_overlay_spin {
+    to { transform: rotate(360deg); }
+}

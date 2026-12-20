@@ -1,0 +1,130 @@
+.milkdown_editor {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.milkdown_editor__toolbar {
+    flex: none;
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.25rem 0.5rem;
+    /* Keep clear of the Raw/Preview/Edit/Save overlay floating over the top-right corner. */
+    padding-right: 14.375rem;
+    background: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+    overflow-x: auto;
+}
+
+.milkdown_editor__tool_btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.25rem;
+    height: 2rem;
+    padding: 0 0.625rem;
+    font-size: 0.875rem;
+    color: var(--color-text);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    cursor: pointer;
+}
+
+@media (pointer: fine) {
+    .milkdown_editor__tool_btn:hover {
+        background: var(--color-bg-3);
+    }
+}
+
+.milkdown_editor__dialog_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.milkdown_editor__scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.milkdown_editor__doc {
+    outline: none;
+    min-height: 100%;
+    box-sizing: border-box;
+    /* .md_preview supplies typography; it is a scroll container there, here the wrapper scrolls */
+    overflow: visible;
+    white-space: pre-wrap;
+}
+
+/* List markers: the list item node carries its marker in data-label. */
+.milkdown_editor__doc li[data-label] {
+    position: relative;
+    list-style: none;
+}
+
+.milkdown_editor__doc li[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    right: 100%;
+    margin-right: 0.375rem;
+    color: var(--color-text-muted);
+}
+
+.milkdown_editor__doc li > p {
+    margin: 0;
+}
+
+/* Fill the scroll area so a click on blank space below the text lands in the editor. */
+.milkdown_editor__root {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.milkdown_editor__root > .milkdown {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.milkdown_editor__root .milkdown_editor__doc {
+    flex: 1;
+}
+
+/* A single newline inside a paragraph is stored as an inline break node that renders as a
+   space. Show it as a visible line break so the editor matches the lines as written. */
+.milkdown_editor__doc span[data-type="hardbreak"][data-is-inline="true"]::after {
+    content: "\A";
+}
+
+/* Compact: grows with the text up to a limit, for short inputs outside a pane (comments, descriptions). */
+.milkdown_editor--compact {
+    flex: none;
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    overflow: hidden;
+}
+
+.milkdown_editor--compact .milkdown_editor__toolbar {
+    padding-right: 0.5rem;
+}
+
+.milkdown_editor--compact .milkdown_editor__scroll {
+    flex: none;
+    max-height: 40vh;
+    padding: 0 0.5rem;
+}
+
+.milkdown_editor--compact .milkdown_editor__doc {
+    min-height: 4.5em;
+}
+
+.milkdown_editor__image {
+    max-width: 100%;
+    max-height: 15rem;
+    border-radius: 0.25rem;
+}

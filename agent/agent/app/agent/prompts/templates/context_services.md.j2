@@ -1,0 +1,4 @@
+Context deployment services (use the `mrgr` CLI: `mrgr deployment <env> status|logs|deploy|restart|stop <service>`):
+{% for ref in services %}
+- {{ ref.id }} in environment {{ ref.env }}: `mrgr deployment {{ ref.env | shquote }} logs {{ ref.id | shquote }}` (returns last 200 lines; add `--follow --for=<s>` to stream for <s> seconds)
+{% endfor %}

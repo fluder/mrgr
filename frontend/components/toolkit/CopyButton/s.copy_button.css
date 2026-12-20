@@ -1,0 +1,51 @@
+.copy_button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    padding: 0;
+    border: none;
+    border-radius: 0.1875rem;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    opacity: 0.6;
+}
+
+.copy_button:hover {
+    opacity: 1;
+    background-color: var(--color-bg-3);
+    color: var(--color-text);
+}
+
+.copy_button--copied,
+.copy_button--copied:hover {
+    opacity: 1;
+    color: var(--color-success);
+}
+
+/* Placed in the top right corner of a block */
+.copy_button--corner {
+    position: absolute;
+    top: 0.1875rem;
+    right: 0.1875rem;
+    background-color: var(--color-bg-2);
+}
+
+/* Hidden (layout kept) until the block is hovered or focused inside. On touch screens a tap on the block
+   gives it the sticky :hover state, so the button shows after a tap. */
+.copy_button--autohide {
+    opacity: 0;
+}
+
+*:hover > .copy_button--autohide,
+*:focus-within > .copy_button--autohide,
+.copy_button--autohide:focus-visible,
+.copy_button--autohide.copy_button--copied {
+    opacity: 0.8;
+}
+
+.copy_button--autohide:hover {
+    opacity: 1;
+}

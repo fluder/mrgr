@@ -1,0 +1,75 @@
+{#
+  What the agent is told about the user's review of the changes it handed in (a Review submit
+  or drop). Renders nothing when nothing concerns it (everything landed, no note).
+
+  Variables:
+    result     the review's result:
+      .comment   the user's comment on the returned changeset, or note on the landed one ("" if none)
+      .combined  decisions on the final version of files (all changes together):
+                 list of {path, decision ("approve" | "reject"), reason}
+      .outcomes  list of {change_id, title ('…'), outcome ("land" | "return" | "drop"), reason,
+                 change_files (files of the change),
+                 decisions: list of {path, decision ("approve" | "reject"), reason}}
+#}
+{% set returned = result.outcomes | selectattr("outcome", "equalto", "return") | list %}
+{% set dropped = result.outcomes | selectattr("outcome", "equalto", "drop") | list %}
+{% set landed = result.outcomes | selectattr("outcome", "equalto", "land") | list %}
+{% if landed and not returned and result.comment %}
+The user landed the changes you handed in, with a note:
+
+> {{ result.comment | replace("\n", "\n> ") }}
+{% endif %}
+{% if returned %}
+The user reviewed the changes you handed in and returned them to you as they are: nothing landed, and they are still handed in, with the same change ids (`mrgr worktree status` lists them).
+
+{% if result.comment %}
+The user's comment on the whole changeset:
+
+> {{ result.comment | replace("\n", "\n> ") }}
+
+{% endif %}
+{% if result.combined %}
+The user's decisions on the final version of files (all your changes together):
+
+{% for d in result.combined %}
+{% if d.decision == "reject" %}
+- ✗ `{{ d.path }}` — rejected: "{{ d.reason }}"
+{% else %}
+- ✓ `{{ d.path }}` — approved
+{% endif %}
+{% endfor %}
+
+{% endif %}
+The user's decisions, per change and file:
+{% for o in returned %}
+
+- `{{ o.change_id }}` {{ o.title }}
+{% set decisions = o.decisions %}
+{% for path in o.change_files %}
+{% set found = decisions | selectattr("path", "equalto", path) | list %}
+{% set d = found[0] if found else none %}
+{% if d and d.decision == "reject" %}
+  - ✗ `{{ path }}` — rejected: "{{ d.reason }}"
+{% elif d and d.decision == "approve" %}
+  - ✓ `{{ path }}` — approved
+{% else %}
+  - · `{{ path }}` — no decision
+{% endif %}
+{% endfor %}
+{% if not decisions | selectattr("decision", "equalto", "reject") | list %}
+  - {{ o.reason }}
+{% endif %}
+{% endfor %}
+
+Rework the changes in place, as the comment and the rejections ask: edit the files, hand the fix in (`mrgr worktree commit "<what it fixes>"`), then fold it into the change it fixes (`mrgr task squash . --change=<the fix's id> --into=<that change's id>`; in a team task, its task id instead of `.`). Leave approved changes alone: changing one resets its approval. When done, report to the user and stop.
+{% endif %}
+{% if dropped %}
+{% if returned %}
+
+{% endif %}
+The user dropped changes you handed in: removed for good (not in your workspace any more). Don't redo them:
+{% for o in dropped %}
+- {{ o.title }}{% if o.reason %} — "{{ o.reason }}"{% endif %}
+
+{% endfor %}
+{% endif %}

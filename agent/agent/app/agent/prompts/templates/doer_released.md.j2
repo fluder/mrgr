@@ -1,0 +1,26 @@
+{#
+  Doer: an item it ended with `mrgr submit --blocked` was released by its talker (spec 2.6); the
+  same doer session still holds the work up to the question. Written by mrgr.
+
+  Variables: item (str), task (.id, .title), release (.question, .answer), files (attachments.md.j2 rows),
+             note / note_at / note_by (the task note, only when it changed since this session got it)
+#}
+Your item {{ item }} (task **{{ task.id }}**) was on hold after your blocked submit. Your talker answered.
+
+Your question:
+{{ release.question }}
+
+The answer:
+{{ release.answer }}
+{% if files %}
+
+{% include "attachments.md.j2" %}{% endif %}
+
+Continue the item with this answer and end it with `mrgr submit "<result>"` (or `mrgr submit --blocked "…"` again if you still can't go on).
+{% if note %}
+
+**The task note changed** since your last item{% if note_by %} (by {{ note_by }}, {{ note_at }}){% endif %}:
+
+{{ note }}
+{% endif %}
+{% include "doer_kb_block.md.j2" %}

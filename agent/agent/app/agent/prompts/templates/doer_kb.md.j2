@@ -1,0 +1,7 @@
+{#
+  Doer: KB entries the talker pushed into the running turn (`mrgr queue kb <item> <id>… --now`).
+
+  Variables: kb (list of .id, .kind, .text, .why, .from_user), item (str)
+#}
+Your talker added knowledge for item {{ item }}; take it into account from now on:
+{% include "doer_kb_block.md.j2" %}

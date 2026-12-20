@@ -1,0 +1,292 @@
+*, *::before, *::after {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Root size: 16px * 1.1 (the default look) * user scale (--ui-scale, 1 = 100%). All sizes are rem. */
+html {
+    font-size: calc(16px * 1.1 * var(--ui-scale, 1));
+}
+
+body {
+    font-size: 0.9375rem;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    overscroll-behavior-y: none;
+}
+
+/* Default (Darcula) — also used when no data-theme is set */
+:root {
+    --color-bg: #232425;
+    --color-bg-2: #2f3032;
+    --color-bg-3: #393a3c;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(255,255,255,0.06);
+    --color-bg-secondary: rgba(255,255,255,0.04);
+    --color-border: #414245;
+    --color-text: #bbbbbb;
+    --color-text-muted: #808080;
+    --color-accent: #2f65ca;
+    --color-accent-hover: #4e80d9;
+    --color-input-bg: #2f3032;
+    --color-input-border: #414245;
+    --color-input-border-focus: #2f65ca;
+    --color-error: #f48771;
+    --color-danger: #e53e3e;  /* filled danger buttons; --color-error is too light under white text */
+    --color-success: #22c55e;
+    --color-warning: #c69026;
+    --color-on-accent: #ffffff;
+    --color-diff-add: #6ca35e;
+    --color-diff-del: #e05c5c;
+    --color-diff-modified: #e2c081;
+    /* Always-dark surface for TUI/process output so ANSI colors (designed
+       for dark backgrounds) render correctly even under light themes. */
+    --color-terminal-bg: #1b1c1d;
+    --color-terminal-text: #bbbbbb;
+}
+
+:root[data-theme="darcula"] {
+    --color-bg: #232425;
+    --color-bg-2: #2f3032;
+    --color-bg-3: #393a3c;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(255,255,255,0.06);
+    --color-bg-secondary: rgba(255,255,255,0.04);
+    --color-border: #414245;
+    --color-text: #bbbbbb;
+    --color-text-muted: #808080;
+    --color-accent: #2f65ca;
+    --color-accent-hover: #4e80d9;
+    --color-input-bg: #2f3032;
+    --color-input-border: #414245;
+    --color-input-border-focus: #2f65ca;
+    --color-error: #f48771;
+    --color-danger: #e53e3e;  /* filled danger buttons; --color-error is too light under white text */
+    --color-success: #22c55e;
+    --color-warning: #c69026;
+    --color-on-accent: #ffffff;
+    --color-diff-add: #6ca35e;
+    --color-diff-del: #e05c5c;
+    --color-diff-modified: #e2c081;
+    --color-terminal-bg: #1b1c1d;
+    --color-terminal-text: #bbbbbb;
+}
+
+:root[data-theme="dark"] {
+    --color-bg: #1e1e1e;
+    --color-bg-2: #252526;
+    --color-bg-3: #2d2d2d;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(255,255,255,0.06);
+    --color-bg-secondary: rgba(255,255,255,0.04);
+    --color-border: #3c3c3c;
+    --color-text: #d4d4d4;
+    --color-text-muted: #858585;
+    --color-accent: #007acc;
+    --color-accent-hover: #0098ff;
+    --color-input-bg: #3c3c3c;
+    --color-input-border: #3c3c3c;
+    --color-input-border-focus: #007fd4;
+    --color-error: #f14c4c;
+    --color-danger: var(--color-error);
+    --color-success: #22c55e;
+    --color-warning: #c69026;
+    --color-on-accent: #ffffff;
+    --color-diff-add: #6ca35e;
+    --color-diff-del: #e05c5c;
+    --color-diff-modified: #e2c081;
+    --color-terminal-bg: #181818;
+    --color-terminal-text: #d4d4d4;
+}
+
+:root[data-theme="monokai"] {
+    --color-bg: #272822;
+    --color-bg-2: #2e2f2a;
+    --color-bg-3: #3a3b35;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(255,255,255,0.06);
+    --color-bg-secondary: rgba(255,255,255,0.04);
+    --color-border: #3e3d32;
+    --color-text: #f8f8f2;
+    --color-text-muted: #75715e;
+    --color-accent: #a6e22e;
+    --color-accent-hover: #c8f050;
+    --color-input-bg: #3e3d32;
+    --color-input-border: #49483e;
+    --color-input-border-focus: #a6e22e;
+    --color-error: #f92672;
+    --color-danger: var(--color-error);
+    --color-success: #22c55e;
+    --color-warning: #c69026;
+    --color-on-accent: #272822;
+    --color-diff-add: #6ca35e;
+    --color-diff-del: #e05c5c;
+    --color-diff-modified: #e2c081;
+    --color-terminal-bg: #1e1f1a;
+    --color-terminal-text: #f8f8f2;
+}
+
+:root[data-theme="dracula"] {
+    --color-bg: #282a36;
+    --color-bg-2: #21222c;
+    --color-bg-3: #343746;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(255,255,255,0.06);
+    --color-bg-secondary: rgba(255,255,255,0.04);
+    --color-border: #44475a;
+    --color-text: #f8f8f2;
+    --color-text-muted: #6272a4;
+    --color-accent: #bd93f9;
+    --color-accent-hover: #cda8ff;
+    --color-input-bg: #44475a;
+    --color-input-border: #44475a;
+    --color-input-border-focus: #bd93f9;
+    --color-error: #ff5555;
+    --color-danger: var(--color-error);
+    --color-success: #22c55e;
+    --color-warning: #c69026;
+    --color-on-accent: #ffffff;
+    --color-diff-add: #6ca35e;
+    --color-diff-del: #e05c5c;
+    --color-diff-modified: #e2c081;
+    --color-terminal-bg: #1e1f29;
+    --color-terminal-text: #f8f8f2;
+}
+
+/* Phosphor: blue-black surfaces, soft white text, green accent. */
+:root[data-theme="phosphor"] {
+    --color-bg: #0d1017;
+    --color-bg-2: #151922;
+    --color-bg-3: #1d222c;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(255,255,255,0.06);
+    --color-bg-secondary: rgba(255,255,255,0.04);
+    --color-border: #262c36;
+    --color-text: #e6edf3;
+    --color-text-muted: #8f98a5;
+    --color-accent: #40b950;
+    --color-accent-hover: #5fd16e;
+    --color-input-bg: #1d222c;
+    --color-input-border: #2f3642;
+    --color-input-border-focus: #40b950;
+    --color-error: #f85149;
+    --color-danger: var(--color-error);
+    --color-success: #40b950;
+    --color-warning: #d29922;
+    --color-on-accent: #0d1017;
+    --color-diff-add: #4fb86a;
+    --color-diff-del: #e05c5c;
+    --color-diff-modified: #e2c081;
+    --color-terminal-bg: #090b10;
+    --color-terminal-text: #e6edf3;
+}
+
+:root[data-theme="light"] {
+    --color-bg: #ffffff;
+    --color-bg-2: #f3f3f3;
+    --color-bg-3: #e8e8e8;
+    --color-bg-1: var(--color-bg);
+    --color-bg-hover: rgba(0,0,0,0.05);
+    --color-bg-secondary: rgba(0,0,0,0.03);
+    --color-border: #d4d4d4;
+    --color-text: #1e1e1e;
+    --color-text-muted: #6e6e6e;
+    --color-accent: #005fb8;
+    --color-accent-hover: #0078d4;
+    --color-input-bg: #ffffff;
+    --color-input-border: #cecece;
+    --color-input-border-focus: #005fb8;
+    --color-error: #e51400;
+    --color-danger: var(--color-error);
+    --color-success: #1a7f37;
+    --color-warning: #9a6700;
+    --color-on-accent: #ffffff;
+    --color-diff-add: #2e7d32;
+    --color-diff-del: #c62828;
+    --color-diff-modified: #9a6700;
+    /* Light theme keeps a dark terminal surface on purpose. */
+    --color-terminal-bg: #1e1e1e;
+    --color-terminal-text: #d4d4d4;
+}
+
+ul, ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+button {
+    font-family: inherit;
+    font-size: inherit;
+    cursor: pointer;
+    border: none;
+    background: none;
+    padding: 0;
+}
+
+input {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+a {
+    color: var(--color-accent);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+/* VSCode-style scrollbars */
+::-webkit-scrollbar {
+    width: 0.6875rem;
+    height: 0.6875rem;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 0.6875rem;
+    border: 2px solid transparent;
+    background-clip: content-box;
+    min-height: 1.375rem;
+    min-width: 1.375rem;
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+    background-color: rgba(121, 121, 121, 0.4);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(121, 121, 121, 0.7) !important;
+}
+
+::-webkit-scrollbar-thumb:active {
+    background-color: rgba(121, 121, 121, 0.9) !important;
+}
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+}
+
+*:hover {
+    scrollbar-color: rgba(121, 121, 121, 0.4) transparent;
+}

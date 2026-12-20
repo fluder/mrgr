@@ -1,0 +1,11 @@
+fastapi[all]==0.115.5
+uvicorn[standard]==0.30.6
+pymongo==4.10.1
+nats-py
+pywebpush==2.0.3
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+-e ../_lib/api_interface
+-e ../_lib/common
+-e ../_lib/entity_stream

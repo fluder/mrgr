@@ -1,0 +1,19 @@
+{#
+  Team member: the answer to its first `mrgr msg send` of a turn to a recipient (the message is held).
+
+  Variables: id (draft id), to (recipient name), address (as the member wrote it),
+             tag (send.user | send.member), rules (list of str: the member's KB entries with that tag)
+#}
+NOT SENT YET: your message to {{ to }} is held as draft {{ id }}. Check it against your rules for these messages:
+{% if rules %}
+{% for r in rules %}
+
+{{ r }}
+{% endfor %}
+{% else %}
+(none yet: save them in your knowledge with `mrgr kb add --tag={{ tag }} "…"` or `mrgr kb update <id> --tag={{ tag }}`)
+{% endif %}
+
+Then either send it as it is: `mrgr msg confirm {{ id }}`
+or send the fixed text, which replaces the draft and goes out at once: `mrgr msg send {{ address }} '…'`
+Your later messages to {{ to }} in this turn go out directly.

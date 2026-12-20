@@ -1,0 +1,11 @@
+{#
+  Team member seed: the recent conversation, so a fresh session knows what was said last.
+  Included by member_seed.md.j2.
+
+  Variables: tail (list of .sender, .recipient, .text, .at), oldest first
+#}
+## Recent conversation (oldest first)
+
+{% for m in tail %}
+- [{{ m.at }}] {{ m.sender }} → {{ m.recipient }}: {{ m.text }}
+{% endfor %}

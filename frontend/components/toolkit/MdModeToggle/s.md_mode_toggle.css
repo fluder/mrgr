@@ -1,0 +1,32 @@
+.md_mode_overlay {
+    display: flex;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    overflow: hidden;
+}
+
+.md_mode_btn {
+    padding: 0.1875rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.6;
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+    transition: color 0.12s, background-color 0.12s;
+    user-select: none;
+}
+
+@media (pointer: fine) {
+    .md_mode_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.md_mode_btn--active {
+    color: var(--color-text);
+    background: var(--color-bg-3);
+}

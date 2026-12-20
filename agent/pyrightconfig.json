@@ -1,0 +1,6 @@
+{
+  "extraPaths": [
+    "../_lib/common",
+    "../_lib/api_interface"
+  ]
+}

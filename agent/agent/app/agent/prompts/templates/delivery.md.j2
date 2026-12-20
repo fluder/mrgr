@@ -1,0 +1,51 @@
+{#
+  Team member: the prompt that delivers inbox items to a member.
+
+  Variables:
+    member    .name
+    seed      str, the rendered seed ("" unless the session is fresh)
+    reminder  str, the rendered reminder ("" unless due)
+    items     list of rendered inbox items (str)
+    reactions list of teammates' reactions to messages of this member since its last delivery (.by, .emoji, .id, .text)
+    interrupted bool, its turn was interrupted for these messages (user, Telegram or --urgent)
+    continued bool, its turn was paused after a tool call so it takes these into account (soft steer)
+    from_user bool, at least one item comes from the user (or a Telegram person: "tg:<id>")
+#}
+{% if seed %}
+{{ seed }}
+
+---
+
+{% endif %}
+{% if reminder %}
+{{ reminder }}
+
+{% endif %}
+{% if interrupted %}
+You were interrupted by a new message; take it into account and continue your work.
+
+{% endif %}
+{% if continued %}
+mrgr paused your turn after your last tool call to pass you what arrived meanwhile. Continue what you were doing from where you stopped (don't redo finished steps), taking it into account.
+
+{% endif %}
+{% if items|length == 1 %}
+You have a new message:
+{% elif items %}
+You have {{ items|length }} new messages:
+{% endif %}
+
+{% for item in items %}
+{{ item }}
+
+{% endfor %}
+{% if reactions %}
+Reactions since your last turn (nothing to answer):
+{% for r in reactions %}
+- {{ r.emoji }} by {{ r.by }} on message {{ r.id }} "{{ r.text }}"
+{% endfor %}
+
+{% endif %}
+{% if from_user %}
+(Your final answer of this turn goes to nobody: answer with `mrgr msg send <name|user|tg:id> "…"`, or `mrgr msg ack <id>` if a message needs no answer.)
+{% endif %}

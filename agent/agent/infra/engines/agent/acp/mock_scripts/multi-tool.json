@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {"thought": "Planning several tool calls.", "rate": 2},
+    {"text": "I'll look around first."},
+    {"tool": "Read README.md", "kind": "read", "input": {"file_path": "README.md"}, "output_lines": 15, "output_line": "README line {i}", "duration": 0.5},
+    {"tool": "grep -rn TODO .", "kind": "execute", "output_lines": 12, "output_line": "src/file_{i}.py:{i}: TODO something", "rate": 8},
+    {"tool": "Search for config files", "kind": "search", "output": "config/app.yml\nconfig/db.yml", "duration": 0.8},
+    {"text": "Now an edit."},
+    {"tool": "Edit notes.txt", "kind": "edit", "input": {"file_path": "notes.txt"}, "diff": {"path": "notes.txt", "old": "one\ntwo\nthree\n", "new": "one\n2\nthree\nfour\n"}, "duration": 0.7},
+    {"tool": "make test", "kind": "execute", "output": "1 test failed: test_example", "duration": 1.5, "status": "failed"},
+    {"tool": "make test", "kind": "execute", "output_lines": 5, "output_line": "test {i} passed", "rate": 5},
+    {"text": "Done: read, search, edit, one failed and one passing command."}
+  ]
+}

@@ -1,0 +1,90 @@
+// GENERATED FILE -- do not edit by hand.
+// Regenerate with `npm run codegen:stores` (see frontend/package.json).
+// Source: {{ spec.source_module }}.{{ spec.name }}
+{% if spec.kind == "enum" %}
+
+export type {{ spec.name }} = {% for value in spec.enum_values %}"{{ value }}"{% if not loop.last %} | {% endif %}{% endfor %};
+{% elif spec.kind == "value" %}
+{% for imp in spec.imports %}
+{% if imp.kind == "enum" %}
+import { {{ imp.name }} } from "./{{ imp.name }}.generated";
+{% else %}
+import { {{ imp.name }}Data } from "./{{ imp.name }}.generated";
+{% endif %}
+{% endfor %}
+
+// Plain nested model, not @observable -- never stamped with _entity_class_name
+// at runtime, so wrapEntity() can't turn this into a Store. Data shape only.
+export interface {{ spec.name }}Data {
+{% for f in spec.fields %}
+    {{ f.name }}: {{ f.ts_type }}{% if f.optional %} | null{% endif %};
+{% endfor %}
+}
+{% else %}
+
+import { makeObservable, observable } from "mobx";
+import { applyJsonPatch, JsonPatchOp } from "@/app_store/rpc/json_patch";
+import { AgentTransport, callRpc } from "@/app_store/rpc/rpc";
+import { registerEntity, wrapEntity } from "@/app_store/rpc/entity";
+{% for imp in spec.imports %}
+{% if imp.kind == "enum" %}
+import { {{ imp.name }} } from "./{{ imp.name }}.generated";
+{% elif imp.kind == "value" %}
+import { {{ imp.name }}Data } from "./{{ imp.name }}.generated";
+{% else %}
+import { {{ imp.name }}Data, {{ imp.name }}Store } from "./{{ imp.name }}.generated";
+{% endif %}
+{% endfor %}
+
+export interface {{ spec.name }}Data {
+    // Stamped onto every @observable model's dump at runtime (see
+    // common._ObservableMixin._serialize_with_tag) -- tells wrapEntity which
+    // generated Store class this value belongs to. Never sent by a client.
+    _entity_class_name: "{{ spec.name }}";
+{% for f in spec.fields %}
+    {{ f.name }}: {{ f.ts_type }}{% if f.optional %} | null{% endif %};
+{% endfor %}
+}
+
+export class {{ spec.name }}Store {
+    readonly _entity_class_name = "{{ spec.name }}" as const;
+{% for f in spec.fields %}
+    {{ f.name }}: {{ f.store_ts_type }}{% if f.optional %} | null{% endif %};
+{% endfor %}
+    private _transport: AgentTransport;
+    private _chainPath: string[];
+
+    constructor(data: {{ spec.name }}Data, transport: AgentTransport, chainPath: string[] = []) {
+        this._transport = transport;
+        this._chainPath = chainPath;
+{% for f in spec.fields %}
+{% if f.is_dict_of_entities %}
+        this.{{ f.name }} = Object.fromEntries(
+            Object.entries(data.{{ f.name }} ?? {}).map(([key, val]) => [
+                key, wrapEntity(val, transport, [...chainPath, "{{ f.name }}", key]),
+            ])
+        ) as {{ f.store_ts_type }};
+{% else %}
+        this.{{ f.name }} = wrapEntity(data.{{ f.name }}, transport, [...chainPath, "{{ f.name }}"]){% if f.optional %} ?? null{% endif %};
+{% endif %}
+{% endfor %}
+        makeObservable(this, {
+{% for f in spec.fields %}
+            {{ f.name }}: observable,
+{% endfor %}
+        });
+    }
+
+    applyPatch(op: JsonPatchOp): void {
+        applyJsonPatch(this, op);
+    }
+{% for m in spec.methods %}
+
+    async {{ m.name }}({% for p in m.params %}{{ p.name }}{% if p.ts_optional %}?{% endif %}: {{ p.ts_type }}{% if p.optional %} | null{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "{{ m.name }}", [{% for n in m.positional %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}], {{ '{' }}{% for n in m.keyword %}{{ n }}: {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}{{ '}' }});
+    }
+{% endfor %}
+}
+
+registerEntity("{{ spec.name }}", {{ spec.name }}Store{% if spec.rpc_key %}, "{{ spec.rpc_key }}"{% endif %});
+{% endif %}

@@ -1,0 +1,132 @@
+"""The team settings, declared once.
+
+Every tunable value of a team is one `Setting` below: validation, the rows of the settings
+dialogs and `mrgr team settings` are derived from it. A new tunable value = a new entry here,
+not a number in the code (spec 1.3).
+
+Levels (spec 2): "team" values live with the team (shared by all its projects; Sessions
+settings may be overridden per member), "project" values with the team in one project.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from pydantic import BaseModel
+
+
+class SettingError(ValueError):
+    """A value a setting doesn't allow; the message is shown at the setting's row."""
+
+    def __init__(self, key: str, message: str) -> None:
+        super().__init__(message)
+        self.key = key
+
+
+class Setting(BaseModel):
+    key: str
+    level: str                     # team | project
+    group: str                     # team: General | Talker | Doer; project: General | Budget
+    name: str
+    desc: str
+    kind: str = "num"              # num (whole numbers) | text
+    default: int | str
+    unit: str = ""
+    min: Optional[int] = None
+    max: Optional[int] = None
+    member_override: bool = False  # a member may have its own value (team Sessions settings)
+    needs_restart: bool = False    # read when a session starts: changes reach a fresh session (spec 4.5)
+
+
+def _team(key: str, group: str, name: str, desc: str, default: int, unit: str = "", min: int = 0,
+          max: Optional[int] = None, needs_restart: bool = False) -> Setting:
+    return Setting(key=key, level="team", group=group, name=name, desc=desc, default=default, unit=unit,
+                   min=min, max=max, member_override=True, needs_restart=needs_restart)
+
+
+def _project(key: str, group: str, name: str, desc: str, default: int, unit: str = "", min: int = 0,
+             max: Optional[int] = None) -> Setting:
+    return Setting(key=key, level="project", group=group, name=name, desc=desc, default=default, unit=unit,
+                   min=min, max=max)
+
+
+SETTINGS: list[Setting] = [
+    # -- team, Sessions: General --
+    _team("rotate_tokens", "General", "Rotation: context size",
+          "A session whose context grows past this starts fresh with a seed.", 120, "k tokens", min=10),
+    _team("rotate_percent", "General", "Rotation: % of the context window",
+          "…or past this share of the agent's context window, if that is smaller.", 60, "%", min=10, max=95),
+    _team("idle_restart_minutes", "General", "Idle restart",
+          "A session idle longer than this starts fresh at its next work (0 = never).", 55, "min"),
+    _team("interrupt_wait_seconds", "General", "Interrupt wait",
+          "How long a running tool call may delay an interrupt.", 600, "s"),
+    # -- team, Sessions: Talker --
+    _team("tail_items", "Talker", "Seed tail size",
+          "Recent conversation items in a fresh session's seed.", 20, "items", needs_restart=True),
+    _team("tail_text_chars", "Talker", "One message in the seed tail",
+          "A longer message in the seed's conversation tail is cut to this.", 1500, "characters", min=100,
+          needs_restart=True),
+    _team("reminder_tokens", "Talker", "Reminder interval",
+          "Context growth between two persona reminders.", 40, "k tokens", min=1),
+    _team("kb_seed_chars", "Talker", "KB size in the seed",
+          "Knowledge entries in a fresh session's seed; beyond it, titles only.", 8000, "characters",
+          needs_restart=True),
+    _team("reminder_note_chars", "Talker", "Reminder note size",
+          "Longest text of one reminder note (event or timed).", 500, "characters", min=50),
+    _team("timers_per_member", "Talker", "Timed reminders per member",
+          "How many timed reminders a member may have at once.", 20, "reminders"),
+    _team("idle_prompt_minutes", "Talker", "Idle prompt delay",
+          "How long a member waits idle with an empty inbox before the idle prompt (0 = right away).", 3, "min"),
+    _team("note_after", "Talker", "Turns before the state note",
+          "Turns of work before the idle prompt asks for a state note.", 5, "turns", min=1),
+    # -- team, Sessions: Doer (agentic-behavior spec 8.3) --
+    _team("task_note_tokens", "Doer", "Task note size",
+          "Longest task note (`mrgr task note`); a fresh doer of the task is seeded with it.", 10000, "tokens",
+          min=500),
+    _team("seed_comments", "Doer", "Task comments in the doer seed",
+          "The latest task comments a fresh doer session gets (older ones: `mrgr task show`).", 5, "comments",
+          needs_restart=True),
+    _team("pinned_kb_tokens", "Doer", "Pinned knowledge budget",
+          "Room for pinned KB entries, which go with every doer seed (`mrgr kb pin`).", 2000, "tokens"),
+    _team("doer_sessions_listed", "Doer", "Finished doer sessions listed",
+          "Finished doer sessions shown in the member's Doer view, besides the open ones.", 5, "sessions"),
+    # -- project --
+    _project("rounds_limit", "General", "Rounds limit",
+             "Messages between two members without a message from the user; more wait for the user.", 6,
+             "messages", min=1),
+    _project("idle_alert_seconds", "General", "Idle alert",
+             "How long a member may sit idle holding others' tasks before their owners hear.", 600, "s"),
+    _project("budget_warn_percent", "Budget", "Warning threshold",
+             "Share of a daily token limit at which the team is warned.", 80, "%", min=1, max=100),
+]
+
+BY_KEY: dict[str, Setting] = {s.key: s for s in SETTINGS}
+
+
+def setting(key: str) -> Setting:
+    try:
+        return BY_KEY[key]
+    except KeyError:
+        raise SettingError(key, f"no setting {key!r}") from None
+
+
+def validate(key: str, value) -> int | str:
+    """The value as stored for the setting, or SettingError."""
+    s = setting(key)
+    if s.kind == "text":
+        return str(value if value is not None else "")
+    try:
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValueError
+        number = int(str(value).strip()) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError):
+        raise SettingError(key, f"{s.name}: a whole number is needed") from None
+    if s.min is not None and number < s.min:
+        raise SettingError(key, f"{s.name}: at least {s.min}" + (f" {s.unit}" if s.unit else ""))
+    if s.max is not None and number > s.max:
+        raise SettingError(key, f"{s.name}: at most {s.max}" + (f" {s.unit}" if s.unit else ""))
+    return number
+
+
+def declaration() -> list[dict]:
+    """The list served to the UI: one dict per setting, the fields of ``Setting``."""
+    return [s.model_dump() for s in SETTINGS]

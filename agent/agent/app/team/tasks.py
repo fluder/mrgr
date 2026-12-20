@@ -1,0 +1,1171 @@
+"""Tasks of a project's team: a task is the name of a piece of work with
+its owner, assignee and holder; the holder's task worktree has its code. Task events reach the
+inboxes of the people involved; delivery puts the task's changes into the user's Review."""
+from __future__ import annotations
+
+from common.tracing import traced
+import asyncio
+import logging
+import os
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field
+
+from agent.shared.types import Attachment
+from agent.shared.types.repository import chain_conflict_note
+
+from . import storage
+from agent.shared.exposure import ui_exposed
+
+logger = logging.getLogger(__name__)
+
+USER = "user"
+_TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_FILE_REF = re.compile(r"\battachment:(\d+)\b")  # `attachment:N` in a text posted with files
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _age_text(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    if minutes < 120:
+        return f"{minutes} min"
+    hours = minutes // 60
+    return f"{hours} h" if hours < 48 else f"{hours // 24} days"
+
+
+class TaskEntry(BaseModel):
+    at: str
+    actor: str                    # member id, "user" or "mrgr"
+    event: str                    # created | assigned | started | comment | transferred | done |
+                                  # delivered | withdrawn | returned | landed | dropped | restored |
+                                  # rewritten | merged | closed | owner | described | edited |
+                                  # paused | resumed
+    text: str = ""
+    commits: list[str] = Field(default_factory=list)  # dropped: the commits, so they can be restored
+    attachments: list[Attachment] = Field(default_factory=list)  # comment: its files (attachments.py store)
+    edited_at: str = ""           # comment: when its author last edited it ("" = never)
+
+
+class TeamTask(BaseModel):
+    id: str
+    title: str = ""
+    ref: str = ""
+    parent: Optional[str] = None
+    owner: str = USER             # member id or "user"
+    assignee: Optional[str] = None
+    holder: Optional[str] = None  # member whose worktree has the work now
+    watchers: list[str] = Field(default_factory=list)
+    worktree: Optional[str] = None  # id of the task's line of changes (jj chain) once started
+    delivered: bool = False
+    closed: bool = False
+    created_at: str = ""
+    history: list[TaskEntry] = Field(default_factory=list)
+    # Task description: what the task is about. Whoever may rename the task may set or replace it
+    # while the task is open: an `edited` history entry keeps each new text, earlier texts stay in
+    # the history (the versions). The note below is the latest state of the work.
+    description: str = ""
+    attachments: list[Attachment] = Field(default_factory=list)  # the description's files (attachments.py store)
+    # Task note (spec 3.3.1): the important information about the work (state, findings, what is
+    # left), written by whoever works on the task; a fresh doer of the task is seeded with it.
+    note: str = ""
+    note_at: str = ""
+    note_by: str = ""             # member id or "user"
+    # Paused: the task waits for the user's go (its reason; "" = not paused). While paused no
+    # doer work starts on it: queue add/release, start, assign and transfer are refused.
+    paused: str = ""
+    paused_at: str = ""
+    paused_by: str = ""           # member id or "user"
+
+
+# Who gets each event (besides watchers).
+def _recipients(task: TeamTask, event: str, extra: Optional[str] = None) -> list[str]:
+    who: list[Optional[str]] = []
+    if event == "assigned":
+        who = [task.assignee, task.holder if task.holder != task.assignee else None]
+    elif event == "started":
+        who = [task.owner]
+    elif event == "comment":
+        who = [task.holder or task.assignee, task.owner]
+    elif event == "transferred":
+        who = [extra, task.owner]
+    elif event in ("done", "delivered", "owner", "parent"):
+        who = [task.owner]
+    elif event in ("returned", "landed"):
+        who = [task.holder, task.owner]
+    elif event == "withdrawn":
+        who = [USER, task.owner]
+    elif event in ("dropped", "restored"):
+        who = [task.holder, task.owner]
+    elif event == "merged":
+        who = [task.owner]
+    elif event in ("renamed", "described", "edited"):
+        who = [task.owner, task.holder]
+    elif event in ("closed", "reopened", "paused", "resumed"):
+        who = [task.owner, task.holder, task.assignee]
+    out: list[str] = []
+    for w in [*who, *task.watchers]:
+        if w and w not in out:
+            out.append(w)
+    return out
+
+
+class TaskOps:
+    """Mixed into ProjectTeam: task storage, commands and Review integration."""
+
+    # -- commands (members via the CLI facade, the user via ui_* methods) ---------------
+
+    @ui_exposed
+    async def task_new(self, actor: str, task_id: str, title: str = "", ref: str = "",
+                       parent: Optional[str] = None, description: str = "", note: str = "") -> TeamTask:
+        return await self._task_new(actor, task_id, title, ref, parent, description, note=note)
+
+    @ui_exposed
+    async def task_start(self, member_id: str, task_id: str, title: str = "", ref: str = "",
+                         parent: Optional[str] = None, description: str = "", note: str = "") -> str:
+        """`note`: kept in the task's history (a new task's, else the start's)."""
+        if not any(t.id == task_id for t in self.tasks):
+            await self.task_new(member_id, task_id, title, ref, parent, description, note=note)
+            note = ""
+        task = self._task(task_id)
+        if task.closed:
+            raise ValueError(f"task {task_id} is closed (its owner or the user can reopen it: mrgr task reopen {task_id})")
+        await self._refuse_while_resolving(self._active_task(member_id), "task start")
+        self._refuse_paused(task)
+        if task.holder and task.holder != member_id:
+            raise ValueError(f"task {task_id} is held by {self._name(task.holder)}: ask them to transfer it to you")
+        if task.delivered:
+            raise ValueError(f"task {task_id} is delivered and waits for the user's review")
+        if task.holder != member_id:
+            task = await self._hold(member_id, task, note)
+        self._set_active(member_id, task)
+        await self._apply_active(member_id)
+        return self._worktree_path(task)
+
+    @ui_exposed
+    async def task_switch(self, member_id: str, task_id: str) -> str:
+        task = self._task(task_id)
+        if task.holder != member_id:
+            raise ValueError(f"you don't hold task {task_id}" + (f" ({self._name(task.holder)} does)" if task.holder else ""))
+        await self._refuse_while_resolving(self._active_task(member_id), "task switch")
+        self._set_active(member_id, task)
+        await self._apply_active(member_id)
+        return self._worktree_path(task)
+
+    @ui_exposed
+    async def task_assign(self, actor: str, task_id: str, assignee: str, note: str = "") -> None:
+        task = self._task(task_id)
+        self._refuse_paused(task)
+        target = self._resolve_party(assignee)
+        if target == USER:
+            raise ValueError("tasks are assigned to members")
+        task = task.model_copy(update={"assignee": target})
+        self._put_task(task)
+        await self._task_event(task, "assigned", actor, note)
+
+    @ui_exposed
+    async def task_done(self, member_id: str, task_id: str, note: str = "", hand_back: bool = False) -> str:
+        task = self._task(task_id)
+        if member_id not in (task.holder, task.assignee):
+            raise ValueError(f"only the holder or the assignee of task {task_id} reports it done")
+        await self._task_event(task, "done", member_id, note)
+        if hand_back and task.owner not in (USER, member_id) and task.holder == member_id:
+            await self.task_transfer(member_id, task_id, self._name(task.owner), note="handed back")
+            return f"reported done and transferred to {self._name(task.owner)}"
+        return "reported done"
+
+    @ui_exposed
+    async def task_own(self, actor: str, task_id: str, owner: str) -> None:
+        task = self._task(task_id)
+        if actor != task.owner and actor != USER:
+            raise ValueError("only the owner hands ownership over")
+        task = task.model_copy(update={"owner": self._resolve_party(owner)})
+        self._put_task(task)
+        await self._task_event(task, "owner", actor)
+
+    @ui_exposed
+    async def task_parent(self, actor: str, task_id: str, parent: Optional[str]) -> TeamTask:
+        """Set (or with parent=None clear) the story a task belongs to. Refuses loops."""
+        task = self._task(task_id)
+        if actor not in (task.owner, task.holder, USER):
+            raise ValueError("only the owner or the holder of a task changes its parent")
+        parent = (parent or "").strip() or None
+        if parent == task_id:
+            raise ValueError("a task can't be its own parent")
+        if parent:
+            self._task(parent)
+            seen: set[str] = set()
+            up: Optional[str] = parent
+            while up and up not in seen:
+                if up == task_id:
+                    raise ValueError(f"{parent} is inside {task_id}: that would make a loop")
+                seen.add(up)
+                up = next((t.parent for t in self.tasks if t.id == up), None)
+        if parent == task.parent:
+            return task
+        old = task.parent
+        task = task.model_copy(update={"parent": parent})
+        self._put_task(task)
+        return await self._task_event(task, "parent", actor, f"{old or 'none'} -> {parent or 'none'}")
+
+    @ui_exposed
+    async def task_watch(self, actor: str, task_id: str, watch: bool = True) -> None:
+        task = self._task(task_id)
+        watchers = [w for w in task.watchers if w != actor] + ([actor] if watch else [])
+        self._put_task(task.model_copy(update={"watchers": watchers}))
+        await self._save_tasks()
+
+    @ui_exposed
+    async def task_comment(self, actor: str, task_id: str, text: str) -> None:
+        await self._task_comment(actor, task_id, text)
+
+    @ui_exposed
+    async def task_edit_comment(self, actor: str, task_id: str, text: str = "", remove: bool = False) -> None:
+        """`mrgr task comment <id> --edit <text>` / `--remove`: the author edits (text replaced in place,
+        `edited_at` set) or removes (entry dropped) the task's latest comment; a newer comment by
+        anyone ends that. The comment's recipients are told; the history gets no new entry."""
+        text = (text or "").strip()
+        if not remove and not text:
+            raise ValueError("empty comment: give the new text, or --remove")
+        task = self._task(task_id)
+        i = next((i for i in range(len(task.history) - 1, -1, -1) if task.history[i].event == "comment"), None)
+        if i is None:
+            raise ValueError(f"task {task_id} has no comment")
+        entry = task.history[i]
+        if entry.actor != actor:
+            raise ValueError(f"the latest comment of task {task_id} is {self._party_name(entry.actor)}'s, not yours: "
+                             "only your own comment can be edited or removed, and only while no newer comment follows it")
+        history, at = list(task.history), _now()
+        if remove:
+            del history[i]
+        else:
+            kept = [a for a in entry.attachments if f"attachment:{a.id}" in text]
+            history[i] = entry.model_copy(update={"text": text, "attachments": kept, "edited_at": at})
+        task = task.model_copy(update={"history": history})
+        self._put_task(task)
+        await self._save_tasks()
+        event = "comment_removed" if remove else "comment_edited"
+        await self._notify_task_event(task, event, actor, self._event_text(task, event, actor, text, None),
+                                      at, _recipients(task, "comment"))
+
+    def task_files(self, task: TeamTask, folder: str, ignore: bool = False) -> dict:
+        """Read-only copies of the task's files (description, comments) in `folder`'s
+        `inbox/<key>/<name>` for `mrgr task show`: {"description": rows, <history index>: rows},
+        rows {name, size, path}. `ignore`: a task folder (inbox/.gitignore keeps them out of
+        handed-in changes). Blocking (file copies)."""
+        from agent.app import attachments as attachments_store
+        out: dict = {}
+        if not folder:
+            return out
+        parts = [("description", task.attachments)] + [(i, h.attachments) for i, h in enumerate(task.history)]
+        if not any(a for _, a in parts) or (ignore and not _ignore_inbox(folder)):
+            return out
+        store = self._attachments()
+        for key, atts in parts:
+            for a in atts:
+                try:
+                    path = store.deliver(a, folder, os.path.dirname(a.path))
+                except (OSError, ValueError):
+                    logger.warning("team: copying attachment %s of task %s failed", a.id, task.id, exc_info=True)
+                    continue
+                out.setdefault(key, []).append({"name": a.name, "size": attachments_store.human_size(a.size), "path": path})
+        return out
+
+    _HELD_MIN_AGE = 600  # seconds: tasks held longer than this are listed in the idle reminder
+
+    @ui_exposed
+    def task_note_read(self, member_id: str, task_id: str) -> dict:
+        task = self._note_task(member_id, task_id)
+        return {"task": task.id, "note": task.note, "at": task.note_at,
+                "by": self._party_name(task.note_by) if task.note_by else ""}
+
+    @ui_exposed
+    async def task_note_write(self, actor: str, task_id: str, text: str, doer_session: str = "") -> str:
+        """`mrgr task note <task> "<text>"`: replaces the task's note (spec 3.3.1). The member that
+        holds the task (talker or doer), its owner or the user write it; the generic task's note is
+        its member's own."""
+        task = self._note_task(actor, task_id)
+        text = (text or "").strip()
+        if actor != USER and actor not in (task.holder, task.owner):
+            raise ValueError(f"task {task.id} is held by {self._name(task.holder) if task.holder else 'nobody'}: "
+                             "only its holder or owner writes its note")
+        limit = self._setting("task_note_tokens", actor if actor != USER else task.holder)
+        if len(text) // 4 > limit:
+            raise ValueError(f"the note is about {len(text) // 4} tokens; the limit is {limit}: keep only what a "
+                             "fresh doer needs (state, findings, what is left)")
+        now = _now()
+        if task.id == "generic":
+            self._generic_notes[actor] = {"note": text, "at": now, "by": actor}
+            await self._persist()
+        else:
+            self._put_task(task.model_copy(update={"note": text, "note_at": now, "note_by": actor}))
+            await self._save_tasks()
+        if doer_session:
+            self._note_seen(doer_session, now)  # the doer that wrote it needn't get it back
+        self._log(actor if actor != USER else (task.holder or ""), "task_note", task=task.id, chars=len(text))
+        return f"task note of {task.id} saved ({len(text) // 4} of {limit} tokens)" if text else f"task note of {task.id} cleared"
+
+    @ui_exposed
+    async def task_rename(self, actor: str, task_id: str, title: str) -> None:
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("empty title")
+        task = self._task(task_id)
+        old = task.title
+        task = task.model_copy(update={"title": title})
+        self._put_task(task)
+        await self._save_tasks()
+        await self._task_event(task, "renamed", actor, f"{old!r} -> {title!r}")
+
+    async def task_set_description(self, actor: str, task_id: str, text: str, files: Optional[list[str]] = None) -> None:
+        """`mrgr task description <task> "<text>"` (and the UI): sets or replaces the description of an
+        open task; whoever may rename a task may. The first text is a `described` entry (or lives on the
+        task when given at creation), each replacement an `edited` entry: every version stays in the history."""
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("empty description")
+        task = self._task(task_id)
+        if task.closed:
+            raise ValueError(f"task {task_id} is closed: its description is not edited")
+        text, attached = await self._post_files(actor, text, files, task)
+        if not task.description:
+            task = task.model_copy(update={"description": text, "attachments": attached})
+            self._put_task(task)
+            await self._save_tasks()
+            await self._task_event(task, "described", actor, text)
+            return
+        kept = [a for a in task.attachments if f"attachment:{a.id}" in text and a.id not in {b.id for b in attached}]
+        history = task.history
+        if not any(h.event in ("described", "edited") for h in history):
+            # The text given at creation lives only on the task: keep it in the created entry.
+            history = [h.model_copy(update={"text": task.description, "attachments": task.attachments})
+                       if h.event == "created" and not h.text else h for h in history]
+        task = task.model_copy(update={"description": text, "attachments": kept + attached, "history": history})
+        self._put_task(task)
+        await self._save_tasks()
+        await self._task_event(task, "edited", actor, text, attachments=attached)
+
+    @ui_exposed
+    async def task_close(self, actor: str, task_id: str, note: str = "") -> None:
+        task = self._task(task_id)
+        if actor not in (task.owner, task.holder, USER):
+            raise ValueError("only the owner or the holder closes a task")
+        if task.worktree:
+            # A task whose workspace went missing has no work in progress (status() says 0 files):
+            # only its handed-in changes are checked then.
+            status = await self._worktree_status(task)
+            if status is not None and (status.handed_in or status.changes):
+                raise ValueError(f"task {task_id} has changes ({status.handed_in} handed in, {status.changes} not handed in): "
+                                 f"deliver them, drop them (`mrgr task drop {task_id}` by its doer), or discard them first")
+        await self._finish(task, actor, note)
+
+    @ui_exposed
+    async def task_reopen(self, actor: str, task_id: str, note: str = "") -> None:
+        """A closed task (e.g. a story) is open again; its next `task start` gives it a new worktree."""
+        task = self._task(task_id)
+        if not task.closed:
+            raise ValueError(f"task {task_id} is not closed")
+        if actor not in (task.owner, USER):
+            raise ValueError(f"only the owner ({self._party_name(task.owner)}) or the user reopens a task")
+        # _finish removed the closed task's worktree: drop the stale id so `task start` creates a new one.
+        task = task.model_copy(update={"closed": False, "delivered": False, "worktree": None})
+        self._put_task(task)
+        await self._task_event(task, "reopened", actor, note)
+
+    @ui_exposed
+    async def task_transfer(self, member_id: str, task_id: str, to: str, note: str = "") -> str:
+        task = self._task(task_id)
+        if task.holder != member_id:
+            raise ValueError(f"you don't hold task {task_id}")
+        self._refuse_paused(task)
+        await self._refuse_while_resolving(task, "transfer")
+        if task.delivered:
+            raise ValueError(f"task {task_id} is delivered and waits for the user's review")
+        target = self._member_by_name(to)
+        if target.member_id == member_id:
+            raise ValueError("that's you")
+        if not target.on:
+            raise ValueError(f"{target.name} is off in this project")
+        if self._doer_working(member_id, task_id):
+            raise ValueError(f"your doer is working on task {task_id}: wait for its `mrgr submit` "
+                             f"(or take its item out: `mrgr queue remove <item>`), then transfer")
+        status = await self._worktree_status(task)
+        if status is not None and status.changes:
+            raise ValueError(f"hand in your work first (`mrgr worktree commit \"…\"`): {status.changes} file(s) not handed in")
+        # The folder stays where it is: the sender's doer process goes first (its jail mounts it).
+        await self._release_doer(member_id, task_id)
+        task = task.model_copy(update={"holder": target.member_id})
+        self._put_task(task)
+        if self._active.get(member_id) == task_id:
+            self._set_active(member_id, None)
+            await self._apply_active(member_id)
+        await self._task_event(task, "transferred", member_id, note, extra=target.member_id)
+        return f"transferred to {target.name}; your doer no longer works on it, {target.name} continues from what you handed in"
+
+    @ui_exposed
+    async def task_deliver(self, member_id: str, task_id: str, note: str = "") -> str:
+        task = self._task(task_id)
+        if task.holder != member_id:
+            raise ValueError(f"you don't hold task {task_id}")
+        await self._refuse_while_resolving(task, "deliver")
+        status = await self._worktree_status(task)
+        if status is None or not status.handed_in:
+            raise ValueError("nothing handed in yet: hand in with `mrgr worktree commit \"…\"` first")
+        if status.changes:
+            raise ValueError(f"hand in the rest first: {status.changes} file(s) not handed in")
+        container = await self._get_container()
+        # Delivered again: the rework of changes returned to it is done, also when it went into
+        # the handed-in changes themselves (resolve, squash, describe) and no hand-in came.
+        await (await container.repo.worktree(task.worktree))._clear_returned()
+        await container.repo.set_task_visible(task.worktree, True)
+        task = task.model_copy(update={"delivered": True})
+        self._put_task(task)
+        await self._task_event(task, "delivered", member_id, note)
+        return f"delivered: {status.handed_in} change(s) wait in the user's Review"
+
+    @ui_exposed
+    async def task_changes(self, task: TeamTask) -> list[dict]:
+        """The task's handed-in changes still waiting (for `mrgr task show` / `drop`)."""
+        if not task.worktree or task.closed:
+            return []
+        container, ws = await self._task_session_ws(task)
+        # The changes and their conflicts are read together (one view).
+        conflicted: dict[str, list[str]] = {}
+        try:
+            conflicted = {c.change_id: c.files for c in await ws.read_chain_conflicts()}
+        except Exception:
+            logger.debug("team: conflict check of task %s failed", task.id, exc_info=True)
+            await ws.refresh()
+        changes = list(ws.commits.values())
+        return [{"id": c.change_id, "title": (c.description or "").splitlines()[0] if c.description else "",
+                 "files": [f.path for f in c.files], "conflicted": conflicted.get(c.change_id, [])} for c in changes]
+
+    @staticmethod
+    def _returned(task: TeamTask) -> bool:
+        """Whether the user returned changes of the delivered task since its last deliver: its
+        holder reworks them (doer work is taken) without a withdraw; the next deliver ends it."""
+        last = next((e.event for e in reversed(task.history) if e.event in ("delivered", "withdrawn", "returned")), "")
+        return last == "returned"
+
+    @ui_exposed
+    async def task_withdraw(self, member_id: str, task_id: str, note: str = "") -> str:
+        """Take a delivered task back from the user's Review (the holder only): it is in
+        progress again, with all its changes."""
+        task = self._task(task_id)
+        if task.holder != member_id:
+            raise ValueError(f"you don't hold task {task_id}")
+        if not task.delivered:
+            raise ValueError(f"task {task_id} is not delivered")
+        container = await self._get_container()
+        await container.repo.set_task_visible(task.worktree, False)
+        if container.workspace is not None:
+            if cs := await container.workspace.loaded_changeset(task.worktree):
+                await cs.forget_review()
+        task = task.model_copy(update={"delivered": False})
+        self._put_task(task)
+        await self._task_event(task, "withdrawn", member_id, note)
+        return (f"withdrawn: task {task_id} left the user's Review and is in progress with you again. "
+                "Hand in more work, transfer it or deliver it again (`mrgr task drop` deletes changes for good, content included)")
+
+    @ui_exposed
+    async def task_drop(self, member_id: str, task_id: str, changes: Optional[list[str]] = None, note: str = "") -> str:
+        """Remove handed-in changes of a task for good (the holder only, not while delivered).
+        No change ids: all of them."""
+        task = self._task(task_id)
+        if task.holder != member_id:
+            raise ValueError(f"you don't hold task {task_id}")
+        if task.delivered:
+            raise ValueError(f"task {task_id} is delivered: withdraw it first (`mrgr task withdraw {task_id}`)")
+        if not task.worktree:
+            raise ValueError(f"task {task_id} has no changes")
+        container, ws = await self._task_session_ws(task)
+        ids = list(dict.fromkeys(c.strip() for c in (changes or []) if c and c.strip()))
+        async with ws._rewriting():
+            await ws.refresh()
+            delivery = ws.changeset
+            before = list(delivery.commits.values())
+            if not before:
+                raise ValueError(f"task {task_id} has no handed-in changes")
+            first, *rest = ids or [c.change_id for c in before]
+            titles = await delivery.commit(first)._drop(strict=True, also=rest)
+        await ws.refresh()
+        after = set(ws.commits)
+        if container.workspace is not None:
+            container.workspace._schedule_refresh_soon()
+        # Commit ids stay in the history: jj keeps abandoned commits, so the user can bring one back.
+        gone = [c for c in before if c.change_id not in after]
+        text = ", ".join(f"{t} (commit {c.commit_id[:12]})" for t, c in zip(titles, gone)) if len(gone) == len(titles) else ", ".join(titles)
+        await self._task_event(task, "dropped", member_id, text + (f" — {note}" if note else ""),
+                               commits=[c.commit_id for c in gone])
+        return (f"dropped {', '.join(titles)}: deleted for good, their files are NOT in your folder any more; "
+                f"{len(after)} handed-in change(s) left in task {task_id}") + await self._conflicts_left(container, ws)
+
+    @ui_exposed
+    async def task_describe(self, member_id: str, task_id: str, change: str, text: str) -> str:
+        task, container, ws = await self._rewritable(member_id, task_id)
+        cid = await self._in_delivery(ws, "describe", change, text)
+        await self._after_rewrite(container)
+        await self._task_event(task, "rewritten", member_id, f"described {cid}: {text.strip()}", quiet=True)
+        return f"change {cid} described" + await self._conflicts_left(container, ws)
+
+    @ui_exposed
+    async def task_squash(self, member_id: str, task_id: str, change: str, into: str = "") -> str:
+        task, container, ws = await self._rewritable(member_id, task_id)
+        src, dst = await self._in_delivery(ws, "squash", change, into)
+        await self._after_rewrite(container)
+        await self._task_event(task, "rewritten", member_id, f"folded '{src}' into '{dst}'", quiet=True)
+        return f"folded '{src}' into '{dst}'" + await self._conflicts_left(container, ws)
+
+    @ui_exposed
+    async def task_split(self, member_id: str, task_id: str, change: str, paths: list[str], text: str) -> str:
+        task, container, ws = await self._rewritable(member_id, task_id)
+        result = await self._in_delivery(ws, "split", change, paths, text)
+        await self._after_rewrite(container)
+        await self._task_event(task, "rewritten", member_id, f"split {change}: '{text.strip()}' ({', '.join(paths)})", quiet=True)
+        return result + await self._conflicts_left(container, ws)
+
+    @ui_exposed
+    async def task_move(self, member_id: str, task_id: str, into: str, changes: Optional[list[str]] = None,
+                        note: str = "") -> str:
+        """Move handed-in changes (all without change ids) of a task to the end of another task's
+        changes, each keeping its message. The caller holds both (a task nobody holds yet, e.g.
+        just created, it takes); neither is delivered. A task left without changes is closed."""
+        into = (into or "").strip()
+        if not into:
+            raise ValueError("give the target task: --into=<task>")
+        if into == task_id:
+            raise ValueError("source and target are the same task")
+        src, container, src_ws = await self._rewritable(member_id, task_id)
+        dst = self._task(into)
+        if dst.closed:
+            raise ValueError(f"task {into} is closed")
+        if dst.delivered:
+            raise ValueError(f"task {into} is delivered: withdraw it first (`mrgr task withdraw {into}`)")
+        if dst.holder and dst.holder != member_id:
+            raise ValueError(f"task {into} is held by {self._name(dst.holder)}: ask them to transfer it to you")
+        if not dst.holder:
+            dst = await self._hold(member_id, dst)
+        _, dst_ws = await self._task_session_ws(dst)
+        ids = [c for c in (changes or []) if c and c.strip()]
+        async with src_ws._rewriting(dst_ws):
+            await src_ws.refresh()
+            await dst_ws.refresh()
+            delivery = src_ws.changeset
+            before = delivery.change_ids
+            titles = await delivery.move(ids, dst_ws.changeset)
+        await src_ws.refresh()
+        left = set(src_ws.commits)
+        await self._after_rewrite(container)
+        moved_ids = [c for c in before if c not in left]
+        moved = moved_ids
+        what = ", ".join(f"'{t}' ({c})" for t, c in zip(titles, moved)) + (f" — {note}" if note else "")
+        # Who followed the source follows the target now.
+        dst = self._task(into)
+        watchers = [w for w in [*dst.watchers, src.assignee, *src.watchers] if w and w != dst.holder]
+        dst = dst.model_copy(update={"watchers": list(dict.fromkeys(watchers))})
+        self._put_task(dst)
+        # commits: the moved change ids, so `dropped` here doesn't list them (they live on in <into>).
+        await self._task_event(self._task(task_id), "merged", member_id, f"into {into}: {what}", commits=moved_ids)
+        await self._task_event(dst, "merged", member_id, f"from {task_id}: {what}")
+        out = f"moved {len(moved)} change(s) of task {task_id} into task {into}: {', '.join(repr(t) for t in titles)}"
+        if not left:
+            status = await self._worktree_status(self._task(task_id))
+            if status is not None and status.changes:
+                return out + f"; task {task_id} has no handed-in changes left but {status.changes} file(s) not handed in, so it stays open"
+            if self._is_story(self._task(task_id)):
+                return out + f"; story {task_id} has no changes left and stays open"
+            await self._finish(self._task(task_id), member_id, f"merged into {into}")
+            return out + f"; task {task_id} had nothing left and is closed"
+        return out + f"; {len(left)} change(s) stay in task {task_id}"
+
+    @ui_exposed
+    async def task_lost(self, actor: str, task_id: str) -> list[dict]:
+        """Dropped changes of the task (they can be restored), newest first."""
+        task = self._task(task_id)
+        if actor != USER and task.holder != actor:
+            raise ValueError(f"you don't hold task {task_id}")
+        if not task.worktree:
+            return []
+        _, ws = await self._task_session_ws(task)
+        return [{**x, "dropped": True} for x in ws.state.lost()]
+
+    @ui_exposed
+    async def task_restore(self, actor: str, task_id: str, commits: Optional[list[str]] = None) -> str:
+        """Bring dropped changes back at the end of the task's changes. No commits: the ones of
+        the last drop."""
+        task, container, ws = await self._rewritable(actor, task_id)
+        wanted = [c.strip() for c in (commits or []) if c and c.strip()]
+        if not wanted:
+            last = next((h for h in reversed(task.history) if h.event == "dropped" and h.commits), None)
+            if last is None:
+                raise ValueError("no recorded drop to restore: give the commits (`mrgr task dropped "
+                                 f"{task_id}` lists what can be restored)")
+            wanted = list(last.commits)
+        lost = ws.state.lost()
+        ids = []
+        for w in wanted:
+            match = [x["commit_id"] for x in lost if x["commit_id"].startswith(w) or x["change_id"].startswith(w)]
+            if len(match) != 1:
+                raise ValueError(f"{w!r}: " + ("not among this task's dropped changes" if not match else "ambiguous"))
+            ids.append(match[0])
+        # Oldest first, so restored changes keep their original order.
+        order = {x["commit_id"]: i for i, x in enumerate(lost)}
+        ids.sort(key=lambda c: -order.get(c, 0))
+        titles = await ws._restore_commits(ids)
+        await self._after_rewrite(container)
+        await self._task_event(task, "restored", actor, ", ".join(f"'{t}'" for t in titles), commits=ids)
+        return f"restored {', '.join(repr(t) for t in titles)}: they are handed-in changes of task {task_id} again, in its folder"
+
+    @ui_exposed
+    def task_info(self, task: TeamTask) -> dict:
+        return {
+            "id": task.id, "title": task.title, "ref": task.ref, "parent": task.parent,
+            "owner": self._party_name(task.owner), "assignee": self._party_name(task.assignee) if task.assignee else "",
+            "holder": self._party_name(task.holder) if task.holder else "", "delivered": task.delivered,
+            "closed": task.closed, "watchers": [self._party_name(w) for w in task.watchers],
+            "folder": self._worktree_path(task) if task.holder else "",
+            "description": task.description, "created_at": task.created_at,
+            "note": task.note, "note_at": task.note_at, "note_by": self._party_name(task.note_by) if task.note_by else "",
+            "paused": task.paused, "paused_at": task.paused_at,
+            "paused_by": self._party_name(task.paused_by) if task.paused_by else "",
+        }
+
+    @ui_exposed
+    async def task_pause(self, actor: str, task_id: str, note: str) -> None:
+        """The task waits for the user's go: no doer work starts on it until `task resume`."""
+        task = self._task(task_id)
+        note = (note or "").strip()
+        if actor not in (task.owner, task.holder, USER):
+            raise ValueError("only the owner or the holder pauses a task")
+        if task.closed:
+            raise ValueError(f"task {task_id} is closed")
+        if task.paused:
+            raise ValueError(f"task {task_id} is already paused: {task.paused}")
+        if not note:
+            raise ValueError(f"say why: mrgr task pause {task_id} --note=\"<reason>\"")
+        task = task.model_copy(update={"paused": note, "paused_at": _now(), "paused_by": actor})
+        self._put_task(task)
+        await self._task_event(task, "paused", actor, note)
+
+    @ui_exposed
+    async def task_resume(self, actor: str, task_id: str, note: str = "") -> None:
+        task = self._task(task_id)
+        if actor not in (task.owner, task.holder, USER):
+            raise ValueError("only the owner or the holder resumes a task")
+        if not task.paused:
+            raise ValueError(f"task {task_id} is not paused")
+        task = task.model_copy(update={"paused": "", "paused_at": "", "paused_by": ""})
+        self._put_task(task)
+        await self._task_event(task, "resumed", actor, note)
+        if task.holder:
+            self._kick_doer(task.holder)  # its queued items of the task may go now
+
+    @ui_exposed
+    async def ui_set_task_description(self, task_id: str, text: str, attachments: Optional[list[str]] = None) -> None:
+        """Sets or (open tasks) replaces the description; `attachments`: images uploaded via
+        Project.begin_attachment, referenced in the text as attachment:N (N = 1-based place)."""
+        await self.task_set_description(USER, task_id, text, attachments)
+
+    # -- UI (the user) --------------------------------------------------------------------
+
+    @ui_exposed
+    async def ui_create_task(self, task_id: str, title: str, assignee: Optional[str] = None,
+                             description: str = "") -> None:
+        task = await self.task_new(USER, task_id, title, description=description)
+        if assignee:
+            await self.task_assign(USER, task.id, self._name(assignee))
+
+    @ui_exposed
+    async def ui_assign_task(self, task_id: str, member_id: str) -> None:
+        await self.task_assign(USER, task_id, self._name(member_id))
+
+    @ui_exposed
+    async def ui_comment_task(self, task_id: str, text: str, attachments: Optional[list[str]] = None) -> None:
+        """`attachments`: images uploaded via Project.begin_attachment, referenced in the text as
+        attachment:N (N = 1-based place)."""
+        await self._task_comment(USER, task_id, text, attachments)
+
+    @ui_exposed
+    async def ui_close_task(self, task_id: str, note: str = "") -> None:
+        await self.task_close(USER, task_id, note)
+
+    @ui_exposed
+    async def ui_pause_task(self, task_id: str, note: str) -> None:
+        await self.task_pause(USER, task_id, note)
+
+    @ui_exposed
+    async def ui_resume_task(self, task_id: str, note: str = "") -> None:
+        await self.task_resume(USER, task_id, note)
+
+    @ui_exposed
+    async def ui_reopen_task(self, task_id: str, note: str = "") -> None:
+        await self.task_reopen(USER, task_id, note)
+
+    @ui_exposed
+    async def ui_lost_changes(self, task_id: str) -> list[dict]:
+        return await self.task_lost(USER, task_id)
+
+    @ui_exposed
+    async def ui_restore_changes(self, task_id: str, commits: list[str]) -> str:
+        return await self.task_restore(USER, task_id, commits)
+
+    @ui_exposed
+    async def ui_drop_task(self, task_id: str, note: str = "") -> None:
+        """The user drops a task with all its work (handed in or not, delivered or not) and closes it."""
+        task = self._task(task_id)
+        if task.closed:
+            raise ValueError(f"task {task_id} is closed")
+        if task.worktree:
+            container = await self._get_container()
+            await container.repo.discard_task_worktree(task.worktree)
+            task = task.model_copy(update={"worktree": None})
+            self._put_task(task)
+        await self._finish(task, USER, "dropped with all its work" + (f": {note}" if note else ""))
+
+    @ui_exposed
+    async def ui_reset_generic(self, member_id: str) -> str:
+        """The user's reset button of a member's generic task (part D)."""
+        return await self.generic_reset(member_id, by=USER)
+
+    @ui_exposed
+    async def ui_watch_task(self, task_id: str, watch: bool = True) -> None:
+        await self.task_watch(USER, task_id, watch)
+
+    def _description_versions(self, task: TeamTask) -> list[tuple[Optional[int], TaskEntry]]:
+        """Every text the description had, oldest first, with its history index (None: the text given
+        at creation, never edited, lives only on the task)."""
+        out = [(i, h) for i, h in enumerate(task.history)
+               if h.event in ("described", "edited") or (h.event == "created" and h.text)]
+        if not out and task.description:
+            out = [(None, TaskEntry(at=task.created_at, actor=task.owner, event="created",
+                                    text=task.description, attachments=task.attachments))]
+        return out
+
+    # -- storage -------------------------------------------------------------------------
+
+    async def _load_tasks(self) -> None:
+        data = await asyncio.to_thread(storage.read_json, os.path.join(self._root, "tasks.json"), [])
+        tasks = []
+        for t in data:
+            try:
+                tasks.append(TeamTask(**t))
+            except Exception:
+                continue
+        self.tasks = tasks
+
+    async def _save_tasks(self) -> None:
+        data = [t.model_dump() for t in self.tasks]
+        await asyncio.to_thread(storage.write_json, os.path.join(self._root, "tasks.json"), data)
+
+    def _task(self, task_id: str) -> TeamTask:
+        for t in self.tasks:
+            if t.id == task_id:
+                return t
+        raise ValueError(f"no task {task_id!r}")
+
+    def _task_of_worktree(self, wt_id: str) -> Optional[TeamTask]:
+        return next((t for t in self.tasks if t.worktree == wt_id), None)
+
+    async def _task_event(self, task: TeamTask, event: str, actor: str, text: str = "",
+                          extra: Optional[str] = None, commits: Optional[list[str]] = None,
+                          quiet: bool = False, attachments: Optional[list[Attachment]] = None) -> TeamTask:
+        """Record an event in the task's history and (unless quiet) put it into the inboxes of the
+        people involved."""
+        at = _now()  # the history entry and its inbox messages carry the same stamp
+        task = task.model_copy(update={"history": [*task.history, TaskEntry(at=at, actor=actor, event=event, text=text,
+                                                                             commits=list(commits or []),
+                                                                             attachments=list(attachments or []))]})
+        self._put_task(task)
+        await self._save_tasks()
+        if quiet:
+            return task
+        await self._notify_task_event(task, event, actor, self._event_text(task, event, actor, text, extra), at,
+                                      _recipients(task, event, extra), attachments)
+        return task
+
+    async def _notify_task_event(self, task: TeamTask, event: str, actor: str, summary: str, at: str,
+                                 recipients: list[str], attachments: Optional[list[Attachment]] = None) -> None:
+        """Put a task event's `summary` into the inboxes of `recipients` (not the actor's)."""
+        for party in recipients:
+            if party == actor:
+                continue
+            if party == USER:
+                await self._add(actor, USER, summary, read=False, kind="task_event", task=task.id, event=event, at=at,
+                                about=[] if actor != "mrgr" else [m for m in (task.holder, task.owner) if m and m != USER])
+                if actor not in (USER, "mrgr"):
+                    try:
+                        self._notify_user(self._member(actor), summary)
+                    except ValueError:
+                        pass
+            else:
+                try:
+                    if not self._member(party).on:
+                        continue
+                except ValueError:
+                    continue
+                await self._add(actor, party, summary, kind="task_event", task=task.id, event=event, at=at,
+                                files=[a.id for a in attachments or []])
+                self._kick(party)
+
+    async def _task_new(self, actor: str, task_id: str, title: str = "", ref: str = "",
+                        parent: Optional[str] = None, description: str = "",
+                        files: Optional[list[str]] = None, note: str = "") -> TeamTask:
+        """`files`: attachment ids of the description (`mrgr task new --file`); `note`: kept in the
+        task's history."""
+        task_id = (task_id or "").strip()
+        if not task_id:
+            task_id = str(1 + max([int(t.id) for t in self.tasks if t.id.isdigit()] or [0]))
+        if not _TASK_ID.match(task_id):
+            raise ValueError("task id: letters, digits, '.', '_' or '-', up to 64 characters")
+        if task_id == "generic":
+            raise ValueError("'generic' is every member's builtin task (small work, no delivery): "
+                             "add work to it with `mrgr queue add generic \"…\"`")
+        if any(t.id == task_id for t in self.tasks):
+            raise ValueError(f"task {task_id!r} already exists")
+        if parent:
+            self._task(parent)
+        if files and not (description or "").strip():
+            raise ValueError("files go with the description: give --description too")
+        description, attached = await self._post_files(actor, (description or "").strip(), files)
+        task = TeamTask(id=task_id, title=title or "", ref=ref or "", parent=parent or None, owner=actor,
+                        created_at=_now(), description=description, attachments=attached)
+        self.tasks = [*self.tasks, task]
+        return await self._task_event(task, "created", actor, (note or "").strip())
+
+    async def _task_comment(self, actor: str, task_id: str, text: str, files: Optional[list[str]] = None) -> None:
+        """`files`: attachment ids of the comment (`mrgr task comment --file`)."""
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("empty comment")
+        if (task_id or "").strip() == "generic":
+            raise ValueError("comments are disabled on the generic task (spec 3.5): "
+                             "keep what matters in its note (`mrgr task note generic \"…\"`)")
+        task = self._task(task_id)
+        text, attached = await self._post_files(actor, text, files, task)
+        await self._task_event(task, "comment", actor, text, attachments=attached)
+
+    async def _task_session_ws(self, task: TeamTask):
+        container = await self._get_container()
+        worktree = await container.repo.worktree(task.worktree)
+        return container, worktree
+
+    def _put_task(self, task: TeamTask) -> None:
+        """Tasks are values: replace them so the change reaches the UI."""
+        self.tasks = [task if t.id == task.id else t for t in self.tasks]
+
+    def _party_name(self, party: Optional[str]) -> str:
+        if not party:
+            return "nobody"
+        return party if party in (USER, "mrgr") else self._name(party)
+
+    def _resolve_party(self, name: str) -> str:
+        if (name or "").strip().lower() == USER:
+            return USER
+        return self._member_by_name(name).member_id
+
+    def _event_text(self, task: TeamTask, event: str, actor: str, text: str, extra: Optional[str]) -> str:
+        who = self._party_name(actor)
+        head = {
+            "created": f"{who} created task {task.id}",
+            "assigned": f"{who} assigned task {task.id} to {self._party_name(task.assignee)}",
+            "started": f"{who} started task {task.id}",
+            "comment": f"{who} commented on task {task.id}",
+            "comment_edited": f"{who} edited their comment on task {task.id}",
+            "comment_removed": f"{who} removed their comment on task {task.id}",
+            "transferred": f"{who} transferred task {task.id} to {self._party_name(extra)}",
+            "done": f"{who} reports task {task.id} done",
+            "delivered": f"{who} delivered task {task.id} to the user's Review",
+            "returned": f"the user returned changes of task {task.id}",
+            "landed": f"the user landed changes of task {task.id}",
+            "withdrawn": f"{who} withdrew task {task.id} from the user's Review",
+            "dropped": f"{'the user' if actor == 'mrgr' else who} dropped changes of task {task.id}",
+            "restored": f"{who} restored dropped changes of task {task.id}",
+            "rewritten": f"{who} reorganised the changes of task {task.id}",
+            "merged": f"{who} moved changes of task {task.id}",
+            "closed": f"{who} closed task {task.id}",
+            "reopened": f"{who} reopened task {task.id}",
+            "paused": f"{who} paused task {task.id}",
+            "resumed": f"{who} resumed task {task.id}",
+            "owner": f"{who} handed ownership of task {task.id} to {self._party_name(task.owner)}",
+            "parent": f"{who} changed the parent of task {task.id}",
+            "renamed": f"{who} renamed task {task.id}",
+            "described": f"{who} set the description of task {task.id}",
+            "edited": f"{who} edited the description of task {task.id}",
+        }.get(event, f"{who}: {event} on task {task.id}")
+        title = f" ({task.title})" if task.title else ""
+        return f"{head}{title}" + (f": {text}" if text else "")
+
+    # -- worktrees -----------------------------------------------------------------------
+
+    async def _worktree_status(self, task: TeamTask):
+        if not task.worktree:
+            return None
+        container = await self._get_container()
+        worktree = await container.repo.worktree(task.worktree)
+        return await worktree.refresh()
+
+    def _worktree_path(self, task: TeamTask) -> str:
+        """The task's folder (fixed, whoever holds it); "" before its first start or before the
+        repository is open."""
+        container = self._container
+        return container.repo.task_folder(task.worktree) if task.worktree and container is not None else ""
+
+    async def _held_tasks(self, member_id: str, now: Optional[datetime] = None) -> list[dict]:
+        """Open tasks the member has held for over _HELD_MIN_AGE: id, title, how long, and the
+        number of handed-in changes when they wait undelivered (ready to deliver?)."""
+        now = now or datetime.now(timezone.utc)
+        out = []
+        for task in self.tasks:
+            if task.holder != member_id or task.closed or task.paused:
+                continue
+            # It got the task at its latest start or transfer (the holder changes only there).
+            since = next((e.at for e in reversed(task.history) if e.event in ("started", "transferred")),
+                         task.created_at)
+            try:
+                age = (now - datetime.fromisoformat(since)).total_seconds()
+            except (TypeError, ValueError):
+                continue
+            if age < self._HELD_MIN_AGE:
+                continue
+            handed_in = 0
+            if not task.delivered:
+                try:
+                    status = await self._worktree_status(task)
+                    handed_in = status.handed_in if status is not None else 0
+                except Exception:
+                    logger.debug("team: status of task %s unavailable", task.id, exc_info=True)
+            out.append({"id": task.id, "title": task.title, "age": _age_text(age),
+                        "delivered": task.delivered, "handed_in": handed_in})
+        return out
+
+    def _set_active(self, member_id: str, task: Optional[TeamTask]) -> None:
+        pm = self._member(member_id)
+        pm.active_task = task.id if task else None
+        self._active[member_id] = task.id if task else None
+
+    async def _apply_active(self, member_id: str) -> None:
+        """The talker never has an active task (spec 6.3: no `task start` / `switch`, and its jail
+        holds no task folder): only doers work in task worktrees (doers.py)."""
+        pm = self._member(member_id)
+        if not pm.session_id:
+            return
+        pm.active_task = None
+        self._active[member_id] = None
+        await self._persist()
+
+    async def _hold(self, member_id: str, task: TeamTask, note: str = "") -> TeamTask:
+        """The member takes the task: its worktree is created on first start, in its fixed folder
+        (nothing moves when the holder changes)."""
+        container = await self._get_container()
+        wt_id = task.worktree
+        if not wt_id:
+            wt_id = f"t{uuid.uuid4().hex[:15]}"
+            await container.repo.create_task_worktree(self.branch or container.workspace.name, wt_id)
+        task = task.model_copy(update={"holder": member_id, "worktree": wt_id})
+        self._put_task(task)
+        await self._save_tasks()
+        task = await self._task_event(task, "started", member_id, note)
+        return task
+
+    async def _post_files(self, actor: str, text: str, files: Optional[list[str]],
+                          task: Optional[TeamTask] = None) -> tuple[str, list[Attachment]]:
+        """The files of a description or comment (ids uploaded like `msg send --file`, checked the
+        same way) stored under a new key; `attachment:N` in the text (N = 1-based place of the
+        file) becomes `attachment:<stored id>`. A stored id of `task` already in the text (it may
+        be all digits) is kept."""
+        files = [f for f in (files or []) if f]
+        if not files:
+            return text, []
+        stored = {a.id for a in task.attachments} | {a.id for h in task.history for a in h.attachments} if task else set()
+
+        def ref(m: re.Match) -> str:
+            if m.group(1) in stored:
+                return m.group(0)
+            n = int(m.group(1))
+            if not 1 <= n <= len(files):
+                raise ValueError(f"attachment:{n} in the text, but {len(files)} file(s) given")
+            return f"attachment:{files[n - 1]}"
+        text = _FILE_REF.sub(ref, text)
+        if actor == USER:
+            return text, await self._ui_files(files)
+        return text, await self._item_files(actor, files)
+
+    async def _ui_files(self, files: list[str]) -> list[Attachment]:
+        """The user's files of a description or comment: images uploaded in the UI
+        (Project.begin_attachment) or already stored, stored under a new key."""
+        from agent.app import attachments as attachments_store
+        files = list(dict.fromkeys(files))
+        attachments_store.check_count(len(files))
+        store = self._attachments()
+        for f in files:
+            att = await asyncio.to_thread(store.get, f)
+            if not att.path and await asyncio.to_thread(store.owner, f):
+                raise ValueError(f"unknown attachment {f!r}")
+            if not att.image:
+                raise ValueError(f"{att.name} is not an image: only images go with task descriptions and comments")
+        return await asyncio.to_thread(store.attach, files, uuid.uuid4().hex[:12])
+
+    def _note_task(self, member_id: str, task_id: str) -> TeamTask:
+        task_id = (task_id or "").strip()
+        if task_id == "generic":
+            return self._generic_task(member_id)
+        return self._task(task_id)
+
+    def _last_comments(self, task: TeamTask, member_id: str) -> tuple[list[dict], int]:
+        """The latest comments of the task (seed_comments of the member, oldest first) and how many
+        older ones there are."""
+        n = self._setting("seed_comments", member_id)
+        comments = [h for h in task.history if h.event == "comment"]
+        shown = comments[-n:] if n > 0 else []
+        return ([{"at": h.at, "who": self._party_name(h.actor), "text": h.text} for h in shown],
+                len(comments) - len(shown))
+
+    def _refuse_paused(self, task: TeamTask) -> None:
+        if task.paused:
+            raise ValueError(f"task {task.id} is paused by {self._party_name(task.paused_by)}: {task.paused} "
+                             f"(its owner, its holder or the user resumes it: mrgr task resume {task.id})")
+
+    async def _refuse_while_resolving(self, task: Optional[TeamTask], what: str) -> None:
+        """`what` is refused while `mrgr task resolve` has a change open in the task's folder."""
+        if task is None or not task.worktree or task.closed:
+            return
+        container = await self._get_container()
+        worktree = await container.repo.worktree(task.worktree)
+        opened = (await worktree.refresh()).resolving
+        if opened:
+            raise ValueError(f"{what} is refused while a resolve is open in task {task.id}'s folder ({opened}): "
+                             "finish it first (`mrgr task resolve --done`, or `mrgr task resolve --abort`)")
+
+    def _is_story(self, task: TeamTask) -> bool:
+        """A task with child tasks: only the user (or its owner) closes it, never mrgr on its own."""
+        return any(t.parent == task.id for t in self.tasks)
+
+    async def _finish(self, task: TeamTask, actor: str, note: str = "") -> None:
+        holder = task.holder
+        if task.worktree:
+            try:
+                container = await self._get_container()
+                await container.repo.remove_worktree(task.worktree, drop_task=True)
+            except Exception:
+                logger.warning("team: removing worktree of task %s failed", task.id, exc_info=True)
+        task = task.model_copy(update={"closed": True, "delivered": False})
+        self._put_task(task)
+        task = await self._task_event(task, "closed", actor, note)
+        for member_id, active in list(self._active.items()):
+            if active == task.id:
+                self._set_active(member_id, None)
+                await self._apply_active(member_id)
+        if holder:
+            task = task.model_copy(update={"holder": None})
+            self._put_task(task)
+            await self._save_tasks()
+
+    def _active_task(self, member_id: str) -> Optional[TeamTask]:
+        tid = self._active.get(member_id)
+        return next((t for t in self.tasks if t.id == tid), None) if tid else None
+
+    async def _rewritable(self, actor: str, task_id: str):
+        task = self._task(task_id)
+        if actor != USER and task.holder != actor:
+            raise ValueError(f"you don't hold task {task_id}")
+        if task.closed:
+            raise ValueError(f"task {task_id} is closed")
+        if task.delivered and actor != USER and not self._returned(task):
+            raise ValueError(f"task {task_id} is delivered: withdraw it first (`mrgr task withdraw {task_id}`)")
+        if not task.worktree:
+            raise ValueError(f"task {task_id} has no changes")
+        container, ws = await self._task_session_ws(task)
+        return task, container, ws
+
+    @staticmethod
+    async def _in_delivery(ws, action: str, change: str, *args):
+        """One rewrite of a change of the task's delivery (an operation on its session:
+        worktree._rewriting())."""
+        async with ws._rewriting():
+            await ws.refresh()
+            return await getattr(ws.changeset.commit(change), action)(*args)
+
+    async def _conflicts_left(self, container, ws) -> str:
+        """After a rewrite: the task's handed-in changes still conflicted ("" when none)."""
+        try:
+            return chain_conflict_note(await ws.read_chain_conflicts())
+        except Exception:
+            logger.debug("team: conflict check after a rewrite failed", exc_info=True)
+            return ""
+
+    async def _after_rewrite(self, container) -> None:
+        if container.workspace is not None:
+            container.workspace._schedule_refresh_soon()
+
+    # -- Review --------------------------------------------------------------------------
+
+    @traced(kind="background", args=False, attrs=lambda self, url, session_id, result: {"session_id": session_id})
+    async def _on_review(self, url: Optional[str], session_id: str, result: Any) -> None:
+        if url != self._project.managed_repo_url:
+            return
+        task = self._task_of_worktree(session_id)
+        if task is None:
+            return
+        outcomes = list(getattr(result, "outcomes", []) or [])
+        landed = [o for o in outcomes if o.outcome == "land"]
+        returned = [o for o in outcomes if o.outcome == "return"]
+        dropped = [o for o in outcomes if o.outcome == "drop"]
+        feedback = self._render_for(task.holder, "review_feedback.md.j2", result=result) if task.holder else ""
+        if landed:
+            text = "; ".join(f"'{o.title.strip(chr(39))}'" for o in landed)
+            note = getattr(result, "comment", "") if not returned else ""
+            task = await self._task_event(task, "landed", "mrgr", text + (f"\nThe user's note: {note}" if note else ""))
+        if dropped:
+            text = "\n" + "\n".join(f"- '{o.title.strip(chr(39))}'" + (f": {o.reason}" if o.reason else "") for o in dropped)
+            task = await self._task_event(task, "dropped", "mrgr", text,
+                                          commits=[o.commit_id for o in dropped if getattr(o, "commit_id", "")])
+            if not returned and task.holder and feedback:
+                await self._add(USER, task.holder, feedback, kind="review", task=task.id, event="review")
+                self._kick(task.holder)
+        if returned:
+            reasons = "\n".join(f"- '{o.title.strip(chr(39))}': {o.reason}" for o in returned)
+            # It stays delivered: the Review keeps its section (locked until the rework is handed
+            # in, which then waits there for review as the rest did). The repository keeps it
+            # visible, so marking it undelivered here left both out of step: `withdraw` refused
+            # ("not delivered") while sync, resolve and transfer treated it as delivered.
+            await self._task_event(task, "returned", "mrgr", "\n" + reasons)
+            if task.holder and feedback:
+                await self._add(USER, task.holder, feedback, kind="review", task=task.id, event="review")
+                self._kick(task.holder)
+            return
+        status = await self._worktree_status(task)
+        if status is not None and not status.handed_in and not status.changes and not self._is_story(task):
+            await self._finish(task, "mrgr", "all its changes landed" if not dropped else
+                               "all its changes landed or were dropped" if landed else "all its changes were dropped")
+        elif not landed and status is not None and status.handed_in:
+            pass  # changes dropped right away (no submit): the rest of the delivery still waits
+        else:
+            # The delivery is done but the task goes on: out of the Review (as a withdraw does),
+            # so its next hand-ins wait for the next deliver instead of showing up right away.
+            try:
+                container = await self._get_container()
+                await container.repo.set_task_visible(task.worktree, False)
+            except Exception:
+                logger.warning("team: taking task %s out of the Review failed", task.id, exc_info=True)
+            task = task.model_copy(update={"delivered": False})
+            self._put_task(task)
+            await self._save_tasks()
+
+
+def _ignore_inbox(folder: str) -> bool:
+    """An `inbox/.gitignore` of `*` in a task folder: files mrgr copies there are never handed in."""
+    ignore = os.path.join(folder, "inbox", ".gitignore")
+    try:
+        os.makedirs(os.path.dirname(ignore), exist_ok=True)
+        if not os.path.exists(ignore):
+            with open(ignore, "w", encoding="utf-8") as f:
+                f.write("# files mrgr copied for the doer (queue --file, task show): never handed in\n*\n")
+    except OSError:
+        logger.warning("team: can't write %s", ignore, exc_info=True)
+        return False
+    return True

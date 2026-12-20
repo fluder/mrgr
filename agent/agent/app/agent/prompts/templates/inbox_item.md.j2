@@ -1,0 +1,28 @@
+{#
+  Team member: one inbox item inside a delivery.
+
+  Variables: item (.kind: message | task_event | review, .id, .sender, .text, .at, .task, .event,
+             .files: attached files, see attachments.md.j2,
+             .context: the context shared with the message (context_*.md.j2 blocks), or "",
+             .reminder: the member's note for this item's event (.event, .text), or none; set on the
+             first item of its event in a delivery only)
+#}
+{% if item.kind == "task_event" %}
+[task {{ item.task }} · {{ item.event }} · {{ item.at }} · id {{ item.id }}]
+{{ item.text }}
+{% elif item.kind == "review" %}
+[review of task {{ item.task }} by {{ item.sender }} · {{ item.at }} · id {{ item.id }}]
+{{ item.text }}
+{% else %}
+[message from {{ item.sender }} · {{ item.at }} · id {{ item.id }}]
+{{ item.text }}
+{% endif %}
+{% if item.files %}
+{% with files = item.files %}{% include "attachments.md.j2" %}{% endwith %}
+{% endif %}
+{% if item.context %}
+{{ item.context }}
+{% endif %}
+{% if item.reminder %}
+Reminder ({{ item.reminder.event }}): {{ item.reminder.text }}
+{% endif %}

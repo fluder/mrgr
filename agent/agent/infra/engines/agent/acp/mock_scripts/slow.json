@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"text": "A slow turn, to try Stop. It runs for about three minutes."},
+    {"tool": "sleep 60 with progress", "kind": "execute", "output_lines": 60, "output_line": "tick {i} of {count}", "rate": 1},
+    {"text": "Slow text line {i} of {count}.", "lines": 60, "rate": 1},
+    {"tool": "sleep 60", "kind": "execute", "duration": 60},
+    {"text": "The slow turn ran to its end without Stop."}
+  ]
+}

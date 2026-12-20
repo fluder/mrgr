@@ -1,0 +1,254 @@
+.vkb {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    background-color: var(--color-bg);
+    border-top: 1px solid var(--color-border);
+    padding: 0.375rem 0.25rem 0.625rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    touch-action: manipulation;
+    user-select: none;
+    transition: transform 0.25s ease, clip-path 0.25s ease;
+}
+
+/* Collapsed: slide down so only the splitter stays above the anchor line, and clip the rest.
+   Without the clip the translated body would still be painted (and hit-tested) below the
+   splitter, covering whatever sits under the keyboard, e.g. the closed accordion headers. */
+.vkb--collapsed {
+    transform: translateY(calc(100% - 2rem));
+    clip-path: inset(0 0 calc(100% - 2rem) 0);
+}
+
+/* Splitter bar — always visible, sits at the very top of the VKB */
+
+.vkb__splitter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 2rem;
+    margin: -0.375rem -0.25rem 0;
+    padding: 0 0.5rem;
+    cursor: pointer;
+    background-color: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+    gap: 0.5rem;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.15s;
+}
+
+@media (pointer: fine) {
+    .vkb__splitter:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.vkb__splitter_control {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+.vkb__splitter_chevron {
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 0.25rem;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.vkb__splitter_chevron::before,
+.vkb__splitter_chevron::after {
+    content: "";
+    position: absolute;
+    width: 0.625rem;
+    height: 0.125rem;
+    background-color: var(--color-text-muted);
+    border-radius: 1px;
+    transition: transform 0.25s ease, background-color 0.15s;
+}
+
+/* Visible state: chevron points down (∨) — press to collapse */
+.vkb__splitter_chevron::before {
+    transform: translateX(-0.25rem) rotate(35deg);
+}
+
+.vkb__splitter_chevron::after {
+    transform: translateX(0.25rem) rotate(-35deg);
+}
+
+/* Collapsed state: chevron points up (∧) — press to expand */
+.vkb__splitter--collapsed .vkb__splitter_chevron::before {
+    transform: translateX(-0.25rem) rotate(-35deg);
+}
+
+.vkb__splitter--collapsed .vkb__splitter_chevron::after {
+    transform: translateX(0.25rem) rotate(35deg);
+}
+
+.vkb__splitter--collapsed .vkb__splitter_chevron::before,
+.vkb__splitter--collapsed .vkb__splitter_chevron::after {
+    background-color: var(--color-accent);
+}
+
+.vkb__row {
+    display: flex;
+    justify-content: center;
+    gap: 0.3125rem;
+}
+
+.vkb__key {
+    flex: 1;
+    max-width: 2.625rem;
+    height: 2.625rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.3125rem;
+    color: var(--color-text);
+    font-size: 1rem;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: background-color 0.08s, opacity 0.08s;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.vkb__key--pressed {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    border-color: var(--color-accent);
+}
+
+.vkb__key--active {
+    background-color: color-mix(in srgb, var(--color-accent) 20%, var(--color-bg-3));
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+/* Wider action keys */
+
+.vkb__key--shift,
+.vkb__key--backspace {
+    max-width: none;
+    flex: 1.5;
+    font-size: 1.125rem;
+    background-color: var(--color-bg-2);
+    color: var(--color-text-muted);
+}
+
+.vkb__key--layer {
+    max-width: none;
+    flex: 1.4;
+    font-size: 0.8125rem;
+    background-color: var(--color-bg-2);
+    color: var(--color-text-muted);
+}
+
+.vkb__key--space {
+    max-width: none;
+    flex: 4;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.vkb__key--enter {
+    max-width: none;
+    flex: 1.8;
+    font-size: 1.125rem;
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+.vkb__key--enter.vkb__key--pressed {
+    opacity: 0.8;
+}
+
+/* Embedded text mirror shown when the keyboard overlaps the trigger input */
+
+.vkb__embedded_input {
+    min-height: 2.375rem;
+    padding: 0.375rem 0.625rem;
+    background-color: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.375rem;
+    margin: 0 0.25rem 0.125rem;
+    overflow-x: scroll;
+    /* single-line scroll so the cursor follows the text */
+    white-space: nowrap;
+    /* hide scrollbar on all browsers */
+    scrollbar-width: none;
+    display: flex;
+    align-items: center;
+}
+
+.vkb__embedded_input::-webkit-scrollbar {
+    display: none;
+}
+
+/* Multi-line embedded input — wraps text like a textarea */
+
+.vkb__embedded_input--multiline {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: hidden;
+    overflow-y: auto;
+    display: block;
+    /* Fixed height derived from line count via CSS variable set inline */
+    height: calc(var(--vkb-lines, 3) * 1.5em + 0.75rem);
+    min-height: unset;
+    align-items: unset;
+    scrollbar-width: none;
+}
+
+.vkb__embedded_input--multiline::-webkit-scrollbar {
+    display: none;
+}
+
+
+/* Portrait, inside an accordion with its closed headers at the bottom: sit above those headers. */
+@media (orientation: portrait) {
+    .vkb {
+        bottom: var(--accordion-bottom-headers, 0px);
+    }
+}
+
+/* Mobile portrait: shift up by the activity bar height unless a transformed ancestor
+   already acts as the containing block (in which case --vkb-bottom is set to 0 there). */
+@media (max-width: 845px) and (orientation: portrait) {
+    .vkb {
+        bottom: calc(var(--vkb-bottom, 3.875rem) + var(--accordion-bottom-headers, 0px));
+    }
+}
+
+/* Mobile landscape: shorter keys, generic keys fill available width. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .vkb {
+        padding: 0.25rem 0.25rem 0.375rem;
+        gap: 0.25rem;
+        /* left: 0 — on narrow phones (≤768px) the section has a CSS transform which makes it
+           the fixed-positioning containing block; the section already starts after the ActivityBar. */
+    }
+
+    .vkb__key {
+        height: 1.9375rem;
+        max-width: none;
+    }
+}
+
+/* Wider landscape phones (>768px): isMobile=false means no section transforms, so the VKB
+   is viewport-relative and must skip past the ActivityBar (53px, border-box). */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 769px) {
+    .vkb {
+        left: 3.3125rem;
+    }
+}

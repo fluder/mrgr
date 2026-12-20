@@ -1,0 +1,1464 @@
+.activity_bar {
+    display: flex;
+    flex-direction: column;
+    width: 3.3125rem;
+    height: 100%;
+    background-color: var(--color-bg-2);
+    border-right: 1px solid var(--color-border);
+    flex-shrink: 0;
+    overflow: visible;
+}
+
+/* Nav items */
+
+.activity_bar__nav {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.activity_bar__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3.3125rem;
+    min-height: 3.3125rem;
+    flex-shrink: 0;
+    padding: 0.625rem 0;
+    box-sizing: border-box;
+    background: none;
+    border: none;
+    border-left: 2px solid transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__item:hover {
+        color: var(--color-text);
+    }
+}
+
+.activity_bar__item.active {
+    color: var(--color-text);
+    border-left-color: var(--color-accent);
+}
+
+.activity_bar__item_label {
+    writing-mode: vertical-lr;
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    user-select: none;
+}
+
+/* Separator between section items and toggle items */
+
+.activity_bar__separator {
+    height: 1px;
+    background-color: var(--color-border);
+    margin: 0.25rem 0.5625rem;
+    flex-shrink: 0;
+}
+
+/* Account at bottom */
+
+.activity_bar__bottom {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 0.8125rem;
+    margin-top: auto;
+}
+
+.activity_bar__account_btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    border-radius: 50%;
+}
+
+.activity_bar__avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9375rem;
+    height: 1.9375rem;
+    border-radius: 50%;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    user-select: none;
+    transition: background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__account_btn:hover .activity_bar__avatar {
+        background-color: var(--color-accent-hover);
+    }
+}
+
+.activity_bar__account_dropdown[data-open="false"] {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Full-screen backdrop — blocks clicks from reaching elements behind the menu */
+
+.activity_bar__account_backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1099;
+}
+
+/* Account dropdown — opens right and up from the avatar */
+
+.activity_bar__account_menu {
+    position: absolute;
+    bottom: 0;
+    left: calc(100% + 0.5625rem);
+    min-width: 13.75rem;
+    background-color: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.4375rem;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+    z-index: 1100;
+    overflow: hidden;
+}
+
+.activity_bar__account_info {
+    padding: 0.8125rem 0.9375rem;
+}
+
+.activity_bar__account_info_row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.activity_bar__account_info_text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.activity_bar__account_name {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-text);
+}
+
+.activity_bar__account_email {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__refresh_btn {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 0.3125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__refresh_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__new_window_btn {
+    display: none;
+}
+
+@media (pointer: fine) {
+    .activity_bar__new_window_btn {
+        display: flex;
+    }
+}
+
+.activity_bar__account_divider {
+    height: 1px;
+    background-color: var(--color-border);
+}
+
+.activity_bar__sign_out {
+    display: block;
+    width: 100%;
+    padding: 0.625rem 0.9375rem;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__sign_out:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__project_menu_empty {
+    padding: 0.625rem 0.9375rem;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__project_menu_item {
+    display: block;
+    width: 100%;
+    padding: 0.625rem 0.9375rem;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: background-color 0.1s;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (pointer: fine) {
+    .activity_bar__project_menu_item:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__project_menu_item.active {
+    color: var(--color-accent);
+}
+
+.activity_bar__project_menu_new {
+    display: block;
+    width: 100%;
+    padding: 0.625rem 0.9375rem;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__project_menu_new:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__project_menu_close {
+    display: block;
+    width: 100%;
+    padding: 0.625rem 0.9375rem;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__project_menu_close:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+/* Settings button */
+
+.activity_bar__settings_btn {
+    display: block;
+    width: 100%;
+    padding: 0.625rem 0.9375rem;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__settings_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+/* Settings modal — fixed size with a left tab sidebar, so switching tabs
+   never resizes the dialog. */
+
+.activity_bar__dialog.activity_bar__settings_modal {
+    width: 47.5rem;
+    max-width: calc(100vw - 1.875rem);
+    height: min(37.5rem, calc(100dvh - 2.5rem));
+}
+
+.activity_bar__settings_layout {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 1.375rem;
+}
+
+.activity_bar__settings_tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    width: 10rem;
+    flex-shrink: 0;
+    padding-right: 0.8125rem;
+    border-right: 1px solid var(--color-border);
+    overflow-y: auto;
+}
+
+.activity_bar__settings_tab {
+    width: 100%;
+    padding: 0.4375rem 0.6875rem;
+    background: none;
+    border: none;
+    border-radius: 0.3125rem;
+    text-align: left;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__settings_tab:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__settings_tab.active {
+    color: var(--color-text);
+    background-color: var(--color-bg-3);
+    box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+/* Simple forms stay readable-width; only list-heavy tabs use the full pane. */
+.activity_bar__settings_content {
+    max-width: 28.75rem;
+}
+
+.activity_bar__settings_content--wide {
+    max-width: none;
+}
+
+/* Mobile — full screen, sidebar collapses back into a horizontal tab strip. */
+@media (max-width: 845px) {
+    .activity_bar__dialog.activity_bar__settings_modal {
+        width: 100%;
+        max-width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: none;
+    }
+
+    .activity_bar__settings_layout {
+        flex-direction: column;
+        gap: 0.8125rem;
+    }
+
+    .activity_bar__settings_tabs {
+        flex-direction: row;
+        flex-shrink: 0;
+        width: auto;
+        padding-right: 0;
+        border-right: none;
+        border-bottom: 1px solid var(--color-border);
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+    }
+
+    .activity_bar__settings_tab {
+        width: auto;
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 0.4375rem 0.8125rem;
+        border-radius: 0;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+    }
+
+    .activity_bar__settings_tab.active {
+        background: none;
+        box-shadow: none;
+        border-bottom-color: var(--color-accent);
+    }
+
+    .activity_bar__settings_content {
+        max-width: none;
+    }
+}
+
+.activity_bar__dialog_body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8125rem;
+    /* Slight padding so scrollbar doesn't overlap content */
+    padding-right: 0.125rem;
+}
+
+.activity_bar__settings_section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5625rem;
+}
+
+.activity_bar__settings_section_title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted);
+    padding: 0.125rem 0 0.125rem;
+}
+
+/* SSH keys */
+
+.activity_bar__ssh_keys_list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.activity_bar__ssh_keys_empty {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    padding: 0.25rem 0;
+}
+
+.activity_bar__ssh_key_item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6875rem;
+    padding: 0.5625rem 0.6875rem;
+    border-radius: 0.25rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+}
+
+.activity_bar__ssh_key_item--active {
+    border-color: var(--color-accent);
+}
+
+.activity_bar__ssh_key_info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+}
+
+.activity_bar__ssh_key_name {
+    font-size: 0.875rem;
+    color: var(--color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.activity_bar__ssh_key_actions {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.activity_bar__ssh_key_use,
+.activity_bar__ssh_key_remove {
+    flex-shrink: 0;
+    padding: 0.3125rem 0.6875rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    border: none;
+    background-color: var(--color-bg-3);
+    color: var(--color-text-muted);
+    transition: background-color 0.1s, color 0.1s;
+}
+
+.activity_bar__ssh_key_use:disabled,
+.activity_bar__ssh_key_remove:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+@media (pointer: fine) {
+    .activity_bar__ssh_key_use:not(:disabled):hover,
+    .activity_bar__ssh_key_remove:not(:disabled):hover {
+        background-color: var(--color-border);
+        color: var(--color-text);
+    }
+}
+
+.activity_bar__ssh_key_active {
+    flex-shrink: 0;
+    padding: 0.3125rem 0.6875rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    transition: background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .activity_bar__ssh_key_active:hover {
+        background-color: var(--color-border);
+    }
+}
+
+/* Separator + header above the "new key" form */
+
+.activity_bar__ssh_form_header {
+    margin-top: 0.25rem;
+    padding-top: 0.9375rem;
+    border-top: 1px solid var(--color-border);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+/* Upload-or-type row for a key field */
+
+.activity_bar__ssh_key_input_row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.activity_bar__ssh_file_input {
+    display: none;
+}
+
+.activity_bar__ssh_upload_btn {
+    flex-shrink: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background-color: var(--color-bg-3);
+    color: var(--color-text);
+}
+
+@media (pointer: fine) {
+    .activity_bar__ssh_upload_btn:hover {
+        background-color: var(--color-border);
+    }
+}
+
+.activity_bar__ssh_manual_toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    user-select: none;
+}
+
+.activity_bar__ssh_manual_toggle input {
+    cursor: pointer;
+}
+
+/* Agents: ACP picker + install button */
+
+.activity_bar__agents_install_row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.activity_bar__agents_select {
+    flex: 1;
+    min-width: 0;
+}
+
+.activity_bar__agents_description {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Authenticate split button + method menu */
+.activity_bar__agents_auth {
+    position: relative;
+    display: flex;
+    gap: 1px;
+}
+
+.activity_bar__ssh_key_use.activity_bar__agents_auth_main {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.activity_bar__ssh_key_use.activity_bar__agents_auth_more {
+    padding: 0.3125rem 0.4375rem;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.activity_bar__agents_auth_menu {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    z-index: 10;
+    min-width: 13.75rem;
+    padding: 0.25rem;
+    border-radius: 0.375rem;
+    background-color: var(--color-bg-2);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.activity_bar__agents_auth_option {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.375rem 0.5625rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+@media (hover: hover) {
+    .activity_bar__agents_auth_option:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__agents_auth_option_hint {
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__agents_installing {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.3125rem 0.6875rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__agents_spinner {
+    width: 0.625rem;
+    height: 0.625rem;
+    border: 2px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: activity_bar__agents_spin 0.7s linear infinite;
+}
+
+@keyframes activity_bar__agents_spin {
+    to { transform: rotate(360deg); }
+}
+
+.activity_bar__agents_status {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.activity_bar__agents_status--ready {
+    color: var(--color-accent);
+}
+
+.activity_bar__agents_status--unauthenticated,
+.activity_bar__agents_status--error {
+    color: var(--color-error);
+}
+
+.activity_bar__agents_item {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.activity_bar__agents_item_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6875rem;
+    min-width: 0;
+}
+
+.activity_bar__agents_item_header--clickable {
+    cursor: pointer;
+}
+
+.activity_bar__agents_env {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-top: 0.5625rem;
+    border-top: 1px solid var(--color-border);
+}
+
+.activity_bar__agents_reset {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.5625rem;
+    margin-top: 0.5625rem;
+    border-top: 1px solid var(--color-border);
+}
+
+.activity_bar__agents_reset_hint {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__agents_reset_btn {
+    flex-shrink: 0;
+    padding: 0.3125rem 0.6875rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    border: 1px solid var(--color-error);
+    background-color: transparent;
+    color: var(--color-error);
+    transition: background-color 0.1s, color 0.1s;
+}
+
+.activity_bar__agents_reset_btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+@media (pointer: fine) {
+    .activity_bar__agents_reset_btn:not(:disabled):hover {
+        background-color: var(--color-danger);
+        color: var(--color-bg);
+    }
+}
+
+.activity_bar__agents_env_input {
+    font-family: monospace;
+    min-height: 5rem;
+}
+
+.activity_bar__agents_env_suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.activity_bar__agents_env_chip {
+    padding: 0.1875rem 0.5rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-border);
+    background: none;
+    font-size: 0.75rem;
+    font-family: monospace;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.activity_bar__agents_env_chip--sufficient {
+    border-color: var(--color-accent);
+    color: var(--color-text);
+}
+
+@media (pointer: fine) {
+    .activity_bar__agents_env_chip:hover {
+        background-color: var(--color-border);
+        color: var(--color-text);
+    }
+}
+
+.activity_bar__agents_env_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.activity_bar__agents_error {
+    font-size: 0.8125rem;
+    color: var(--color-error);
+}
+
+/* Agent login terminal */
+
+/* Same z-index as the settings overlay; portaled later into body, so it stacks above it. */
+.activity_bar__dialog.agent_auth_modal {
+    width: min(56.25rem, calc(100vw - 2rem));
+    max-width: none;
+}
+
+.agent_auth_modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.agent_auth_modal__status {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.agent_auth_modal__status--ok {
+    color: var(--color-accent);
+}
+
+.agent_auth_modal__body {
+    position: relative; /* TerminalModal / BrowserStreamModal are absolutely positioned (inset: 0) */
+    height: min(26.25rem, 60dvh);
+    border-radius: 0.25rem;
+    overflow: hidden;
+    background: #0d0d0d;
+}
+
+.agent_auth_modal__body--browser {
+    height: min(40rem, 70dvh);
+}
+
+/* Stay inside the dialog; on touch they would otherwise go fixed and cover the dialog's buttons. */
+.agent_auth_modal__body .proxy_modal,
+.agent_auth_modal__body .terminal_modal {
+    position: absolute;
+}
+
+/* Touch devices: a terminal or browser login takes the whole screen; the body gets all spare height. */
+@media (pointer: coarse) {
+    .activity_bar__dialog.agent_auth_modal--fullscreen {
+        width: 100vw;
+        height: 100dvh;
+        max-width: none;
+        max-height: none;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        padding: calc(0.75rem + env(safe-area-inset-top)) calc(0.75rem + env(safe-area-inset-right))
+                 calc(0.75rem + env(safe-area-inset-bottom)) calc(0.75rem + env(safe-area-inset-left));
+        gap: 0.625rem;
+    }
+
+    .agent_auth_modal--fullscreen .agent_auth_modal__body,
+    .agent_auth_modal--fullscreen .agent_auth_modal__body--browser {
+        flex: 1;
+        min-height: 0;
+        height: auto;
+    }
+}
+
+.agent_auth_modal__placeholder {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 1rem;
+    box-sizing: border-box;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    text-align: center;
+    white-space: pre-wrap;
+    overflow: auto;
+}
+
+.agent_auth_modal__method {
+    max-width: 35rem;
+    line-height: 1.5;
+}
+
+.agent_auth_modal__method_name {
+    margin-bottom: 0.25rem;
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+.agent_auth_modal__error {
+    color: var(--color-error);
+}
+
+.agent_auth_modal__tools {
+    display: flex;
+    gap: 0.5625rem;
+    min-width: 0;
+    margin-right: auto;
+}
+
+.agent_auth_modal__paste {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: monospace;
+}
+
+.agent_auth_modal__paste:disabled {
+    cursor: default;
+}
+
+/* Theme picker */
+
+.activity_bar__theme_list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.activity_bar__theme_item {
+    display: flex;
+    align-items: center;
+    gap: 0.6875rem;
+    width: 100%;
+    padding: 0.5625rem 0.6875rem;
+    border-radius: 0.25rem;
+    background: none;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.1s, border-color 0.1s;
+    color: var(--color-text);
+    font-size: 0.875rem;
+}
+
+@media (pointer: fine) {
+    .activity_bar__theme_item:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__theme_item.active {
+    border-color: var(--color-accent);
+    background-color: var(--color-bg-3);
+}
+
+.activity_bar__theme_swatch {
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 1.625rem;
+    border-radius: 0.1875rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: flex-end;
+    padding: 0.1875rem;
+}
+
+.activity_bar__theme_swatch_accent {
+    width: 100%;
+    height: 0.25rem;
+    border-radius: 0.125rem;
+}
+
+.activity_bar__theme_name {
+    flex: 1;
+}
+
+.activity_bar__theme_check {
+    color: var(--color-accent);
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+/* Language picker */
+
+.activity_bar__language_list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.activity_bar__language_item {
+    display: flex;
+    align-items: center;
+    gap: 0.6875rem;
+    width: 100%;
+    padding: 0.5625rem 0.6875rem;
+    border-radius: 0.25rem;
+    background: none;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.1s, border-color 0.1s;
+    color: var(--color-text);
+    font-size: 0.875rem;
+}
+
+@media (pointer: fine) {
+    .activity_bar__language_item:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.activity_bar__language_item.active {
+    border-color: var(--color-accent);
+    background-color: var(--color-bg-3);
+}
+
+.activity_bar__language_name {
+    flex: 1;
+}
+
+.activity_bar__language_subname {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+/* New project dialog */
+
+.activity_bar__dialog_overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+}
+
+.activity_bar__dialog {
+    background-color: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.5625rem;
+    box-shadow: 0 9px 35px rgba(0, 0, 0, 0.5);
+    padding: 1.375rem;
+    width: 22rem;
+    max-width: calc(100vw - 1.875rem);
+    max-height: calc(100dvh - 2.5rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.8125rem;
+    overflow: hidden;
+}
+
+.activity_bar__dialog_title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.activity_bar__dialog_input {
+    width: 100%;
+    padding: 0.5rem 0.6875rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.1s;
+}
+
+.activity_bar__dialog_input:focus {
+    border-color: var(--color-accent);
+}
+
+.activity_bar__settings_number_input {
+    width: 5rem;
+    padding: 0.375rem 0.625rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 0.1s;
+}
+
+.activity_bar__settings_number_input:focus {
+    border-color: var(--color-accent);
+}
+
+.activity_bar__settings_checkbox {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.activity_bar__dialog_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5625rem;
+    flex-shrink: 0;
+}
+
+.activity_bar__dialog_btn {
+    padding: 0.4375rem 0.9375rem;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    border: none;
+    transition: background-color 0.1s, opacity 0.1s;
+}
+
+.activity_bar__dialog_btn--cancel {
+    background-color: var(--color-bg-3);
+    color: var(--color-text-muted);
+}
+
+@media (pointer: fine) {
+    .activity_bar__dialog_btn--cancel:hover {
+        background-color: var(--color-border);
+        color: var(--color-text);
+    }
+}
+
+.activity_bar__dialog_btn--create {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+@media (pointer: fine) {
+    .activity_bar__dialog_btn--create:hover:not(:disabled) {
+        background-color: var(--color-accent-hover);
+    }
+}
+
+.activity_bar__dialog_btn--create:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* Setup agent modal */
+
+.activity_bar__setup_agent_modal {
+    width: 37.5rem;
+    max-width: calc(100vw - 2.5rem);
+}
+
+.activity_bar__setup_step_desc {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__setup_code {
+    display: block;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.3125rem;
+    padding: 0.5625rem 0.8125rem;
+    font-size: 0.8125rem;
+    font-family: monospace;
+    color: var(--color-text);
+    white-space: pre;
+    overflow-x: auto;
+    cursor: text;
+    outline: none;
+}
+
+.activity_bar__setup_code:focus {
+    border-color: var(--color-accent);
+}
+
+.activity_bar__setup_code--block {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.6;
+}
+
+.activity_bar__setup_note {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+/* Portrait mobile — horizontal tab bar at the bottom */
+
+@media (max-width: 845px) and (orientation: portrait) {
+    .activity_bar {
+        flex-direction: row;
+        width: 100%;
+        height: 3.875rem;
+        border-right: none;
+        border-top: 1px solid var(--color-border);
+        position: relative;
+        z-index: 1060;
+    }
+
+    .activity_bar__nav {
+        flex-direction: row;
+        flex: 1;
+    }
+
+    .activity_bar__nav {
+        min-width: 0;
+    }
+
+    /* Items may shrink below their label (large UI scale): the label is cut with an ellipsis. */
+    .activity_bar__item {
+        flex: 1 1 0;
+        min-width: 0;
+        width: auto;
+        height: 100%;
+        padding-left: 0.125rem;
+        padding-right: 0.125rem;
+        border-left: none;
+        border-top: 2px solid transparent;
+    }
+
+    .activity_bar__item.active {
+        border-left-color: transparent;
+        border-top-color: var(--color-accent);
+    }
+
+    .activity_bar__item_label {
+        writing-mode: horizontal-tb;
+        font-size: 0.6875rem;
+        letter-spacing: 0.05em;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .activity_bar__separator {
+        height: auto;
+        width: 1px;
+        margin: 0.5625rem 0.25rem;
+    }
+
+    .activity_bar__bottom {
+        padding-bottom: 0;
+        padding-right: 0.8125rem;
+        margin-top: 0;
+        margin-left: auto;
+        align-self: center;
+    }
+
+    /* Account menu opens upward from the avatar */
+    .activity_bar__account_menu {
+        bottom: calc(100% + 0.5625rem);
+        left: auto;
+        right: 0;
+    }
+
+}
+
+/* ── Sandbox (jail engine) settings ───────────────────────────────────────── */
+.activity_bar__jail_list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+.activity_bar__jail_option {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    width: 100%;
+    padding: 0.5625rem 0.6875rem;
+    border-radius: 0.25rem;
+    background: none;
+    border: 1px solid var(--color-border);
+    cursor: pointer;
+    text-align: left;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    transition: background-color 0.1s, border-color 0.1s;
+}
+.activity_bar__jail_option:hover {
+    background-color: var(--color-bg-3);
+}
+.activity_bar__jail_option.active {
+    border-color: var(--color-accent);
+    background-color: var(--color-bg-3);
+}
+.activity_bar__jail_option--unavailable .activity_bar__jail_option_name {
+    color: var(--color-text-muted);
+}
+.activity_bar__jail_option_head {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+}
+.activity_bar__jail_option_name {
+    font-weight: 600;
+}
+.activity_bar__jail_option_head .activity_bar__theme_check {
+    margin-left: auto;
+}
+.activity_bar__jail_reason {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+.activity_bar__jail_reason--error {
+    color: var(--color-error);
+    margin-top: 0.25rem;
+}
+.activity_bar__jail_caps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.375rem;
+}
+.activity_bar__jail_cap {
+    font-size: 0.6875rem;
+    padding: 1px 0.375rem;
+    border-radius: 0.1875rem;
+    border: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+}
+.activity_bar__jail_cap--on {
+    color: var(--color-text);
+}
+.activity_bar__jail_cap--warn {
+    color: var(--color-error);
+    border-color: var(--color-error);
+}
+.activity_bar__jail_effective {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    margin-bottom: 0.5rem;
+}
+.activity_bar__jail_effective b {
+    color: var(--color-text);
+}
+.activity_bar__jail_note {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+.activity_bar__jail_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.625rem;
+}
+
+/* Language servers */
+
+.activity_bar__lsp_cache {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.activity_bar__lsp_ignored {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+}
+
+.activity_bar__lsp_ignored_hint {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__lsp_ignored_chips,
+.activity_bar__lsp_ignored_add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.activity_bar__lsp_ignored_chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+    border-radius: 0.625rem;
+    font-size: 0.75rem;
+    background: var(--color-bg-hover, rgba(128, 128, 128, 0.2));
+}
+
+.activity_bar__lsp_ignored_chip button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    padding: 0 0.25rem;
+}
+
+.activity_bar__lsp_version {
+    margin-left: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__lsp_meta {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.activity_bar__lsp_log {
+    margin: 0.5625rem 0 0;
+    padding: 0.5rem;
+    max-height: 13.75rem;
+    overflow: auto;
+    border-radius: 0.25rem;
+    background-color: var(--color-bg);
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.activity_bar__settings_slider {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    margin-bottom: 0.625rem;
+}
+
+.activity_bar__settings_slider input[type="range"] {
+    flex: 1;
+    min-width: 0;
+}
+
+.activity_bar__settings_slider_value {
+    min-width: 2.75rem;
+    text-align: right;
+}

@@ -1,0 +1,19 @@
+{#
+  Team member: prompt sent when the inbox is empty after some work.
+
+  Variables: member (.name), note (str, the current state note),
+    held (list of {id, title, age, delivered, handed_in}: tasks it has held for a while),
+    instruction (str, the member's idle.reflection reminder: replaces the default instructions; "" = default)
+#}
+{% if instruction %}{{ instruction }}
+{% else %}Your inbox is empty. Before you wait, update your state note: change only the parts that changed with `mrgr notes set <section> "<text>"` / `mrgr notes append <section> "<line>"`, and use `mrgr notes write "<text>"` only for a full rewrite. It should hold what you did, where you are, the next step, open questions. Keep it short. If you learned or agreed something that should last beyond this task, save it with `mrgr kb add` (or update an entry). Do not start new work and do not message anyone unless something is urgent.
+{% endif %}
+{% if held %}
+
+Tasks you have been holding for a while:
+{% for t in held %}
+- {{ t.id }}{% if t.title %} ({{ t.title }}){% endif %}: with you for {{ t.age }}{% if t.delivered %}, delivered, waiting for the user's review{% elif t.handed_in %}, {{ t.handed_in }} handed-in change(s) not delivered: ready to deliver? (`mrgr task deliver`, or `mrgr task done` / transfer to its owner if your part is finished){% endif %}{{ "" }}
+{% endfor %}
+{{ "" }}
+If one of them is finished or stuck, say so in your note; don't start new work on them now.
+{% endif %}

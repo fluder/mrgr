@@ -1,0 +1,968 @@
+import { observable, reaction, runInAction } from "mobx";
+import { initComponentStore } from "@/utils/mobx";
+import { appStore } from "@/app_store";
+import { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
+import { ContextRefData } from "@/app_store/agent/ContextRef.generated";
+import { ContextRef } from "@/app_store/state";
+import { isBackendRefKind } from "@/app_store/context_kinds";
+import type { ContextRefType } from "@/app_store/agent/ContextRefType.generated";
+import { TabSettingsData } from "@/app_store/agent/TabSettings.generated";
+import { v4 as uuidv4 } from "uuid";
+import { ManagedRepositorySessionStore } from "@/app_store/agent";
+import type { ProjectTeamStore } from "@/app_store/agent/ProjectTeam.generated";
+import type { QueueItemData } from "@/app_store/agent/QueueItem.generated";
+import type { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
+import { AttachmentDraft } from "./attachments/store";
+import type { AttachmentData } from "@/app_store/agent/Attachment.generated";
+import type { ListMemo } from "./c.TimelineList";
+import { appendQuote } from "./quote";
+import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
+
+// Member tabs have ids "member:<member id>"; raw tabs use the agent session id.
+export const MEMBER_TAB_PREFIX = "member:";
+export type MemberViewKind = "chat" | "talker" | "doer" | "knowledge";
+const TEAM_LIST_DEFAULT_PX = 220;
+// Below this pane width the team list overlays the chat instead of sitting beside it.
+const NARROW_LAYOUT_PX = 620;
+export const TEAM_LIST_MIN_PX = 160;
+
+// The overlay list (narrow layout) may cover most of the chat: 160px .. 85% of the pane.
+const OVERLAY_MAX_SHARE = 0.85;
+
+export function clampOverlayWidth(width: number, paneWidth: number): number {
+    return Math.max(TEAM_LIST_MIN_PX, Math.min(width, paneWidth * OVERLAY_MAX_SHARE));
+}
+
+// DraftTabSettings mirrors TabSettingsData but `position` uses undefined to mean
+// "not yet overridden by the user" so that null (= pinned to bottom) is never
+// confused with "fall through to the server value".
+type DraftTabSettings = Omit<TabSettingsData, "position"> & { position: number | null | undefined };
+
+
+export class AgentPaneStore {
+    draftTabSettings = observable.map<string, DraftTabSettings>();
+    sessionRanges = observable.map<string, { startIndex: number; endIndex: number; bannerStart: number; bannerEnd: number }>();
+    confirmCloseId: string | null = null;
+    sessionCreatedCount: number = 0;
+    // Where the prompt input puts its cursor after the prompt was changed from outside (a new object per request).
+    promptCursorRequest: { pos: number } | null = null;
+    // Per-session backend-switch errors; catalog-load errors live on the session itself.
+    backendErrors = observable.map<string, string>();
+
+    initializingTabIds: string[] = [];
+    activeTabId: string | null = null;
+
+    pendingPromptText: string | null = null;
+
+    // ── Team (PoC) ── member tabs are the same on every branch; open ones are kept per project.
+    // Team list open / width are kept in the account; the width is local only while a drag runs.
+    private _draggedTeamListWidth: number | null = null;
+    // True from a project switch until its remembered tab was restored or the user picked a tab.
+    private _restorePending = true;
+    private _settingDefault = false;
+    memberViews: Record<string, MemberViewKind> = {};
+    // View the next member tab switch lands on (instead of Chat); consumed by the first tab change.
+    private _tabOpenView: { memberId: string; view: MemberViewKind } | null = null;
+    // The doer session picked in a member's Doer view (queue item id); none = the default.
+    doerPicks: Record<string, string> = {};
+    memberDrafts: Record<string, string> = {};
+    teamDialogOpen: boolean = false;
+    // Team token usage dialog.
+    usageOpen: boolean = false;
+    // Width of the whole agent pane (list + chat); 0 until measured.
+    layoutWidth: number = 0;
+
+    private _pendingTabSettingsFlush = new Set<string>();
+    // A prompt send is in flight (sendPrompt); plain flag, not observable.
+    private _sending = false;
+    // Files picked in a prompt box, per tab id (member tabs: "member:<id>"). Created on first use;
+    // the drafts are observable themselves, the map doesn't need to be.
+    private _attachmentDrafts = new Map<string, AttachmentDraft>();
+    // Where each member list (chat, talker, doer) was left: stuck to the bottom or scrolled up to an offset. In memory
+    // for the session; plain map, the lists read it at mount and write it while scrolling.
+    listMemos = new Map<string, ListMemo>();
+    // How far into its first visible row a scrolled-up session tab was left (px), per tab id. In memory only; with the
+    // saved row (`position`) it puts the tab back on the same pixels. Plain map like listMemos.
+    scrollInsets = new Map<string, number>();
+
+    constructor() {
+        initComponentStore(this, { draftTabSettings: true, sessionRanges: true, backendErrors: true, _attachmentDrafts: false, listMemos: false, scrollInsets: false, attachments: false, _sending: false });
+        reaction(
+            // The project entity (remembered tab) may arrive after the tabs.
+            () => [this.allTabs.length, this.memberTabs.length, this._projectKey, appStore.project.selectedProject?.agent_last_tab],
+            () => this.selectDefaultTab(),
+            { fireImmediately: true },
+        );
+        // Another project: drop the previous project's tab, its own is restored below.
+        reaction(
+            () => this._projectKey,
+            () => {
+                this._settingDefault = true;
+                this.activeTabId = null;
+                this._settingDefault = false;
+                this._restorePending = true;
+                this.selectDefaultTab();
+            },
+        );
+        // Switching to a member tab always shows its Chat: an opened Talker/Doer/Knowledge view is reset.
+        reaction(
+            () => this.activeTabId,
+            (id) => {
+                const open = this._tabOpenView;
+                this._tabOpenView = null;
+                if (!id?.startsWith(MEMBER_TAB_PREFIX)) return;
+                const memberId = id.slice(MEMBER_TAB_PREFIX.length);
+                // A deliberate open (a queue item click) names the view to show instead of Chat.
+                const view = open?.memberId === memberId ? open.view : "chat";
+                if (this.memberViews[memberId] && this.memberViews[memberId] !== view || open?.memberId === memberId) {
+                    this.memberViews = { ...this.memberViews, [memberId]: view };
+                }
+            },
+        );
+        // Remember the user's tab choice per project (the automatic default is not a choice).
+        reaction(
+            () => this.activeTabId,
+            (id) => {
+                if (this._settingDefault) return;
+                this._restorePending = false;
+                if (!id || !this._projectKey) return;
+                appStore.project.setAgentLastTab(id);
+            },
+        );
+        // Switching branch (workspace) in a managed project shows that branch's sessions:
+        // keep the active tab only if it belongs to the new workspace.
+        reaction(
+            () => this.currentWorkspace,
+            () => {
+                // Member tabs are the same on every branch: keep them active.
+                if (this.activeTabId && !this.activeTabId.startsWith(MEMBER_TAB_PREFIX)
+                    && !this.allTabs.some(t => t.id === this.activeTabId)) {
+                    this.activeTabId = null;
+                }
+                this.selectDefaultTab();
+            },
+        );
+        // Presence (notifications): which agent session this tab shows.
+        reaction(
+            () => this.activeSessionIdForPresence,
+            (id) => appStore.state.setActiveAgentSessionId(id),
+            { fireImmediately: true },
+        );
+        // Notification deep link: switch to the session once its tab is listed.
+        reaction(
+            () => {
+                const req = appStore.state.agentSessionRequest;
+                if (!req) return null;
+                if (this.allTabs.some(t => t.id === req.id)) return req;
+                return this.teamMembers.some(m => m.session_id === req.id) ? req : null;
+            },
+            (req) => {
+                if (!req) return;
+                const member = this.teamMembers.find(m => m.session_id === req.id);
+                if (member) this.openMemberTab(member.member_id);
+                else this.selectClaudeSession(req.id);
+                runInAction(() => { appStore.state.agentSessionRequest = null; });
+            },
+            { fireImmediately: true },
+        );
+        this._flushTabSettingsLoop();
+    }
+
+    // ── Context ───────────────────────────────────────────────────────────────────
+
+    get contextFilePaths(): string[] {
+        return appStore.state.contextFilePaths;
+    }
+
+    get contextRefs(): ContextRef[] {
+        return appStore.state.contextRefs;
+    }
+
+    // Everything attached (files, terminals, browsers, services); the agent reaches live ones through the `mrgr` CLI by id.
+    // The refs the backend accepts (files go separately as paths).
+    get backendContextRefs(): ContextRefData[] {
+        return this.contextRefs
+            .filter(r => isBackendRefKind(r.type))
+            .map(({ type, id, env, label }) => ({ type: type as ContextRefType, id, env: env ?? null, label }));
+    }
+
+
+    // ── Attachments ───────────────────────────────────────────────────────────────
+
+    attachments(tabId: string): AttachmentDraft {
+        let draft = this._attachmentDrafts.get(tabId);
+        if (!draft) {
+            draft = new AttachmentDraft();
+            this._attachmentDrafts.set(tabId, draft);
+        }
+        return draft;
+    }
+
+    // ── Connection ────────────────────────────────────────────────────────────────
+
+    get isConnected(): boolean {
+        return appStore.agent.isConnected;
+    }
+
+    get isTabInitializing(): boolean {
+        return this.initializingTabIds.includes(this.activeTabId!);
+    }
+
+    get isStreaming(): boolean {
+        return this.activeSession?.is_streaming ?? false;
+    }
+
+    get isInitialized(): boolean {
+        return (this.activeSession?.flat_history.length ?? 0) > 0 || this.pendingPromptText !== null;
+    }
+
+    // Not before the session is loaded: the saved position is unknown then, and "no position" would read as "at the
+    // bottom" and make the size observers write the bottom over the saved row.
+    get isAtBottom(): boolean {
+        return !!this.activeSession && this.position === null;
+    }
+
+    /** A new session gets its own worktree: wait until the repository has loaded its changes. */
+    get canCreateSession(): boolean {
+        return this.isConnected && appStore.git.changesKnown;
+    }
+
+    canSendMember(memberId: string): boolean {
+        const files = this.attachments(MEMBER_TAB_PREFIX + memberId);
+        return !files.uploading && (!!this.memberDraft(memberId).trim() || !files.isEmpty);
+    }
+
+    get canSendPrompt(): boolean {
+        if (!this.activeTabId || this.isTabInitializing) return false;
+        const files = this.attachments(this.activeTabId);
+        return !files.uploading && (!!this.prompt.trim() || !files.isEmpty);
+    }
+
+    // ── Session list ──────────────────────────────────────────────────────────────
+
+    // Managed project: the branch whose workspace is open; null for folder projects.
+    get currentWorkspace(): string | null {
+        const c = appStore.agent.session.container;
+        return c instanceof ManagedRepositorySessionStore ? (c.workspace?.name ?? null) : null;
+    }
+
+    // Sessions of the open workspace only: in a managed project every agent session works in
+    // its own workspace of one branch, so the pane lists the sessions of the selected branch.
+    get agentSessions(): AgentSessionStore[] {
+        // Team members' sessions are reached through their member tabs, never as raw tabs.
+        const all = (appStore.agent.session.project?.agent_sessions ?? []).filter(s => !s.member_id);
+        const c = appStore.agent.session.container;
+        if (!(c instanceof ManagedRepositorySessionStore)) return all;
+        const ws = this.currentWorkspace;
+        return all.filter(s => s.workspace === ws);
+    }
+
+    get allTabs(): Array<{ id: string; session: AgentSessionStore | null }> {
+        const sessionIds = new Set(this.agentSessions.map(s => s.id));
+        const initializing = this.initializingTabIds
+            .filter(id => !sessionIds.has(id))
+            .map(id => ({ id, session: null as AgentSessionStore | null }));
+        const sessions = this.agentSessions.map(s => ({ id: s.id, session: s }));
+        return [...sessions, ...initializing];
+    }
+
+    selectDefaultTab() {
+        // The default may be shown first while the remembered tab is still loading: it can replace it.
+        const remembered = this._restorePending ? this._rememberedTabId : null;
+        if (this.activeTabId && !(remembered && remembered !== this.activeTabId)) return;
+        const tabs = this.allTabs;
+        const id = remembered
+            ?? (tabs.length > 0 ? tabs[tabs.length - 1].id
+                : this.memberTabs.length > 0 ? MEMBER_TAB_PREFIX + this.memberTabs[0].member_id : null);
+        if (!id) return;
+        this._settingDefault = !remembered;
+        this.activeTabId = id;
+        this._settingDefault = false;
+        if (remembered) this._restorePending = false;
+    }
+
+    selectClaudeSession(id: string) {
+        this._leaveActiveTab(id, () => {
+            this.activeTabId = id;
+            this.pendingPromptText = null;
+        });
+    }
+
+    // ── Team (PoC) ──────────────────────────────────────────────────────────────────
+
+    // Teams exist only in cloned (managed) projects.
+    get teamAvailable(): boolean {
+        return appStore.agent.session.container instanceof ManagedRepositorySessionStore;
+    }
+
+    get team(): ProjectTeamStore | null {
+        return appStore.agent.session.project?.team ?? null;
+    }
+
+    get teamMembers(): ProjectMemberStore[] {
+        return this.hasTeam ? (this.team?.members ?? []) : [];
+    }
+
+    get teamListOpen(): boolean {
+        return appStore.account.settings?.ui_team_list_open ?? true;
+    }
+
+    // Width (px) of the team list beside the chat (split sash) or over it (overlay handle).
+    get teamListWidth(): number {
+        return this._draggedTeamListWidth ?? appStore.account.settings?.ui_team_list_width ?? TEAM_LIST_DEFAULT_PX;
+    }
+
+    get hasTeam(): boolean {
+        return !!this.team?.team_id;
+    }
+
+    // Messages to a member held back by a reached daily token budget.
+    pausedCount(memberId: string): number {
+        return this.team?.messages.filter(m => m.recipient === memberId && m.state === "paused").length ?? 0;
+    }
+
+    get totalUnread(): number {
+        return this.teamMembers.reduce((n, m) => n + (m.unread || 0), 0);
+    }
+
+    get memberTabs(): ProjectMemberStore[] {
+        const ids = this._openMemberIds;
+        const byId = new Map(this.teamMembers.map(m => [m.member_id, m]));
+        return ids.map(id => byId.get(id)).filter((m): m is ProjectMemberStore => !!m);
+    }
+
+    memberSession(member: ProjectMemberStore | null): AgentSessionStore | null {
+        if (!member?.session_id) return null;
+        return (appStore.agent.session.project?.agent_sessions ?? []).find(s => s.id === member.session_id) ?? null;
+    }
+
+    // The member's doer sessions, one per queue item: the open ones (running first) and the latest finished
+    // (team setting doer_sessions_listed, 5 by default).
+    memberDoerItems(memberId: string): QueueItemData[] {
+        const mine = (this.team?.queue ?? []).filter(i => i.member === memberId);
+        const open = mine.filter(i => i.state === "running" || i.state === "queued" || i.state === "held");
+        const rank = (i: QueueItemData) => (i.state === "running" ? 0 : i.state === "held" ? 2 : 1);
+        // A done item that shares its session (chat) with an open item of the same task is reachable through that one: hide it.
+        const shared = (i: QueueItemData) => !!i.session_id && open.some(o => o.task === i.task && o.session_id === i.session_id);
+        const finished = mine.filter(i => !open.includes(i) && !shared(i)).sort((a, b) => b.finished_at.localeCompare(a.finished_at)).slice(0, this.team?.members.find(m => m.member_id === memberId)?.doer_sessions_listed ?? 5);
+        return [...open.slice().sort((a, b) => rank(a) - rank(b)), ...finished];
+    }
+
+    // The item shown in the Doer view: the pick if still listed, else the running one, else the first.
+    memberDoerItem(memberId: string): QueueItemData | null {
+        const items = this.memberDoerItems(memberId);
+        return items.find(i => i.id === this.doerPicks[memberId]) ?? items[0] ?? null;
+    }
+
+    memberView(memberId: string): MemberViewKind {
+        return this.memberViews[memberId] ?? "chat";
+    }
+
+    memberDraft(memberId: string): string {
+        return this.memberDrafts[memberId] ?? "";
+    }
+
+    get activeMemberId(): string | null {
+        return this.activeTabId?.startsWith(MEMBER_TAB_PREFIX) ? this.activeTabId.slice(MEMBER_TAB_PREFIX.length) : null;
+    }
+
+    get activeMember(): ProjectMemberStore | null {
+        const id = this.activeMemberId;
+        return id ? this.teamMembers.find(m => m.member_id === id) ?? null : null;
+    }
+
+    get activeSessionIdForPresence(): string | null {
+        const member = this.activeMember;
+        if (member) return member.session_id ?? null;
+        return this.activeTabId?.startsWith(MEMBER_TAB_PREFIX) ? null : this.activeTabId;
+    }
+
+    get activeSession(): AgentSessionStore | null {
+        const tabId = this.activeTabId;
+        if (!tabId) return null;
+        return this.agentSessions.find(s => s.id === tabId) ?? null;
+    }
+
+    get activeSessionBackend(): string | null {
+        return this.tabSettings?.backend ?? null;
+    }
+
+    // The task of the member's running doer item (null when no doer item runs).
+    runningDoerTask(memberId: string): string | null {
+        return (this.team?.queue ?? []).find(i => i.member === memberId && i.state === "running")?.task ?? null;
+    }
+
+    // The member's running doer item (the first one), null when none runs.
+    runningDoerItem(memberId: string): QueueItemData | null {
+        return this.memberDoerItems(memberId).find(i => i.state === "running") ?? null;
+    }
+
+    // Activity of ALL the member's running doer items (sum of their sessions' thinking_dots), whichever item the Doer view shows.
+    doerActivity(memberId: string): { thinking_dots: number } | null {
+        const running = this.memberDoerItems(memberId).filter(i => i.state === "running");
+        if (!running.length) return null;
+        return { thinking_dots: running.reduce((n, i) => n + (this.doerSession(i)?.thinking_dots ?? 0), 0) };
+    }
+
+    doerSession(item: QueueItemData | null): AgentSessionStore | null {
+        if (!item?.session_id) return null;
+        return (appStore.agent.session.project?.agent_sessions ?? []).find(s => s.id === item.session_id) ?? null;
+    }
+
+    // Doer button click: show the running item (if any), else keep the last pick.
+    openDoerView(memberId: string) {
+        const running = this.runningDoerItem(memberId);
+        if (running) this.setDoerPick(memberId, running.id);
+        this.setMemberView(memberId, "doer");
+    }
+
+    // Queue item click in the members panel: open the member's tab in the Doer view on that item.
+    openDoerItem(memberId: string, itemId: string) {
+        this.setDoerPick(memberId, itemId);
+        if (this.activeTabId === MEMBER_TAB_PREFIX + memberId) {
+            this.setMemberView(memberId, "doer");
+            this.closeTeamListOnPhone();
+        } else {
+            this._tabOpenView = { memberId, view: "doer" };
+            this.openMemberTab(memberId);
+        }
+    }
+
+    openMemberTab(memberId: string) {
+        this._leaveActiveTab(MEMBER_TAB_PREFIX + memberId, () => {
+            const ids = this._openMemberIds;
+            if (!ids.includes(memberId)) this._saveOpenMembers([...ids, memberId]);
+            this.activeTabId = MEMBER_TAB_PREFIX + memberId;
+            this.pendingPromptText = null;
+            this.closeTeamListOnPhone();
+        });
+    }
+
+    // ── Open File In ───────────────────────────────────────────────────────────────
+
+    openFileInCode(relativePath: string) {
+        appStore.state.requestOpenInCode(relativePath);
+        appStore.state.requestSection("code");
+    }
+
+    openFileInReview(relativePath: string) {
+        appStore.state.requestOpenInReview(relativePath);
+        appStore.state.requestSection("review");
+    }
+
+    setDoerPick(memberId: string, itemId: string) {
+        this.doerPicks = { ...this.doerPicks, [memberId]: itemId };
+    }
+
+    // During a drag: local only. The account is saved once, on drag end (commitTeamListWidth).
+    setTeamListWidth(width: number) {
+        this._draggedTeamListWidth = Math.round(width);
+    }
+
+    // A hidden pane (width 0) keeps its last layout: switching layouts swaps the element tree and remounts every list.
+    setLayoutWidth(width: number) {
+        if (width > 0) this.layoutWidth = width;
+    }
+
+    setMemberView(memberId: string, view: MemberViewKind) {
+        if (this.memberView(memberId) === view) return;
+        unsavedGuard.guardLeave(() => { this.memberViews = { ...this.memberViews, [memberId]: view }; });
+    }
+
+    setTeamDialogOpen(open: boolean) {
+        this.teamDialogOpen = open;
+    }
+
+    setUsageOpen(open: boolean) {
+        this.usageOpen = open;
+    }
+
+    toggleTeamList() {
+        appStore.account.saveSettings({ ui_team_list_open: !this.teamListOpen });
+    }
+
+    async toggleReadonlyMode() {
+        if (!this.activeTabId || this.settingsLocked) return;
+        const next = !this.tabSettings?.readonly_mode;
+        await this.updateSessionSettings(this.activeTabId, { readonly_mode: next });
+    }
+
+    commitTeamListWidth() {
+        const width = this._draggedTeamListWidth;
+        if (width === null) return;
+        if (width !== (appStore.account.settings?.ui_team_list_width ?? TEAM_LIST_DEFAULT_PX)) {
+            appStore.account.saveSettings({ ui_team_list_width: width });
+        }
+        this._draggedTeamListWidth = null;
+    }
+
+    // The pane is too narrow for list + chat side by side: the list overlays the chat.
+    get narrowLayout(): boolean {
+        return this.layoutWidth > 0 && this.layoutWidth < NARROW_LAYOUT_PX;
+    }
+
+    // The overlay list's width: the stored width (shared with the split), kept within the overlay's limits.
+    get overlayListWidth(): number {
+        return clampOverlayWidth(this.teamListWidth, this.layoutWidth);
+    }
+
+    // Narrow layout: the overlay list closes (after picking a member, or on a swipe).
+    closeTeamListOnPhone() {
+        if (this.narrowLayout && this.teamListOpen) this.toggleTeamList();
+    }
+
+    // A pointer press anywhere in the agent pane (outside the list) closes the list, in both layouts.
+    closeTeamListOnPaneClick() {
+        if (this.teamListOpen) this.toggleTeamList();
+    }
+
+    // Closing a member tab only hides it: its conversation stays and comes back on reopen.
+    closeMemberTab(memberId: string) {
+        const close = () => {
+            const ids = this._openMemberIds.filter(id => id !== memberId);
+            this._saveOpenMembers(ids);
+            if (this.activeTabId === MEMBER_TAB_PREFIX + memberId) {
+                const raw = this.allTabs;
+                this.activeTabId = raw.length > 0 ? raw[raw.length - 1].id
+                    : (ids.length > 0 ? MEMBER_TAB_PREFIX + ids[ids.length - 1] : null);
+            }
+        };
+        if (this.activeTabId === MEMBER_TAB_PREFIX + memberId) unsavedGuard.guardLeave(close);
+        else close();
+    }
+
+    closeClaudeSession(id: string) {
+        this.draftTabSettings.delete(id);
+        this._dropAttachments(id);
+        this.backendErrors.delete(id);
+        this._pendingTabSettingsFlush.delete(id);
+        if (this.activeTabId === id) {
+            this.pendingPromptText = null;
+            const remaining = this.allTabs.filter(t => t.id !== id);
+            this.activeTabId = remaining.length > 0 ? remaining[remaining.length - 1].id : null;
+        }
+
+        const initIdx = this.initializingTabIds.indexOf(id);
+        if (initIdx >= 0) {
+            // createClaudeSession will see id missing and destroy the session on return
+            this.initializingTabIds.splice(initIdx, 1);
+            return;
+        }
+
+        appStore.agent.session.project?.destroy_agent_session(id);
+    }
+
+    changeMemberDraft(memberId: string, value: string) {
+        this.memberDrafts = { ...this.memberDrafts, [memberId]: value };
+    }
+
+    changePrompt(value: string) {
+        if (!this.activeTabId) return;
+        this.ensureDraft(this.activeTabId).draft_prompt = value;
+        this._pendingTabSettingsFlush.add(this.activeTabId);
+    }
+
+    async changeSessionBackend(id: string, backend: string) {
+        this.backendErrors.delete(id);
+        try {
+            // Server drops model/effort on backend change; clear them locally too.
+            // The server restarts the engine with the new backend.
+            await this.updateSessionSettings(id, { backend, model: null, effort: null });
+        } catch (e: any) {
+            runInAction(() => { this.backendErrors.set(id, e?.message ?? String(e)); });
+        }
+    }
+
+    changePosition(value: number | null, tabId?: string) {
+        const id = tabId ?? this.activeTabId;
+        if (!id) return;
+        this.ensureDraft(id).position = value;
+        this._pendingTabSettingsFlush.add(id);
+    }
+
+    changeRenderedRange(range: { startIndex: number; endIndex: number; bannerStart: number; bannerEnd: number }, tabId?: string) {
+        const id = tabId ?? this.activeTabId;
+        if (id) this.sessionRanges.set(id, range);
+    }
+
+    // ── Session actions ───────────────────────────────────────────────────────────
+
+    changeConfirmCloseId(id: string | null) {
+        this.confirmCloseId = id;
+    }
+
+    // Text may be empty when files are attached. Upload errors show on the draft and keep it.
+    async sendMemberMessage(memberId: string) {
+        const team = this.team;
+        if (!team || !this.canSendMember(memberId)) return;
+        const text = this.memberDraft(memberId).trim();
+        const files = this.attachments(MEMBER_TAB_PREFIX + memberId);
+        let ids: string[];
+        try { ids = await files.upload(); } catch { return; }  // shown on the draft
+        this.changeMemberDraft(memberId, "");
+        const sentRefs = [...this.contextRefs];
+        try {
+            const contextRefs: ContextRefData[] = this.backendContextRefs;
+            await team.send_message(memberId, text, ids.length > 0 ? ids : undefined,
+                this.contextFilePaths.length > 0 ? this.contextFilePaths : null,
+                contextRefs.length > 0 ? contextRefs : null);
+            files.clear();
+            appStore.state.clearSentContext(sentRefs);
+        } catch (e: any) {
+            runInAction(() => { this.changeMemberDraft(memberId, text); });
+            throw e;
+        }
+    }
+
+    async sendPrompt() {
+        const text = this.prompt.trim();
+        const session = this.activeSession;
+        // One send at a time: a second trigger while this one runs (e.g. a touch keyboard's
+        // follow-up click) would read the box mid-send and queue that text as a second message.
+        if (!this.canSendPrompt || !this.isConnected || !session || this._sending) return;
+        this._sending = true;
+        try {
+            await this._sendPrompt(text, session);
+        } finally {
+            this._sending = false;
+        }
+    }
+
+    // Backend, model and readonly apply per turn; changing them mid-turn would not affect it.
+    // Backend of the active tab when loading its models failed for lack of a login. Only the engine's
+    // own error carries that flag; an RPC error from switching backends doesn't.
+    get loginBackend(): string | null {
+        const id = this.activeTabId;
+        if (!id || this.backendErrors.get(id) || !this.activeSession?.options_auth_required) return null;
+        return this.tabSettingsFor(id).backend ?? null;
+    }
+
+    get settingsLocked(): boolean {
+        return this.isStreaming || this.isTabInitializing;
+    }
+
+    // Returns resolved (non-null) settings by merging draft overrides → server
+    // tab_settings. Type is inferred from the returned object.
+    tabSettingsFor(id: string) {
+        const session = this.agentSessions.find(s => s.id === id);
+        const ts = session?.tab_settings;
+        const draft = this.ensureDraft(id);
+        // Only installed agents count as selected; the server's create-time default doesn't.
+        const stored = draft.backend ?? ts?.backend ?? null;
+        const backend: string | null = stored && appStore.agent.session?.harnesses?.installed[stored] ? stored : null;
+        return {
+            draft_prompt: draft.draft_prompt ?? ts?.draft_prompt ?? "",
+
+            // A getter: reading the other fields (the backend, in the pane's render) must not make the reader depend on the
+            // scroll position, which changes with every row the user scrolls past.
+            get position(): number | null { return draft.position !== undefined ? draft.position : (ts?.position ?? null); },  // null = bottom
+            model: draft.model ?? ts?.model ?? "",  // "" = the agent's own default
+            effort: draft.effort ?? ts?.effort ?? "",
+            backend,
+            readonly_mode: draft.readonly_mode ?? ts?.readonly_mode ?? false,
+        };
+    }
+
+    get tabSettings() {
+        if (!this.activeTabId) return null;
+        return this.tabSettingsFor(this.activeTabId);
+    }
+
+    // ── Prompt ────────────────────────────────────────────────────────────────────
+
+    get prompt(): string {
+        return this.tabSettings?.draft_prompt ?? "";
+    }
+
+    // Prompts the user can walk through with the banners: the rows of the active session typed by the user (not the
+    // ones mrgr composed), by row index, ascending.
+    get promptIndexes(): number[] {
+        const out: number[] = [];
+        (this.activeSession?.flat_history ?? []).forEach((item, i) => {
+            if (item.type === "user" && !item.composed && item.content) out.push(i);
+        });
+        return out;
+    }
+
+    // The selection goes into the prompt as a quote block, the cursor after it.
+    quoteSelection(selected: string) {
+        if (!this.activeTabId || !selected) return;
+        const { text, cursor } = appendQuote(this.prompt, selected);
+        this.changePrompt(text);
+        this.promptCursorRequest = { pos: cursor };
+    }
+
+    // ── Session settings ──────────────────────────────────────────────────────────
+
+    async updateSessionSettings(id: string, patch: Partial<Pick<TabSettingsData, "model" | "effort" | "backend" | "readonly_mode">>) {
+        const session = this.agentSessions.find(s => s.id === id);
+        if (!session) return;
+        const current = this.tabSettingsFor(id);
+        const draft = this.ensureDraft(id);
+        // Optimistic update so the UI reflects the change immediately.
+        runInAction(() => {
+            if (patch.model !== undefined) draft.model = patch.model;
+            if (patch.effort !== undefined) draft.effort = patch.effort;
+            if (patch.backend !== undefined) draft.backend = patch.backend;
+            if (patch.readonly_mode !== undefined) draft.readonly_mode = patch.readonly_mode;
+        });
+        // `!== undefined`, not `??`: an explicit null means "Default" and must not fall back.
+        const pick = <K extends keyof typeof patch>(k: K) => (patch[k] !== undefined ? patch[k] : current[k]);
+        await session.update_settings(
+            pick("model"),
+            pick("effort"),
+            pick("backend"),
+            pick("readonly_mode"),
+            session.tab_settings?.draft_prompt ?? null,
+            session.tab_settings?.position ?? null,
+        );
+        // Server patch has arrived (protocol guarantee) — clear draft so server is authoritative.
+        runInAction(() => {
+            if (patch.model !== undefined) draft.model = null;
+            if (patch.effort !== undefined) draft.effort = null;
+            if (patch.backend !== undefined) draft.backend = null;
+            if (patch.readonly_mode !== undefined) draft.readonly_mode = null;
+        });
+        if (patch.backend !== undefined || patch.model !== undefined || patch.effort !== undefined) {
+            this._rememberLastUsed(id);
+        }
+    }
+
+    get readonlyMode(): boolean {
+        return this.tabSettings?.readonly_mode ?? false;
+    }
+
+    // ── Scroll ────────────────────────────────────────────────────────────────────
+
+    get lastEventId(): string | undefined {
+        const items = this.activeSession?.flat_history ?? [];
+        return items[items.length - 1]?.event_id;
+    }
+
+    // The visible rows of the active tab (from the DOM, updated on scroll and size changes); null before the first read.
+    get renderedRange(): { startIndex: number; endIndex: number; bannerStart: number; bannerEnd: number } | null {
+        return this.sessionRanges.get(this.activeTabId ?? '') ?? null;
+    }
+
+    // Top banner: the nearest prompt above the view: rows above the first row that shows below the top banner's strip
+    // (a prompt hidden under the banner counts as above; a partly visible one counts as in view).
+    get topPromptIndex(): number | null {
+        const range = this.renderedRange;
+        if (!range) return null;
+        const prompts = this.promptIndexes;
+        let lo = 0, hi = prompts.length;  // first prompt >= startIndex
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (prompts[mid] < range.bannerStart) lo = mid + 1; else hi = mid; }
+        return lo > 0 ? prompts[lo - 1] : null;
+    }
+
+    // Bottom banner: the nearest prompt below the view. Never while stuck to the bottom (nothing is below the view; the
+    // saved range lags new rows, e.g. right after sending).
+    get bottomPromptIndex(): number | null {
+        const range = this.renderedRange;
+        if (!range || this.isAtBottom) return null;
+        const prompts = this.promptIndexes;
+        let lo = 0, hi = prompts.length;  // first prompt > endIndex
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (prompts[mid] <= range.bannerEnd) lo = mid + 1; else hi = mid; }
+        return lo < prompts.length ? prompts[lo] : null;
+    }
+
+    // null = pinned to bottom; number = specific list index to restore on switch
+    get position(): number | null {
+        return this.tabSettings?.position ?? null;
+    }
+
+    createClaudeSession() {
+        if (!this.canCreateSession) return;
+        unsavedGuard.guardLeave(() => { this._createClaudeSession(); });
+    }
+
+    // Stop: the agent hands back the messages that were still waiting; they go before whatever is
+    // typed in the composer now (nothing typed there is lost), their files into the draft.
+    async interruptClaudeSession() {
+        const session = this.activeSession;
+        const tabId = this.activeTabId;
+        if (!session || !tabId) return;
+        const back = await session.interrupt() as { text?: string; attachments?: AttachmentData[] } | null;
+        if (!back) return;
+        const text = back.text ?? "";
+        runInAction(() => {
+            const draft = this.ensureDraft(tabId);
+            if (text) {
+                const cur = this.prompt;
+                draft.draft_prompt = cur ? text + "\n" + cur : text;
+                this._pendingTabSettingsFlush.add(tabId);
+            }
+            if (back.attachments?.length) this.attachments(tabId).restore(back.attachments);
+        });
+    }
+
+    private _dropAttachments(tabId: string) {
+        this._attachmentDrafts.get(tabId)?.clear();
+        this._attachmentDrafts.delete(tabId);
+    }
+
+    // The project's remembered tab, if it still exists.
+    private get _rememberedTabId(): string | null {
+        const id = appStore.project.selectedProject?.agent_last_tab;
+        if (!id) return null;
+        if (id.startsWith(MEMBER_TAB_PREFIX)) {
+            return this.memberTabs.some(m => MEMBER_TAB_PREFIX + m.member_id === id) ? id : null;
+        }
+        return this.allTabs.some(t => t.id === id) ? id : null;
+    }
+
+    private get _projectKey(): string {
+        const p = appStore.agent.session.project;
+        return p?.managed_repo_url ?? p?.path ?? "";
+    }
+
+    // Open member tabs and the last opened tab are kept in the project entity (backend), per account.
+    private get _openMemberIds(): string[] {
+        return appStore.project.selectedProject?.agent_member_tabs ?? [];
+    }
+
+    private _saveOpenMembers(ids: string[]) {
+        appStore.project.setAgentMemberTabs(ids);
+    }
+
+    // Leaving the active tab (or a member's view) drops its unsaved forms (Knowledge, Reminders): ask first.
+    private _leaveActiveTab(nextTabId: string | null, leave: () => void) {
+        if (nextTabId === this.activeTabId) leave();
+        else unsavedGuard.guardLeave(leave);
+    }
+
+    // ── Tab settings (merged server + draft) ─────────────────────────────────────
+
+    private ensureDraft(id: string): DraftTabSettings {
+        if (!this.draftTabSettings.has(id)) {
+            const ts = this.agentSessions.find(s => s.id === id)?.tab_settings;
+            this.draftTabSettings.set(id, {
+                draft_prompt: ts?.draft_prompt ?? null,
+                position: undefined,
+                model: null,
+                effort: null,
+                backend: null,
+                readonly_mode: null,
+            });
+        }
+        return this.draftTabSettings.get(id)!;
+    }
+
+    private async _sendPrompt(text: string, session: AgentSessionStore) {
+        const tabId = this.activeTabId!;
+        const files = this.attachments(tabId);
+        // Upload first: on failure the text and files stay in the box.
+        let ids: string[];
+        try { ids = await files.upload(); } catch { return; }  // shown on the draft
+        files.clear();
+        // "" rather than null: null falls back to the draft last saved on the server (an older
+        // prefix of the text) until the flush below lands.
+        this.ensureDraft(tabId).draft_prompt = "";
+        this._pendingTabSettingsFlush.add(tabId);
+        await this._flushDraft(tabId);
+
+        runInAction(() => {
+            this.pendingPromptText = text;
+        });
+
+        // TODO: improve observable rpc to allow pass observables bybref
+        const sentRefs = [...this.contextRefs];
+        const contextRefs: ContextRefData[] = this.backendContextRefs;
+        await session.run_prompt(
+            text,
+            this.contextFilePaths.length > 0 ? this.contextFilePaths : null,
+            contextRefs.length > 0 ? contextRefs : null,
+            null,
+            ids.length > 0 ? ids : undefined,
+        );
+
+        runInAction(() => {
+            appStore.state.clearSentContext(sentRefs);
+            this.pendingPromptText = null;
+        });
+    }
+
+    // Remembered account-wide so the next new tab starts on the same agent setup.
+    private _rememberLastUsed(id: string) {
+        const ts = this.agentSessions.find(s => s.id === id)?.tab_settings;
+        if (!ts?.backend) return;
+        appStore.account.saveSettings({
+            agent_last_backend: ts.backend,
+            agent_last_model: ts.model ?? "",
+            agent_last_effort: ts.effort ?? "",
+        });
+    }
+
+    private async _flushTabSettingsLoop() {
+        while (true) {
+            await new Promise<void>(resolve => setTimeout(resolve, 2000));
+            for (const session of this.agentSessions) {
+                if (this._pendingTabSettingsFlush.has(session.id)) {
+                    await this._flushDraft(session.id);
+                }
+            }
+        }
+    }
+
+    private async _flushDraft(id: string) {
+        const session = this.agentSessions.find(s => s.id === id);
+        if (!session) return;
+        const ts = session.tab_settings;
+        const draft = this.draftTabSettings.get(id);
+        this._pendingTabSettingsFlush.delete(id);
+        await session.update_settings(
+            ts?.model ?? null,
+            ts?.effort ?? null,
+            ts?.backend ?? null,
+            ts?.readonly_mode ?? null,
+            draft?.draft_prompt ?? null,
+            draft?.position ?? null,
+        );
+    }
+
+    private async _createClaudeSession() {
+        const project = appStore.agent.session.project;
+        if (!project) return;
+
+        const id = uuidv4();
+
+        runInAction(() => {
+            this.initializingTabIds.push(id);
+            this.draftTabSettings.set(id, { draft_prompt: null, position: null, model: null, effort: null, backend: null, readonly_mode: null });
+            this.activeTabId = id;
+            this.sessionCreatedCount++;
+            this.pendingPromptText = null;
+        });
+
+        const acct = appStore.account.settings;
+        const installed = appStore.agent.session?.harnesses?.installed ?? {};
+        // Last-used agent if still installed; otherwise none, so the tab shows the agent picker.
+        const last = acct?.agent_last_backend && installed[acct.agent_last_backend] ? acct.agent_last_backend : undefined;
+        const result = await project.create_agent_session(last, id);
+
+        let sessionReady = false;
+        runInAction(() => {
+            const idx = this.initializingTabIds.indexOf(id);
+            if (idx < 0) {
+                // Tab was closed while RPC was in flight — destroy the created session
+                if (result) appStore.agent.session.project?.destroy_agent_session(id);
+                return;
+            }
+            this.initializingTabIds.splice(idx, 1);
+            if (!result) {
+                this.draftTabSettings.delete(id);
+                if (this.activeTabId === id) this.activeTabId = null;
+            } else {
+                sessionReady = true;
+            }
+        });
+
+        const backend = this.tabSettingsFor(id).backend;
+        if (!sessionReady || !backend) return;
+        if (last && backend === last) {
+            // Model/effort ids are backend-specific, so they're only reused with their backend.
+            await this.updateSessionSettings(id, { model: acct!.agent_last_model || null, effort: acct!.agent_last_effort || null });
+        }
+    }
+
+}

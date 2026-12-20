@@ -1,0 +1,31 @@
+/* Sits in the floating group over the editor. The hidden sizer stacks every option name in the
+   same grid cell as the select, so the width is the longest name, capped by max-width. */
+.overlay_select {
+    display: grid;
+    max-width: 16.25rem;
+    min-width: 0;
+}
+
+.overlay_select > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+
+.overlay_select__sizer {
+    visibility: hidden;
+    height: 0;
+    overflow: hidden;
+    padding: 0 1.4375rem 0 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    pointer-events: none;
+}
+
+.overlay_select__sizer_item {
+    white-space: nowrap;
+    height: 0;
+}
+
+.overlay_select__input {
+    width: 100%;
+}

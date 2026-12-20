@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {"thought": "Reading the message.", "rate": 2},
+    {"tool": "mrgr task show", "kind": "execute", "output_lines": 6, "output_line": "line {i} of {count} of a status report", "duration": 1, "rate": 6},
+    {"pause": 0.5},
+    {"text": "Mock agent here. I got your message:\n\n> {prompt}\n\nThis is a scripted reply: send `script: <name>` to play a built-in script, or `script: {...}` for inline JSON."}
+  ]
+}

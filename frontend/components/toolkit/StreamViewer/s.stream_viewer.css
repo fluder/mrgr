@@ -1,0 +1,65 @@
+/* Live stream of an X app (moved from proxy_modal__browser_area & co., rules unchanged) */
+
+.stream_viewer {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.stream_viewer__scroller {
+    flex: 1;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    min-height: 0;
+}
+
+.stream_viewer__scroller--mobile {
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    touch-action: none;
+}
+
+.stream_viewer__frame {
+    border: none;
+    display: block;
+}
+
+.stream_viewer--mobile .stream_viewer__frame {
+    box-shadow: 0 0 0 1px var(--color-border), 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.stream_viewer__pinch_overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    touch-action: none;
+}
+
+.stream_viewer__preloader {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-bg);
+    pointer-events: none;
+}
+
+.stream_viewer__spinner {
+    width: 2rem;
+    height: 2rem;
+    border: 0.1875rem solid rgba(255, 255, 255, 0.1);
+    border-top-color: var(--color-accent);
+    border-radius: 50%;
+    animation: stream_viewer_spin 0.8s linear infinite;
+}
+
+@keyframes stream_viewer_spin {
+    to { transform: rotate(360deg); }
+}

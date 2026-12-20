@@ -1,0 +1,317 @@
+import React from "react";
+import { observer } from "mobx-react-lite";
+import { Clickable } from "@/components/toolkit/Clickable";
+import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
+import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
+import { SelectInput, SelectInputOption } from "@/components/toolkit/SelectInput";
+import { appStore } from "@/app_store";
+import { AgentEnvEditor } from "./AgentEnvEditor";
+import { AgentAuthModal } from "./AgentAuthModal";
+import type { HarnessStore } from "@/app_store/agent/Harness.generated";
+import { t } from "@/i18n";
+
+// One line under the agent's name, from the catalog's background probe.
+function HarnessStatus(props: { status: string; message: string | null; modelCount: number }) {
+    const { status, message, modelCount } = props;
+    if (status === "checking" || status === "authenticating") {
+        return (
+            <span className="activity_bar__agents_status">
+                <span className="activity_bar__agents_spinner" />
+                {t(status === "checking" ? "agents_settings_checking" : "agents_settings_authenticating")}
+            </span>
+        );
+    }
+    if (status === "unauthenticated" || status === "error") {
+        return (
+            <span className={"activity_bar__agents_status activity_bar__agents_status--" + status} title={message ?? undefined}>
+                {t(status === "unauthenticated" ? "agents_settings_unauthenticated" : "agents_settings_error")}
+                {message ? `: ${message}` : ""}
+            </span>
+        );
+    }
+    if (status === "ready") {
+        return (
+            <span className="activity_bar__agents_status activity_bar__agents_status--ready">
+                {modelCount > 0 ? t("agents_settings_ready_models").replace("{count}", String(modelCount)) : t("agents_settings_ready")}
+            </span>
+        );
+    }
+    return null;
+}
+
+// Authenticate runs the agent's default method; the arrow lists the others (e.g. API key vs ChatGPT).
+// Env-var methods aren't run: picking one opens the env editor with its variables added.
+const AuthButton = observer(function AuthButton(props: {
+    harness: HarnessStore;
+    disabled: boolean;
+    onAuth: (methodId?: string) => void;
+    onEnvVars: (vars: string[]) => void;
+}) {
+    const { harness, disabled, onAuth, onEnvVars } = props;
+    const methods = harness.auth_methods.filter(m => m.type === "terminal" || m.type === "agent" || m.type === "env_var");
+    const [open, setOpen] = React.useState(false);
+    const ref = React.useRef<HTMLDivElement>(null);
+    React.useEffect(() => {
+        if (!open) return;
+        const close = (e: PointerEvent) => {
+            if (!ref.current?.contains(e.target as Node)) setOpen(false);
+        };
+        document.addEventListener("pointerdown", close, { capture: true });
+        return () => document.removeEventListener("pointerdown", close, { capture: true });
+    }, [open]);
+
+    const pick = (methodId?: string) => {
+        setOpen(false);
+        const method = harness.auth_methods.find(m => m.id === methodId);
+        if (method?.type === "env_var") onEnvVars(method.vars);
+        else onAuth(methodId);
+    };
+
+    return (
+        <div className="activity_bar__agents_auth" ref={ref}>
+            <Clickable onClick={() => pick()}>
+                <button className={"activity_bar__ssh_key_use" + (methods.length > 1 ? " activity_bar__agents_auth_main" : "")} disabled={disabled}>
+                    {t("agents_settings_authenticate")}
+                </button>
+            </Clickable>
+            {methods.length > 1 && (
+                <Clickable onClick={() => setOpen(!open)}>
+                    <button className="activity_bar__ssh_key_use activity_bar__agents_auth_more" disabled={disabled} title={t("agents_settings_auth_methods")}>▾</button>
+                </Clickable>
+            )}
+            {open && (
+                <div className="activity_bar__agents_auth_menu">
+                    {methods.map(m => (
+                        <Clickable key={m.id} onClick={() => pick(m.id)}>
+                            <div className="activity_bar__agents_auth_option" title={m.description ?? undefined}>
+                                <span className="activity_bar__agents_auth_option_name">{m.name}</span>
+                                {m.id === harness.default_auth_method && (
+                                    <span className="activity_bar__agents_auth_option_hint">{t("agents_settings_auth_default")}</span>
+                                )}
+                                {m.setup === "api-key" && m.id !== harness.default_auth_method && (
+                                    <span className="activity_bar__agents_auth_option_hint">{t("agents_settings_auth_needs_key")}</span>
+                                )}
+                                {m.type === "env_var" && (
+                                    <span className="activity_bar__agents_auth_option_hint">{m.vars.join(", ") || t("agents_settings_auth_env")}</span>
+                                )}
+                            </div>
+                        </Clickable>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+});
+
+export const AgentsSettings = observer(function AgentsSettings() {
+    const catalog = appStore.agent.session?.harnesses ?? null;
+    const available = catalog ? Object.values(catalog.available) : [];
+    const [selected, setSelected] = React.useState<string | null>(null);
+    // Agent whose install RPC is in flight; shown in the list with a preloader until it resolves.
+    const [installingId, setInstallingId] = React.useState<string | null>(null);
+    const [busy, setBusy] = React.useState(false);
+    const [error, setError] = React.useState<string | null>(null);
+    // Harness whose login terminal is shown.
+    const [authId, setAuthId] = React.useState<string | null>(null);
+    const [expandedId, setExpandedId] = React.useState<string | null>(null);
+    // Variables to add to the expanded env editor (from an env-var auth method); `n` re-triggers.
+    const [envPrefill, setEnvPrefill] = React.useState<{ id: string; vars: string[]; n: number } | null>(null);
+    const [confirmRemove, setConfirmRemove] = React.useState<{ id: string; name: string } | null>(null);
+    const [confirmReset, setConfirmReset] = React.useState<{ id: string; name: string } | null>(null);
+
+    const installed = catalog ? Object.values(catalog.installed).map(h => h.info) : [];
+    const pending = installingId && !catalog?.installed[installingId]
+        ? available.find(a => a.id === installingId)
+        : undefined;
+    const items = pending ? [...installed, pending] : installed;
+
+    const installable: SelectInputOption[] = available
+        .filter(a => !catalog?.installed[a.id] && a.id !== installingId)
+        .map(a => ({ value: a.id, title: a.name || a.id, hint: a.version || undefined }));
+
+    const run = async (op: () => Promise<unknown>) => {
+        setBusy(true);
+        setError(null);
+        try {
+            await op();
+        } catch (e: any) {
+            setError(e?.message ?? String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const install = () => run(async () => {
+        if (!catalog || !selected) return;
+        setInstallingId(selected);
+        setSelected(null);
+        try {
+            await catalog.install(selected);
+        } finally {
+            setInstallingId(null);
+        }
+    });
+
+    const authenticate = (harness: HarnessStore, methodId?: string) => run(async () => {
+        setAuthId(harness.info.id);
+        try {
+            // Returns once the flow started; the modal follows it until the user closes it.
+            await harness.authenticate(methodId ?? null);
+        } catch (e) {
+            setAuthId(null);
+            throw e;
+        }
+    });
+
+    // Login requested from elsewhere (an agent's "needs login" error); runs once the agent is listed.
+    const authRequest = appStore.state.settingsRequest?.authHarness ?? null;
+    const requested = authRequest ? catalog?.installed[authRequest] ?? null : null;
+    React.useEffect(() => {
+        if (!requested) return;
+        appStore.state.takeAuthRequest();
+        authenticate(requested);
+    }, [requested]);
+
+    const closeAuth = () => {
+        const harness = authId ? catalog?.installed[authId] : null;
+        setAuthId(null);
+        // No-op on the agent once the flow ended; otherwise aborts it.
+        harness?.close_auth().catch(e => setError(e?.message ?? String(e)));
+    };
+    const authHarness = authId ? catalog?.installed[authId] ?? null : null;
+
+    const remove = () => run(async () => {
+        if (!catalog || !confirmRemove) return;
+        const id = confirmRemove.id;
+        setConfirmRemove(null);
+        await catalog.uninstall(id);
+    });
+
+    const reset = () => run(async () => {
+        const harness = confirmReset ? catalog?.installed[confirmReset.id] : null;
+        setConfirmReset(null);
+        await harness?.reset();
+    });
+
+    return (
+        <>
+            <div className="activity_bar__settings_section">
+                <div className="activity_bar__ssh_keys_list">
+                    {items.length === 0 ? (
+                        <div className="activity_bar__ssh_keys_empty">{t("agents_settings_empty")}</div>
+                    ) : items.map(info => {
+                        const harness = catalog?.installed[info.id] ?? null;
+                        const status = harness?.status;
+                        return (
+                        <div key={info.id} className="activity_bar__ssh_key_item activity_bar__agents_item">
+                        <div
+                            className={"activity_bar__agents_item_header" + (harness ? " activity_bar__agents_item_header--clickable" : "")}
+                            onClick={() => harness && unsavedGuard.guardLeave(() => setExpandedId(id => id === info.id ? null : info.id))}
+                        >
+                            <div className="activity_bar__ssh_key_info">
+                                <span className="activity_bar__ssh_key_name">{info.name || info.id}</span>
+                                {info.description && <span className="activity_bar__agents_description">{info.description}</span>}
+                                {harness && <HarnessStatus status={harness.status} message={harness.status_message} modelCount={harness.models.length} />}
+                            </div>
+                            <div className="activity_bar__ssh_key_actions" onClick={e => e.stopPropagation()}>
+                                {info.id === installingId ? (
+                                    <span className="activity_bar__agents_installing">
+                                        <span className="activity_bar__agents_spinner" />
+                                        {t("agents_settings_installing")}
+                                    </span>
+                                ) : <>
+                                    {harness && (
+                                        <AuthButton
+                                            harness={harness}
+                                            disabled={busy || status === "authenticating"}
+                                            onAuth={methodId => authenticate(harness, methodId)}
+                                            onEnvVars={vars => {
+                                                unsavedGuard.guardLeave(() => {
+                                                    setExpandedId(info.id);
+                                                    setEnvPrefill(p => ({ id: info.id, vars, n: (p?.n ?? 0) + 1 }));
+                                                });
+                                            }}
+                                        />
+                                    )}
+                                    {harness && status === "error" && (
+                                        <Clickable onClick={() => run(() => harness.check())}>
+                                            <button className="activity_bar__ssh_key_use" disabled={busy}>{t("agents_settings_retry")}</button>
+                                        </Clickable>
+                                    )}
+                                    <Clickable onClick={() => setConfirmRemove({ id: info.id, name: info.name || info.id })}>
+                                        <button className="activity_bar__ssh_key_remove" disabled={busy}>{t("agents_settings_remove")}</button>
+                                    </Clickable>
+                                </>}
+                            </div>
+                        </div>
+                        {harness && expandedId === info.id && (
+                            <>
+                                <AgentEnvEditor harness={harness} prefill={envPrefill?.id === info.id ? envPrefill : null} />
+                                <div className="activity_bar__agents_reset">
+                                    <span className="activity_bar__agents_reset_hint">{t("agents_settings_reset_hint")}</span>
+                                    <Clickable onClick={() => setConfirmReset({ id: info.id, name: info.name || info.id })}>
+                                        <button className="activity_bar__agents_reset_btn" disabled={busy || harness.status === "authenticating"}>
+                                            {t("agents_settings_reset")}
+                                        </button>
+                                    </Clickable>
+                                </div>
+                            </>
+                        )}
+                        </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div className="activity_bar__ssh_form_header">{t("agents_settings_install_title")}</div>
+            <div className="activity_bar__settings_section">
+                <div className="activity_bar__agents_install_row">
+                    <SelectInput
+                        className="activity_bar__agents_select"
+                        value={selected}
+                        options={installable}
+                        onChange={setSelected}
+                        placeholder={t("agents_settings_select_placeholder")}
+                        searchable
+                        searchPlaceholder={t("agent_backend_search")}
+                        emptyText={t("agents_settings_none_available")}
+                    />
+                    <Clickable onClick={install}>
+                        <button
+                            className="activity_bar__dialog_btn activity_bar__dialog_btn--create"
+                            disabled={!catalog || !selected || busy}
+                        >
+                            {t("agents_settings_install")}
+                        </button>
+                    </Clickable>
+                </div>
+            </div>
+
+            {error && <div className="activity_bar__settings_section activity_bar__agents_error">{error}</div>}
+
+            {authHarness && <AgentAuthModal harness={authHarness} onClose={closeAuth} />}
+
+            {confirmReset && (
+                <ConfirmDialog
+                    title={t("agents_settings_reset_title")}
+                    message={t("agents_settings_reset_confirm").replace("{name}", confirmReset.name)}
+                    confirmLabel={t("agents_settings_reset")}
+                    danger
+                    onConfirm={reset}
+                    onCancel={() => setConfirmReset(null)}
+                />
+            )}
+
+            {confirmRemove && (
+                <ConfirmDialog
+                    title={t("agents_settings_remove_title")}
+                    message={t("agents_settings_remove_confirm").replace("{name}", confirmRemove.name)}
+                    confirmLabel={t("agents_settings_remove")}
+                    danger
+                    onConfirm={remove}
+                    onCancel={() => setConfirmRemove(null)}
+                />
+            )}
+        </>
+    );
+});

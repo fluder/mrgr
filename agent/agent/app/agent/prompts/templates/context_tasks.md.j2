@@ -1,0 +1,5 @@
+Context tasks (use the `mrgr` CLI: `mrgr task show <id>` for the description, comments and changes):
+{% for ref in tasks %}
+- {{ ref.id }}{% if ref.label %} — {{ ref.label }}{% endif %}
+
+{% endfor %}

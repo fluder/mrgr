@@ -1,0 +1,10 @@
+node_modules
+monaco_fork/node_modules
+# Local webpack output (gitignored): keep it out of the build context, or stale bundles
+# (e.g. an old static/monaco.js) get copied to /srv and trip the Monaco build guard.
+static/*
+!static/index.html
+!static/manifest.json
+!static/sw.js
+!static/icon-192.png
+!static/icon-512.png

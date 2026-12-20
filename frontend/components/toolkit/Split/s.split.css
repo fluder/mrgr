@@ -1,0 +1,99 @@
+.react-split {
+    position: relative;
+    height: 100%;
+    width: 100%;
+}
+
+.react-split--vertical > .split__pane {
+    overflow: hidden;
+    height: 100%;
+    display: inline-block;
+    vertical-align: top;
+}
+
+.react-split--vertical > .split__pane:not(:last-child) {
+    padding-right: 0.25rem;
+    box-sizing: border-box;
+}
+
+/* Tabs bar should span the full pane width, not the inset content area */
+.react-split--vertical > .split__pane:not(:last-child) .tabs__bar {
+    margin-right: -0.25rem;
+}
+
+.react-split--horizontal > .split__pane {
+    overflow: hidden;
+    width: 100%;
+    display: block;
+}
+
+.react-split--horizontal > .split__pane:not(:last-child) {
+    padding-bottom: 0.25rem;
+    box-sizing: border-box;
+}
+
+/* Sash hit area */
+
+.react-split__sash {
+    position: absolute;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.react-split__sash--vertical {
+    top: 0;
+    width: 0.5625rem !important;
+    height: 100%;
+    cursor: col-resize;
+}
+
+.react-split__sash--horizontal {
+    left: 0;
+    height: 0.5625rem !important;
+    width: 100%;
+    cursor: row-resize;
+}
+
+.react-split__sash--disabled {
+    pointer-events: none;
+}
+
+/* Sash visual indicator */
+
+.split-sash-content {
+    flex-shrink: 0;
+    background: transparent;
+    transition: background 0.1s;
+}
+
+.react-split__sash--vertical .split-sash-content {
+    width: 1px;
+    height: 100%;
+    background: var(--color-border);
+}
+
+.react-split__sash--horizontal .split-sash-content {
+    height: 1px;
+    width: 100%;
+    background: var(--color-border);
+}
+
+/* Hover and active — accent highlight, slightly thicker */
+
+@media (pointer: fine) {
+    .react-split__sash--vertical .split-sash-content-active,
+    .react-split__sash--vertical:hover .split-sash-content {
+        width: 0.125rem;
+        background: var(--color-accent);
+    }
+}
+
+@media (pointer: fine) {
+    .react-split__sash--horizontal .split-sash-content-active,
+    .react-split__sash--horizontal:hover .split-sash-content {
+        height: 0.125rem;
+        background: var(--color-accent);
+    }
+}

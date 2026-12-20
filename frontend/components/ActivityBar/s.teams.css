@@ -1,0 +1,244 @@
+/* Settings → Teams: pages with breadcrumbs */
+
+.teams_settings {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: 0;
+}
+
+/* Breadcrumbs stay at the top of the scrolling settings pane (like the Team board's task page) */
+.teams_settings__crumbs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--color-bg-2);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.teams_settings__crumb {
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+.teams_settings__crumb--link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--color-accent);
+    font-weight: 400;
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+.teams_settings__crumb_sep {
+    color: var(--color-text-muted);
+}
+
+.teams_settings__page {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+}
+
+.teams_settings__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.teams_settings__row {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    padding: 0.5625rem 0.75rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.3125rem;
+    color: var(--color-text);
+    cursor: pointer;
+    text-align: left;
+}
+
+@media (pointer: fine) {
+    .teams_settings__row:hover {
+        border-color: var(--color-accent);
+    }
+}
+
+.teams_settings__row_title {
+    font-size: 0.875rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.teams_settings__row_detail {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.teams_settings__row_chevron {
+    color: var(--color-text-muted);
+}
+
+.teams_settings__empty {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    padding: 0.25rem 0;
+}
+
+.teams_settings__hint {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.teams_settings__error {
+    font-size: 0.8125rem;
+    color: var(--color-error);
+    white-space: pre-wrap;
+}
+
+.teams_settings__ok {
+    font-size: 0.8125rem;
+    color: var(--color-accent);
+}
+
+.teams_settings__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.teams_settings__field_row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+}
+
+.teams_settings__label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted);
+}
+
+.teams_settings__input,
+.teams_settings__select,
+.teams_settings__textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.4375rem 0.625rem;
+    background-color: var(--color-input-bg);
+    border: 1px solid var(--color-input-border);
+    border-radius: 0.25rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    outline: none;
+}
+
+.teams_settings__input:focus,
+.teams_settings__select:focus,
+.teams_settings__textarea:focus {
+    border-color: var(--color-input-border-focus);
+}
+
+.teams_settings__select--inline {
+    width: auto;
+}
+
+.teams_settings__textarea {
+    resize: vertical;
+    font-family: inherit;
+    line-height: 1.45;
+}
+
+.teams_settings__textarea--code,
+.teams_settings__template_header,
+.teams_settings__diff {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+}
+
+.teams_settings__template_header {
+    margin: 0;
+    padding: 0.5rem 0.625rem;
+    background-color: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    color: var(--color-text-muted);
+    white-space: pre-wrap;
+}
+
+.teams_settings__diff {
+    margin: 0;
+    padding: 0.375rem 0;
+    max-height: 16.25rem;
+    overflow: auto;
+    background-color: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+}
+
+.teams_settings__diff_line {
+    padding: 0 0.625rem;
+    white-space: pre-wrap;
+}
+
+.teams_settings__diff_line--add {
+    background-color: color-mix(in srgb, var(--color-diff-add) 18%, transparent);
+}
+
+.teams_settings__diff_line--del {
+    background-color: color-mix(in srgb, var(--color-diff-del) 18%, transparent);
+}
+
+.teams_settings__diff_line--same {
+    color: var(--color-text-muted);
+}
+
+.teams_settings__link {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--color-accent);
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+.teams_settings__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.25rem;
+}
+
+.teams_settings__actions--left {
+    padding-top: 0;
+}
+
+.teams_settings__spacer {
+    flex: 1;
+}
+
+/* Toolkit SelectInput used where a native select stood: fill the row. */
+.teams_settings__select_input { display: block; width: 100%; flex: none; }
+.teams_settings__select_input--inline { width: auto; flex: none; }

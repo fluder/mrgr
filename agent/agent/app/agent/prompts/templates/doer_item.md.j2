@@ -1,0 +1,32 @@
+{#
+  Doer: the next item for a doer session that continues its context (no seed).
+
+  Variables: member (.name), task (.id, .title), folder, instruction, item (the queue item id),
+             note / note_at / note_by (the task note, only when it changed since this session got it),
+             release (None, or .answer / .question: the item was held and released),
+             files (rows of the item's files from the talker, attachments.md.j2)
+#}
+## Item {{ item }} (task {{ task.id }})
+{{ instruction }}
+{% if files %}
+
+{% include "attachments.md.j2" %}{% endif %}
+{% include "doer_kb_block.md.j2" %}
+{% if release %}
+
+{% if release.question %}This item was on hold after a blocked submit. The question was:
+{{ release.question }}
+
+The talker's answer:
+{{ release.answer }}
+{% else %}This item was on hold; the talker released it: {{ release.answer }}
+{% endif %}
+{% endif %}
+
+End it with `mrgr submit "<result>"`.
+{% if note %}
+
+**The task note changed** since your last item{% if note_by %} (by {{ note_by }}, {{ note_at }}){% endif %}:
+
+{{ note }}
+{% endif %}

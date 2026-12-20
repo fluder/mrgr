@@ -1,0 +1,15 @@
+{#
+  Doer: KB entries of its member that go with this prompt (pinned, or attached by the talker,
+  spec 5.7.2 / 5.7.3); each entry reaches a session once. Included by the doer templates.
+
+  Variables: kb (list of .id, .kind, .text, .why, .from_user)
+#}
+{% if kb %}
+
+## From your member's knowledge (keep to it)
+
+{% for e in kb %}
+- #{{ e.id }} [{{ e.kind }}{% if e.from_user %}, from the user{% endif %}] {{ e.text }}{% if e.why %} (why: {{ e.why }}){% endif %}
+
+{% endfor %}
+{% endif %}

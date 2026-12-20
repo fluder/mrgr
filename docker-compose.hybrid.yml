@@ -1,0 +1,18 @@
+services:
+  agent:
+    image: ghcr.io/fluder/mrgr-agent:latest
+    restart: unless-stopped
+    privileged: true
+    environment:
+      MRGR_API_URL: https://mrgr.io
+      MRGR_TOKEN: ${MRGR_TOKEN}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - mrgr_home:/home/mrgr
+      - mrgr_workspace:/workspace
+      - mrgr_data:/mrgr
+
+volumes:
+  mrgr_home:
+  mrgr_workspace:
+  mrgr_data:

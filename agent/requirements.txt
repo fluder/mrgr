@@ -1,0 +1,20 @@
+click
+httpx
+anthropic
+pydantic
+agent-client-protocol==0.12.1
+watchfiles
+websockets
+pygit2
+playwright
+Jinja2
+pillow
+docopt
+pyyaml
+python-xlib
+paramiko
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+-e ../_lib/common
+-e ../_lib/api_interface

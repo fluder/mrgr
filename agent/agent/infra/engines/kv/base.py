@@ -1,0 +1,271 @@
+"""Locking, waiting and the cache of a key-value storage engine (see the interface's doc);
+subclasses store the values (_load, _store, _remove)."""
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import json
+import time
+from abc import abstractmethod
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, Callable, Mapping, Optional
+
+from pydantic import BaseModel
+
+from agent.shared.interfaces.kv_storage_engine import BusyError, IKVHold, IKVStorageEngine, IKVTransaction, M
+
+# (engine, task) of the lock the current task holds: a second one of the same engine is a bug.
+_HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("kv_held", default=())
+
+
+def _dump(value: BaseModel) -> str:
+    return value.model_dump_json()
+
+
+class _Transaction(IKVTransaction):
+    def __init__(self, models: Mapping[str, type[BaseModel]], raw: dict[str, Optional[str]]) -> None:
+        self._models = dict(models)
+        self._raw = raw  # as loaded (None: missing)
+        self._values: dict[str, BaseModel] = {}
+        self._deleted: set[str] = set()
+
+    def __getitem__(self, key: str) -> BaseModel:
+        if key not in self._models:
+            raise KeyError(f"{key!r} is not locked")
+        if key not in self._values:
+            raw = None if key in self._deleted else self._raw.get(key)
+            model = self._models[key]
+            self._values[key] = model.model_validate_json(raw) if raw is not None else model()
+        return self._values[key]
+
+    def __setitem__(self, key: str, value: BaseModel) -> None:
+        if key not in self._models:
+            raise KeyError(f"{key!r} is not locked")
+        self._deleted.discard(key)
+        self._values[key] = value
+
+    def delete(self, key: str) -> None:
+        if key not in self._models:
+            raise KeyError(f"{key!r} is not locked")
+        self._values.pop(key, None)
+        self._deleted.add(key)
+
+    def exists(self, key: str) -> bool:
+        return key not in self._deleted and (key in self._values or self._raw.get(key) is not None)
+
+    def changes(self) -> dict[str, Optional[str]]:
+        """{key: new raw value (None: delete)} of the keys that changed."""
+        out: dict[str, Optional[str]] = {}
+        for key in self._deleted:
+            if self._raw.get(key) is not None:
+                out[key] = None
+        for key, value in self._values.items():
+            raw = _dump(value)
+            if raw != self._raw.get(key):
+                out[key] = raw
+        return out
+
+
+class _Hold(IKVHold):
+    def __init__(self, engine: "KVStorageEngine", key: str, value: BaseModel) -> None:
+        self._engine = engine
+        self._key = key
+        self.value = value
+        self._released = False
+
+    async def save(self) -> None:
+        self._check()
+        await self._engine._put(self._key, _dump(self.value))
+
+    async def delete(self) -> None:
+        self._check()
+        self.value = type(self.value)()
+        await self._engine._put(self._key, None)
+
+    async def release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        await self._engine._unhold(self._key)
+
+    def _check(self) -> None:
+        if self._released:
+            raise RuntimeError(f"kv: {self._key!r} is no longer held")
+
+
+class KVStorageEngine(IKVStorageEngine):
+    default_timeout = 60.0
+
+    def __init__(self) -> None:
+        self._cache: dict[str, Optional[str]] = {}  # key -> raw json (None: missing)
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._versions: dict[str, int] = {}
+        self._changed: Optional[asyncio.Condition] = None
+
+    def peek(self, key: str, model: type[M]) -> M:
+        raw = self._raw_sync(key)
+        return model.model_validate_json(raw) if raw is not None else model()
+
+    def exists(self, key: str) -> bool:
+        return self._raw_sync(key) is not None
+
+    async def get(self, key: str, model: type[M]) -> M:
+        if key not in self._cache:
+            self._cache[key] = await self._load(key)
+        return self.peek(key, model)
+
+    # -- lock ------------------------------------------------------------------------------------
+
+    @asynccontextmanager
+    async def lock(self, keys: Mapping[str, type[BaseModel]],
+                   wait_for: Optional[Callable[[IKVTransaction], Optional[str]]] = None,
+                   timeout: Optional[float] = None) -> AsyncIterator[IKVTransaction]:
+        task = asyncio.current_task()
+        held = _HELD.get()
+        if held and held[0] is self and held[1] is task:
+            raise RuntimeError("kv: a lock of this engine is already held by this task: take all keys at once")
+        order = sorted(keys)
+        deadline = time.monotonic() + (self.default_timeout if timeout is None else timeout)
+        while True:
+            await self._acquire(order)
+            try:
+                tx = _Transaction(keys, {k: await self._cached(k) for k in order})
+                waiting = wait_for(tx) if wait_for is not None else None
+            except BaseException:
+                self._release(order)
+                raise
+            if waiting is None:
+                break
+            seen = [self._versions.get(k, 0) for k in order]
+            self._release(order)
+            await self._wait_change(order, seen, deadline, waiting)
+        token = _HELD.set((self, task))
+        try:
+            yield tx
+            changes = tx.changes()
+            for key, raw in changes.items():
+                if raw is None:
+                    await self._remove(key)
+                else:
+                    await self._store(key, raw)
+                self._cache[key] = raw
+                self._versions[key] = self._versions.get(key, 0) + 1
+            if changes:
+                await self._notify()
+        finally:
+            _HELD.reset(token)
+            self._release(order)
+
+    # -- hold ------------------------------------------------------------------------------------
+
+    async def hold(self, key: str, model: type[M]) -> _Hold:
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        if lock.locked():
+            raise BusyError(f"busy: {key} is held or locked")
+        await lock.acquire()
+        try:
+            await self._claim(key)
+        except BaseException:
+            lock.release()
+            raise
+        try:
+            # Another process may have written it before we claimed it: read it fresh.
+            self._cache.pop(key, None)
+            raw = await self._cached(key)
+            value = model.model_validate_json(raw) if raw is not None else model()
+        except BaseException:
+            await self._unhold(key)
+            raise
+        return _Hold(self, key, value)
+
+    # -- storage (subclasses) --------------------------------------------------------------------
+
+    async def _claim(self, key: str) -> None:
+        """Claim key against other processes for a hold (BusyError when one holds it)."""
+
+    async def _unclaim(self, key: str) -> None:
+        """Let other processes claim key again."""
+
+    @abstractmethod
+    def _load_sync(self, key: str) -> Optional[str]:
+        """The stored raw value (None: missing), read right away (peek())."""
+
+    @abstractmethod
+    async def _load(self, key: str) -> Optional[str]: ...
+
+    @abstractmethod
+    async def _store(self, key: str, raw: str) -> None: ...
+
+    @abstractmethod
+    async def _remove(self, key: str) -> None: ...
+
+    # -- reads -----------------------------------------------------------------------------------
+
+    def _raw_sync(self, key: str) -> Optional[str]:
+        if key not in self._cache:
+            self._cache[key] = self._load_sync(key)
+        return self._cache[key]
+
+    async def _unhold(self, key: str) -> None:
+        try:
+            await self._unclaim(key)
+        finally:
+            lock = self._locks.get(key)
+            if lock is not None and lock.locked():
+                lock.release()
+
+    async def _put(self, key: str, raw: Optional[str]) -> None:
+        if raw is None:
+            if self._cache.get(key) is None and key in self._cache:
+                return
+            await self._remove(key)
+        else:
+            if self._cache.get(key) == raw:
+                return
+            await self._store(key, raw)
+        self._cache[key] = raw
+        self._versions[key] = self._versions.get(key, 0) + 1
+        await self._notify()
+
+    async def _cached(self, key: str) -> Optional[str]:
+        if key not in self._cache:
+            self._cache[key] = await self._load(key)
+        return self._cache[key]
+
+    async def _acquire(self, order: list[str]) -> None:
+        taken: list[str] = []
+        try:
+            for key in order:
+                await self._locks.setdefault(key, asyncio.Lock()).acquire()
+                taken.append(key)
+        except BaseException:
+            self._release(taken)
+            raise
+
+    def _release(self, order: list[str]) -> None:
+        for key in reversed(order):
+            lock = self._locks.get(key)
+            if lock is not None and lock.locked():
+                lock.release()
+
+    def _condition(self) -> asyncio.Condition:
+        if self._changed is None:
+            self._changed = asyncio.Condition()
+        return self._changed
+
+    async def _notify(self) -> None:
+        cond = self._condition()
+        async with cond:
+            cond.notify_all()
+
+    async def _wait_change(self, order: list[str], seen: list[int], deadline: float, waiting: str) -> None:
+        cond = self._condition()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise BusyError(f"busy: {waiting}")
+        try:
+            async with cond:
+                await asyncio.wait_for(
+                    cond.wait_for(lambda: [self._versions.get(k, 0) for k in order] != seen), remaining)
+        except asyncio.TimeoutError:
+            raise BusyError(f"busy: {waiting}") from None

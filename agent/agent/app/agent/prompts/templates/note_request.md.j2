@@ -1,0 +1,6 @@
+{#
+  Team member: sent before the member's session is restarted (rotation).
+
+  Variables: member (.name), reason (str: "manual" | "size" | "settings")
+#}
+Your session is about to be restarted{% if reason == "size" %} because its context is getting large{% elif reason == "settings" %} to use the team's new settings{% endif %}. Update your state note now: change only the parts that changed with `mrgr notes set <section> "<text>"` / `mrgr notes append <section> "<line>"`, and use `mrgr notes write "<text>"` only for a full rewrite. It should hold what you are doing, the next step, open questions, anything you must not forget. It is what you will continue from. If you learned or agreed something that should last beyond this task, save it with `mrgr kb add` (or update an entry) too. Do nothing else.

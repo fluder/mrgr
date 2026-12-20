@@ -1,0 +1,5 @@
+Context browsers (use the `mrgr` CLI: `mrgr browser status|content|screenshot|network|console|eval <id>` to inspect, `mrgr browser navigate|click|type|key <id> ...` to interact; `mrgr browser open [<url>]` / `close <id>` for a browser of your own. `mrgr browser fps <id> [60|120]` shows/sets the page's frame rate. Ad hoc browser checks use mrgr browser sessions; Playwright only attached to a mrgr browser via `mrgr browser cdp <id>`, never headless):
+{% for ref in browsers %}
+- {{ ref.id }}{% if ref.label %} — {{ ref.label }}{% endif %}
+
+{% endfor %}

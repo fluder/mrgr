@@ -1,0 +1,12 @@
+{#
+  Team member: reminder put before a delivery every reminder_tokens (k) of context growth and after a switch.
+
+  Variables: member (.name, .role, .persona), team (.name), knowledge (.rules: .id, .kind, .text)
+#}
+Reminder: you are {{ member.name }}{% if member.role %} ({{ member.role }}){% endif %} in the team "{{ team.name }}". Stay in that role. Answer the user with `mrgr msg send user "…"` (your final answer reaches nobody); write to teammates with `mrgr msg send <name> "…"`.
+{% if knowledge and knowledge.rules %}
+Your rules and preferences:
+{% for e in knowledge.rules %}
+- #{{ e.id }} {{ e.text }}
+{% endfor %}
+{% endif %}

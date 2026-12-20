@@ -1,0 +1,30 @@
+/* Also the Code search pane close button (same small square). */
+.collapse_all_button,
+.code_section__collapse_btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    font-size: 0.9375rem;
+    font-weight: normal;
+    letter-spacing: 0;
+    color: var(--color-text);
+    cursor: pointer;
+    line-height: 1;
+    border-radius: 0.1875rem;
+    transition: color 0.15s, background-color 0.15s;
+}
+
+@media (pointer: fine) {
+    .collapse_all_button:not(:disabled):hover,
+    .code_section__collapse_btn:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.collapse_all_button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}

@@ -1,0 +1,165 @@
+.cursor_display__text {
+    color: var(--color-text);
+    flex-shrink: 0;
+}
+
+.cursor_display__placeholder {
+    color: var(--color-text-muted);
+    flex-shrink: 0;
+}
+
+.cursor_display__selection {
+    color: var(--color-text);
+    background-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+    flex-shrink: 0;
+}
+
+.cursor_display__caret {
+    display: inline-block;
+    width: 0.125rem;
+    height: 1.2em;
+    background-color: var(--color-accent);
+    border-radius: 1px;
+    flex-shrink: 0;
+    vertical-align: middle;
+    animation: cursor-display-blink 1s step-end infinite;
+}
+
+@keyframes cursor-display-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+}
+
+/* Magnifier tooltip */
+
+.cursor_display__magnifier {
+    position: fixed;
+    background-color: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.625rem;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    z-index: 2000;
+    overflow: hidden;
+}
+
+/* Downward-pointing arrow under the magnifier */
+
+.cursor_display__magnifier_arrow {
+    position: absolute;
+    bottom: -0.5625rem;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 0.5625rem solid transparent;
+    border-right: 0.5625rem solid transparent;
+    border-top: 0.5625rem solid var(--color-border);
+}
+
+.cursor_display__magnifier_arrow::after {
+    content: "";
+    position: absolute;
+    top: -0.625rem;
+    left: -0.5rem;
+    width: 0;
+    height: 0;
+    border-left: 0.5rem solid transparent;
+    border-right: 0.5rem solid transparent;
+    border-top: 0.5rem solid var(--color-bg-2);
+}
+
+/* Scrollable text area inside the magnifier — overflow:hidden so the
+   browser clips the content but we can still set scrollLeft programmatically */
+
+.cursor_display__magnifier_scroll {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    /* Wide horizontal padding so there's always content to center on */
+    padding: 0 12.5rem;
+    box-sizing: border-box;
+}
+
+.cursor_display__mag_text {
+    color: var(--color-text);
+    font-size: 1.375rem;
+    flex-shrink: 0;
+}
+
+.cursor_display__mag_placeholder {
+    color: var(--color-text-muted);
+    font-size: 1.375rem;
+    flex-shrink: 0;
+}
+
+/* Long-press context menu */
+
+.cursor_display__ctx_backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+}
+
+.cursor_display__ctx_menu {
+    position: fixed;
+    z-index: 201;
+    display: flex;
+    align-items: stretch;
+    height: 2.25rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.cursor_display__ctx_item {
+    flex: 1;
+    padding: 0 0.75rem;
+    background: none;
+    border: none;
+    color: var(--color-text);
+    font-size: 0.8125rem;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.cursor_display__ctx_item:active {
+    background-color: var(--color-border);
+}
+
+.cursor_display__ctx_divider {
+    width: 1px;
+    background-color: var(--color-border);
+    flex-shrink: 0;
+}
+
+.cursor_display__mag_caret {
+    display: inline-block;
+    width: 0.125rem;
+    height: 1.2em;
+    background-color: var(--color-accent);
+    border-radius: 1px;
+    flex-shrink: 0;
+    vertical-align: middle;
+    /* No blinking — steady caret in magnifier */
+    opacity: 1;
+}
+
+/* Multi-line mode: text wraps instead of scrolling horizontally */
+
+.cursor_display--multiline {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.cursor_display--multiline .cursor_display__text {
+    white-space: pre-wrap;
+    word-break: break-word;
+    flex-shrink: unset;
+}

@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"repeat": 1000, "steps": [
+      {"text": "Bulk text item {n} of 1000."},
+      {"tool": "echo bulk {n}", "kind": "execute", "output": "bulk tool item {n} of 1000"}
+    ]},
+    {"text": "2000 items written."}
+  ]
+}

@@ -1,0 +1,59 @@
+{#
+  Guardrails for an agent working in a managed repository's session workspace.
+
+  Variables (managed):
+    branch     branch this session works on
+    path       the session's own workspace directory
+    guide      bool, include the full guide (first prompt of this agent process)
+    behind     files that changed on the branch and could not be brought in (they conflict
+               with changes of this session still waiting for review; the user decides)
+    changes    files changed in the workspace and not handed in yet
+    conflicts  list[str], files with unresolved conflict markers
+    chain_conflicts  list of {change_id, title, files}: handed-in changes that conflict with the branch
+    chain_hint       what to do about them (CHAIN_CONFLICT_HINT)
+    resolving        "<change id> '<title>'" open for `mrgr task resolve`, or empty
+    notices    list[str], events the agent must know about (e.g. the user's review of its work)
+    deploy_envs  list[str], deployment environments this session may deploy its own worktree to
+#}
+{% if managed.guide %}
+## Your workspace
+
+You work in your own isolated workspace of branch `{{ managed.branch }}`: `{{ managed.path }}`.
+
+- It shows the branch as the user has it right now (including their uncommitted edits) plus your own work. It is brought up to date automatically at the start of each request; you never need to sync.
+- Edit, build and test freely here. Nothing you do is visible on the branch, to the user's files or to other agents until the user accepts it.
+- Do not commit, push, rebase or switch branches yourself (this directory is not a git checkout; do not run `git` or `jj` to change history). The user reviews what you hand in and decides what reaches the branch.
+- When the user's request is done and checked, hand it in once, under a name that says what the change does (one line, imperative — it becomes the commit message):
+  `mrgr worktree commit "<name>"`
+  When several changes wait for review, add `--summary="<what they all do together>"`: the user may land them as one commit with that description.
+  Then report to the user and stop. Your files keep the handed-in work: afterwards `mrgr worktree status` says "Not handed in: nothing" — that means the work is safe and waiting for review, not that it was lost. Never edit again just to create a diff. Every hand-in becomes a change of its own.
+- The user may return a change to you with reasons; you will get them as a note on a request. Then rework only what the reasons ask for and hand it in once the same way.
+- `mrgr worktree status` shows what is waiting for review and what is not handed in yet.
+{% if managed.deploy_envs %}
+- To check your work running before handing it in, you may deploy your own workspace: `mrgr deployment <env> deploy <service>` (`--branch` ships the branch instead), only on {{ managed.deploy_envs | join(", ") }} (the only environments that allow it). It replaces what runs there for everyone until the next deploy, so use it when running the change really tells you something, and say in your report that you did.
+- Long deploys: you may end your turn while a deploy is running; mrgr messages you when the deployment finishes.
+{% endif %}
+- If files contain conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`), your own unfinished work conflicts with the branch: resolve them keeping both intents, remove every marker, then continue. A hand-in is refused while markers remain (also marker lines your changes add as plain text: the refusal names the files); `mrgr worktree conflicts` lists the conflicted ones.
+{% else %}
+(Workspace `{{ managed.path }}`: when this request is done, hand it in once with `mrgr worktree commit "<name of the change>"`, then report and stop.)
+{% endif %}
+{% for notice in managed.notices or [] %}
+
+**Note:** {{ notice }}
+{% endfor %}
+{% if managed.resolving %}
+
+**A resolve is open** in your folder on {{ managed.resolving }}: fix its conflict markers, then `mrgr task resolve --done` (or `--abort`). Your work not handed in is put aside until then; hand-in and other task commands wait for it.
+{% endif %}
+{% if managed.chain_conflicts %}
+
+**Handed-in changes conflict with the branch**{% if managed.behind %} (the branch is not brought in while they do; your folder stays on its old state){% endif %}:
+{% for c in managed.chain_conflicts %}
+- `{{ c.change_id }}` {{ c.title }}: {{ c.files | join(", ") }}
+{% endfor %}
+{{ managed.chain_hint }} (`mrgr worktree conflicts` lists them.)
+{% endif %}
+{% if managed.conflicts %}
+
+**Unresolved conflicts in your workspace:** {{ managed.conflicts | join(", ") }}. Your work not handed in yet conflicts with the branch's current state: resolve the markers before handing in.
+{% endif %}

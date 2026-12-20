@@ -1,0 +1,24 @@
+{#
+  Doer: a queue item whose turn was broken (`--break`, spec 2.4.1) starts again in the same doer
+  session, which still holds the work up to the break. Written by mrgr; the talker doesn't repeat
+  the instruction.
+
+  Variables: item (str, the item id), interrupted_at (UTC time of the break), task (.id, .title),
+             note / note_at / note_by (the task note, only when it changed since this session got it)
+#}
+Your work on item {{ item }} (task **{{ task.id }}**) was **interrupted** at {{ interrupted_at }} UTC: your talker broke the turn for more urgent work. The step in flight did not finish: a command that was running was killed and has to be started again.
+
+Other work ran in between, so things outside this session may have changed: the task folder (branch updates), the test env build, browser and terminal sessions, deployments. Re-check what your work relies on before you go on.
+
+{% if release and release.answer %}
+While it waited, it was held and released by your talker: {{ release.answer }}
+
+{% endif %}
+Then continue the interrupted work from where it stopped, and end the item with `mrgr submit "<result>"` as before.
+{% if note %}
+
+**The task note changed** since your last item{% if note_by %} (by {{ note_by }}, {{ note_at }}){% endif %}:
+
+{{ note }}
+{% endif %}
+{% include "doer_kb_block.md.j2" %}

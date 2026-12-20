@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {"text": "One tool call with a very long output, then one very long text item."},
+    {"tool": "cat big.log", "kind": "execute", "output_lines": 5000, "output_line": "log line {i} of {count}: the quick brown fox jumps over the lazy dog"},
+    {"text": "Huge text line {i} of {count}: the quick brown fox jumps over the lazy dog.", "lines": 2000},
+    {"text": "End of the huge items."}
+  ]
+}

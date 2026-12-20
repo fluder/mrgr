@@ -1,0 +1,1229 @@
+/* Pane + team sidebar side by side (team sidebar: team/s.team.css) */
+.agent_pane_layout {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: row;
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    /* clip, unlike hidden, is not a scroll container: focusing a wide child can't scroll the pane sideways */
+    overflow: clip;
+}
+
+.agent_pane_layout > .agent_pane {
+    flex: 1;
+    min-width: 0;
+}
+
+.agent_pane {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-bg-2);
+}
+
+/* Session tabs */
+
+.agent_pane__tabs {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 1px;
+    border-bottom: 1px solid var(--color-border);
+    background-color: var(--color-bg);
+    padding: 0; /* sticky start/end children must touch the edges */
+    min-height: 2.375rem;
+}
+
+.agent_pane__tab {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    padding: 0 0.75rem 0 0.875rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    user-select: none;
+    transition: color 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__tab:hover {
+        color: var(--color-text);
+    }
+}
+
+@media (pointer: coarse) {
+    .agent_pane__tabs {
+        min-height: 2.75rem;
+    }
+
+    .agent_pane__tab {
+        font-size: 0.8125rem;
+        padding: 0 0.625rem 0 0.75rem;
+    }
+}
+
+.agent_pane__tab--active {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.agent_pane__tab_label {
+    max-width: 6.875rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.agent_pane__team_toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.625rem;
+    background: none;
+    border: none;
+    border-right: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+    font-size: 0.9375rem;
+    cursor: pointer;
+}
+
+/* Team list open: the button stays in the row (hidden) so the tabs don't shift. */
+.agent_pane__team_toggle--hidden {
+    visibility: hidden;
+}
+
+.agent_pane__team_unread {
+    min-width: 1rem;
+    padding: 0 0.3125rem;
+    border-radius: 0.5rem;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    text-align: center;
+}
+
+.agent_pane__tab--member .agent_pane__tab_label {
+    font-weight: 600;
+}
+
+.agent_pane__tab_separator {
+    width: 1px;
+    margin: 0.5rem 0.25rem;
+    background-color: var(--color-border);
+    flex-shrink: 0;
+}
+
+.agent_pane__tab_spinner {
+    flex-shrink: 0;
+    display: block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: 1.5px solid var(--color-border);
+    border-top-color: var(--color-accent);
+    border-radius: 50%;
+    animation: agent_pane_spin 0.7s linear infinite;
+}
+
+/* Waiting for a timed reminder: the same ring, slower and dimmer than the working one. */
+.agent_pane__tab_spinner--waiting {
+    opacity: 0.5;
+    animation-duration: 3s;
+}
+
+/* Same ring, but turned by server activity (inline rotate) instead of a loop. */
+.agent_pane__tab_spinner--ticked {
+    display: inline-block;
+    margin-left: 0.375rem;
+    animation: none;
+    transition: transform 0.35s ease-out;
+}
+
+/* Nothing is running: the ring stays, fully gray (no accent segment). */
+.agent_pane__tab_spinner--idle {
+    border-top-color: var(--color-border);
+}
+
+.agent_pane__tab_close {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    padding: 0 0.25rem;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    opacity: 0.5;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__tab_close:hover {
+        opacity: 1;
+    }
+}
+
+
+.agent_pane__tab_new {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    padding: 0 0.625rem;
+    font-size: 1.125rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    transition: color 0.1s;
+    align-self: center;
+}
+
+@media (pointer: fine) {
+    .agent_pane__tab_new:hover:not(:disabled) {
+        color: var(--color-text);
+    }
+}
+
+/* '+' stays pinned at the end of the scrolling strip */
+.agent_pane__tab_new {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    background-color: var(--color-bg);
+}
+
+/* Overflow hints: fade on the side that has more tabs */
+.agent_pane__tabs--fade_start::before,
+.agent_pane__tabs--fade_end .agent_pane__tab_new::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1.5rem;
+    pointer-events: none;
+}
+
+.agent_pane__tabs--fade_start::before {
+    position: sticky;
+    left: 0;
+    flex: 0 0 0;
+    z-index: 2;
+    width: 0;
+    box-shadow: 12px 0 14px 8px var(--color-bg);
+}
+
+.agent_pane__tabs--fade_end .agent_pane__tab_new::before {
+    right: 100%;
+    background: linear-gradient(to right, transparent, var(--color-bg));
+}
+
+.agent_pane__tab_new:disabled {
+    cursor: default;
+    color: var(--color-border);
+}
+
+/* Loading state */
+
+.agent_pane__loading {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.agent_pane__loading_spinner {
+    display: block;
+    width: 1.375rem;
+    height: 1.375rem;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-accent);
+    border-radius: 50%;
+    animation: agent_pane_spin 0.7s linear infinite;
+}
+
+@keyframes agent_pane_spin {
+    to { transform: rotate(360deg); }
+}
+
+/* Empty state */
+
+.agent_pane__empty {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.agent_pane__empty_btn {
+    padding: 0.5rem 1.375rem;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    border: none;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    opacity: 0.9;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__empty_btn:hover:not(:disabled) {
+        opacity: 1;
+    }
+}
+
+.agent_pane__empty_btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+
+/* Last user prompt banner (shown when last user message is scrolled above viewport) */
+
+.agent_pane__prompt_banner {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    padding: 0.4375rem 0.8125rem;
+    background-color: var(--color-bg);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--color-text);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+    transition: background-color 0.1s;
+}
+
+.agent_pane__prompt_banner--top {
+    top: 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.agent_pane__prompt_banner--bottom {
+    bottom: 0;
+    border-top: 1px solid var(--color-border);
+}
+
+@media (pointer: fine) {
+    .agent_pane__prompt_banner:hover {
+        background-color: var(--color-bg-2);
+        filter: brightness(1.05);
+    }
+}
+
+/* Timeline */
+
+.agent_pane__timeline_strip_outer {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.agent_pane__timeline_strip {
+    display: flex;
+    flex-direction: row;
+    height: 100%;
+}
+
+.agent_pane__timeline_strip[data-animated] {
+    transition: transform 0.15s ease;
+}
+
+.agent_pane__timeline_wrap {
+    flex-shrink: 0;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+.agent_pane__scroll_btn {
+    position: absolute;
+    bottom: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.1875rem 0.75rem;
+    background-color: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 0.1s;
+    z-index: 1;
+    white-space: nowrap;
+    user-select: none;
+}
+
+@media (pointer: fine) {
+    .agent_pane__scroll_btn:hover {
+        opacity: 1;
+    }
+}
+
+.agent_pane__timeline_wrap:has(.agent_pane__prompt_banner--bottom) .agent_pane__scroll_btn {
+    bottom: calc(0.75rem + 2.1875rem);
+}
+
+.agent_pane__timeline {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    padding: 0.625rem 0;
+    scrollbar-width: none;  /* the thin bar is drawn by RowScrollbar (thumb by row position) */
+}
+.agent_pane__timeline::-webkit-scrollbar {
+    display: none;
+}
+.row_scrollbar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 0.75rem;
+    z-index: 1;
+    touch-action: none;
+}
+.row_scrollbar__thumb {
+    --row_scrollbar_t: 0;
+    --row_scrollbar_size: 10%;
+    position: absolute;
+    right: 0.125rem;
+    width: 0.5rem;
+    height: max(1.75rem, var(--row_scrollbar_size));
+    top: calc((100% - max(1.75rem, var(--row_scrollbar_size))) * var(--row_scrollbar_t));
+    border-radius: 0.5rem;
+    background-color: var(--color-text-muted);
+    opacity: 0;
+    touch-action: none;
+    cursor: default;
+}
+/* like the native overlay bar: visible while the list is hovered, stronger on the thumb; on touch screens always faint */
+.agent_pane__timeline_wrap:hover .row_scrollbar__thumb,
+.agent_pane__timeline_host:hover .row_scrollbar__thumb {
+    opacity: 0.35;
+}
+.row_scrollbar__thumb:hover,
+.row_scrollbar__thumb:active {
+    opacity: 0.7 !important;
+}
+@media (hover: none) {
+    .row_scrollbar__thumb {
+        opacity: 0.3;
+    }
+}
+
+.agent_pane__timeline_host {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+}
+
+.agent_pane__timeline_row {
+    padding-bottom: 0.5625rem;
+}
+
+.agent_pane__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1875rem;
+    padding-top: 0.3125rem;
+    padding-left: 0.8125rem;
+    padding-right: 0.8125rem;
+}
+
+.agent_pane__item_label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    user-select: none;
+}
+
+.agent_pane__item_time {
+    margin-left: 0.5rem;
+    font-weight: 400;
+    letter-spacing: normal;
+    color: var(--color-text-muted);
+}
+
+.agent_pane__item_content {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+}
+
+.agent_pane__item_pre {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow: hidden;
+}
+
+/* Thought */
+
+.agent_pane__item--thought .agent_pane__item_label {
+    color: var(--color-text-muted);
+}
+
+.agent_pane__item--thought .agent_pane__item_content {
+    color: var(--color-text-muted);
+    font-style: italic;
+}
+
+/* Action */
+
+.agent_pane__item--action .agent_pane__item_label {
+    color: var(--color-accent);
+}
+
+.agent_pane__item--action .agent_pane__item_content {
+    color: var(--color-text);
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.75rem;
+    background-color: var(--color-bg);
+    border-radius: 0.1875rem;
+    padding: 0.375rem 0.5625rem;
+}
+
+/* Result */
+
+.agent_pane__item--result .agent_pane__item_label {
+    color: var(--color-text-muted);
+}
+
+.agent_pane__item--result .agent_pane__item_content {
+    color: var(--color-text);
+}
+
+/* User */
+
+.agent_pane__item--user .agent_pane__item_label {
+    color: var(--color-accent);
+}
+
+.agent_pane__item--user .agent_pane__item_content {
+    color: var(--color-text);
+    font-weight: 500;
+}
+
+.agent_pane__item_content--user_collapsed .agent_pane__user_text {
+    max-height: calc(var(--user-text-lines) * 1.5em);
+    mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+}
+
+.agent_pane__collapse_btn {
+    margin-top: 0.25rem;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--color-accent);
+    cursor: pointer;
+}
+
+.agent_pane__collapse_btn:hover {
+    color: var(--color-accent-hover);
+}
+
+/* Pending */
+
+.agent_pane__item--pending {
+    opacity: 0.5;
+}
+
+/* Assistant */
+
+.agent_pane__item--assistant .agent_pane__item_label {
+    color: var(--color-text-muted);
+}
+
+.agent_pane__item--assistant .agent_pane__item_content {
+    color: var(--color-text);
+}
+
+/* Error (failed turn) */
+
+.agent_pane__item--error .agent_pane__item_label {
+    color: var(--color-error);
+}
+
+.agent_pane__error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
+    color: var(--color-error);
+}
+
+.agent_pane__error .agent_pane__item_pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* "Log in" link: in a failed turn and next to the model picker */
+.agent_pane__login_link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    font-size: 0.75rem;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+}
+
+.agent_pane__login_link--controls {
+    flex-shrink: 0;
+    align-self: center;
+    margin-left: 0.375rem;
+}
+
+@media (pointer: fine) {
+    .agent_pane__login_link:hover {
+        color: var(--color-text);
+    }
+}
+
+/* Tool use widgets */
+
+.agent_pane__tool_widget {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.4375rem;
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.75rem;
+    background-color: var(--color-bg);
+    border-radius: 0.1875rem;
+    padding: 0.3125rem 0.5625rem;
+    overflow: hidden;
+}
+
+.agent_pane__tool_widget--clickable {
+    cursor: pointer;
+    transition: background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__tool_widget--clickable:hover {
+        background-color: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg));
+    }
+}
+
+.agent_pane__tool_widget_label {
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    flex-shrink: 0;
+    opacity: 0.65;
+}
+
+.agent_pane__tool_widget--read .agent_pane__tool_widget_label  { color: var(--color-accent); }
+.agent_pane__tool_widget--edit .agent_pane__tool_widget_label  { color: var(--color-warning); }
+.agent_pane__tool_widget--write .agent_pane__tool_widget_label { color: var(--color-warning); }
+.agent_pane__tool_widget--bash .agent_pane__tool_widget_label  { color: var(--color-success); }
+.agent_pane__tool_widget--grep .agent_pane__tool_widget_label  { color: var(--color-accent); }
+.agent_pane__tool_widget--glob .agent_pane__tool_widget_label  { color: var(--color-accent); }
+
+.agent_pane__tool_widget_path {
+    color: var(--color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.agent_pane__tool_widget_range,
+.agent_pane__tool_widget_meta {
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+    font-size: 0.6875rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Bash widget */
+
+.agent_pane__tool_widget--bash {
+    position: relative;
+    padding-right: 1.875rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.1875rem;
+}
+
+.agent_pane__tool_widget_desc {
+    font-family: inherit;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    font-style: italic;
+}
+
+.agent_pane__tool_widget_cmd {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--color-text);
+}
+
+.agent_pane__tool_widget_caret {
+    margin-right: 0.25rem;
+    color: var(--color-text-muted);
+    user-select: none;
+}
+
+.agent_pane__item_content--collapsed .agent_pane__tool_widget_cmd {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.agent_pane__tool_widget_prompt {
+    color: var(--color-accent);
+    font-weight: 700;
+    user-select: none;
+}
+
+/* Tool output (results / diffs) */
+
+.agent_pane__tool_use--failed .agent_pane__tool_widget {
+    box-shadow: inset 2px 0 0 var(--color-error);
+}
+
+.agent_pane__tool_output {
+    position: relative;
+    margin-top: 0.125rem;
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.6875rem;
+}
+
+.agent_pane__tool_output_toggle {
+    display: inline-block;
+    padding: 1px 0.5625rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    user-select: none;
+}
+
+.agent_pane__tool_use--failed .agent_pane__tool_output_toggle {
+    color: var(--color-error);
+}
+
+.agent_pane__tool_output_pre {
+    margin: 0.125rem 0 0;
+    padding: 0.3125rem 0.5625rem;
+    max-height: 20rem;
+    overflow: auto;
+    font: inherit;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--color-text);
+    background-color: var(--color-bg);
+    border-radius: 0.1875rem;
+}
+
+.agent_pane__diff_add { color: var(--color-success); }
+.agent_pane__diff_del { color: var(--color-error); }
+
+/* Permission */
+
+.agent_pane__item--permission .agent_pane__item_label {
+    color: var(--color-warning);
+}
+
+.agent_pane__perm_tool {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-text);
+    margin-bottom: 0.25rem;
+}
+
+.agent_pane__perm_input {
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.75rem;
+    background-color: var(--color-bg);
+    border-radius: 0.1875rem;
+    padding: 0.375rem 0.5625rem;
+    margin: 0.25rem 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 8.25rem;
+    overflow-y: auto;
+}
+
+.agent_pane__perm_actions {
+    display: flex;
+    gap: 0.4375rem;
+    margin-top: 0.4375rem;
+}
+
+.agent_pane__perm_btn {
+    padding: 0.1875rem 0.8125rem;
+    border: none;
+    border-radius: 0.1875rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: opacity 0.1s;
+}
+
+.agent_pane__perm_btn--approve {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+.agent_pane__perm_btn--approve_always {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    opacity: 0.75;
+}
+
+.agent_pane__perm_btn--deny {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+}
+
+@media (pointer: fine) {
+    .agent_pane__perm_btn:hover {
+        opacity: 0.8;
+    }
+}
+
+.agent_pane__perm_responded {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    margin-top: 0.25rem;
+    font-style: italic;
+}
+
+/* Log (debug) */
+
+.agent_pane__item--log .agent_pane__item_label {
+    color: var(--color-text-muted);
+    opacity: 0.6;
+}
+
+.agent_pane__log {
+    display: flex;
+    gap: 0.5625rem;
+    align-items: baseline;
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    opacity: 0.7;
+}
+
+.agent_pane__log_source {
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.agent_pane__log_path {
+    word-break: break-all;
+}
+
+/* Collapsible tool usage blocks (action / result) */
+
+.agent_pane__item_content--collapsible {
+    cursor: pointer;
+}
+
+.agent_pane__item_content--collapsed {
+    position: relative;
+}
+
+.agent_pane__item_content--collapsed .agent_pane__item_pre {
+    max-height: 4.5em;
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, black 30%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black 30%, transparent 100%);
+}
+
+.agent_pane__item--action .agent_pane__item_pre,
+.agent_pane__item--result .agent_pane__item_pre {
+    min-height: 4.5em;
+}
+
+.agent_pane__expand_hint {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 0.6875rem;
+    letter-spacing: 0.25em;
+    color: var(--color-text-muted);
+    opacity: 0.55;
+    user-select: none;
+}
+
+/* Interrupted indicator */
+
+.agent_pane__interrupted {
+    margin-top: 0.4375rem;
+    font-size: 0.75rem;
+    color: var(--color-warning);
+    font-style: italic;
+}
+
+/* Thinking / working indicator */
+
+.agent_pane__thinking {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    opacity: 0.6;
+    font-style: italic;
+    padding: 0.125rem 0 0.25rem;
+    user-select: none;
+}
+
+/* Streaming indicator — three pulsing dots */
+
+.agent_pane__streaming_indicator {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0;
+}
+
+.agent_pane__streaming_indicator span {
+    display: block;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background-color: var(--color-text-muted);
+    animation: agent_pane_dot_pulse 1.2s ease-in-out infinite;
+}
+
+.agent_pane__streaming_indicator span:nth-child(2) { animation-delay: 0.2s; }
+.agent_pane__streaming_indicator span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes agent_pane_dot_pulse {
+    0%, 80%, 100% { opacity: 0.2; transform: scale(0.8); }
+    40%            { opacity: 1;   transform: scale(1); }
+}
+
+/* Input area */
+
+.agent_pane__input_area {
+    flex-shrink: 0;
+    padding: 0.6875rem 0.8125rem;
+    border-top: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4375rem;
+}
+
+/* Prompt box shown but unusable (member views other than chat, member off) */
+.agent_pane__input_area--locked .agent_pane__input_row {
+    opacity: 0.45;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* Files dragged over the prompt box */
+.agent_pane__input_area--drop_target {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: -4px;
+    background-color: color-mix(in srgb, var(--color-accent) 6%, transparent);
+}
+
+.agent_pane__input_row {
+    display: flex;
+    flex-direction: row;
+    gap: 0.5625rem;
+    align-items: flex-end;
+}
+
+/* Controls bar: session pickers and toggles */
+
+.agent_pane__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.agent_pane__context_chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.agent_pane__context_chips--sent {
+    margin-top: 0.375rem;
+}
+
+.agent_pane__control {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.agent_pane__control--backend {
+    max-width: 8.125rem;
+}
+
+.agent_pane__control--model {
+    max-width: 15rem;
+}
+
+.agent_pane__control .select_input_wrapper {
+    height: 1.5rem;
+    padding-left: 0.5rem;
+    border-radius: 0.25rem;
+}
+
+.agent_pane__control .select_input__value {
+    font-size: 0.75rem;
+}
+
+.agent_pane__control--error .select_input_wrapper {
+    border-color: var(--color-error);
+}
+
+/* Trigger is compact; the popup (portaled, keeps this class) needs room for long ids like openrouter/deepseek/deepseek-v4-pro. */
+.agent_pane__control .select_input__popup {
+    width: 22.5rem;
+}
+
+.agent_pane__context_bar {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    padding: 0.1875rem 0.5rem;
+    background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--color-accent);
+    user-select: none;
+    min-width: 0;
+}
+
+.agent_pane__context_icon {
+    flex-shrink: 0;
+    font-weight: 700;
+}
+
+.agent_pane__context_name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.6875rem;
+}
+
+.agent_pane__context_dismiss {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    padding: 0 0.125rem;
+    font-size: 0.9375rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-accent);
+    opacity: 0.6;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__context_dismiss:hover {
+        opacity: 1;
+    }
+}
+
+/* Toggle buttons in the controls bar (sized to match the pickers) */
+
+.agent_pane__toggle_btn {
+    flex-shrink: 0;
+    padding: 0 0.5rem;
+    height: 1.5rem;
+    box-sizing: border-box;
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    transition: color 0.1s, border-color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__toggle_btn:hover {
+        color: var(--color-text);
+        border-color: var(--color-text-muted);
+    }
+}
+
+.agent_pane__toggle_btn--active {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+    background-color: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.agent_pane__toggle_btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+    pointer-events: none;
+}
+
+/* Backend chooser (shown before first prompt) */
+
+.agent_pane__backend_chooser {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-wrap: wrap;
+}
+
+.agent_pane__backend_label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+    user-select: none;
+    flex-shrink: 0;
+    margin-right: 0.125rem;
+}
+
+.agent_pane__backend_btn {
+    padding: 0.125rem 0.5625rem;
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: 0.1875rem;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color 0.1s, border-color 0.1s, background-color 0.1s;
+    user-select: none;
+}
+
+@media (pointer: fine) {
+    .agent_pane__backend_btn:hover {
+        color: var(--color-text);
+        border-color: var(--color-text-muted);
+    }
+}
+
+.agent_pane__backend_btn--active {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+    background-color: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.agent_pane__input_area .text_input--textarea {
+    min-height: unset;
+    height: 1.9375rem;
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+    overflow: hidden;
+    line-height: normal;
+}
+
+.agent_pane__send_btn {
+    flex-shrink: 0;
+    padding: 0.375rem 1.125rem;
+    height: 1.9375rem;
+    box-sizing: border-box;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    border: none;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: background-color 0.1s, opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .agent_pane__send_btn:hover:not(:disabled) {
+        background-color: var(--color-accent-hover);
+    }
+}
+
+.agent_pane__send_btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+
+/* Team list + chat split (wide layout) */
+
+.agent_pane_layout__split--closed > .split__pane:first-child {
+    padding-right: 0;
+}
+
+/* Prompt composed by mrgr (own widget, not a user message) */
+
+.agent_pane__item--mrgr .agent_pane__item_label {
+    color: var(--color-warning);
+}
+
+.agent_pane__mrgr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    background-color: color-mix(in srgb, var(--color-warning) 10%, var(--color-bg));
+    border-left: 2px solid var(--color-warning);
+    border-radius: 0.1875rem;
+    padding: 0.375rem 0.5625rem;
+}
+
+.agent_pane__mrgr_head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+}
+
+.agent_pane__item--mrgr .agent_pane__tool_widget_label {
+    color: var(--color-warning);
+}
+
+.agent_pane__mrgr_title {
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.agent_pane__mrgr_meta {
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+}
+
+/* A single unpinned chip follows the active item (dashed); pinned ones stay. */
+.agent_pane__context_bar {
+    border-style: dashed;
+}
+
+.agent_pane__context_bar--pinned {
+    border-style: solid;
+}
+
+.agent_pane__context_name {
+    cursor: pointer;
+}

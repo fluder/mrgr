@@ -1,0 +1,36 @@
+import React from "react";
+import { t } from "@/i18n";
+import "./s.copy_button.css";
+
+// Small quiet icon button: copies `text` (the full content, resolved at click time) to the clipboard
+// and shows a check mark for a moment. className positions it inside the block it belongs to.
+export function CopyButton(props: { text: string | (() => string); className?: string }) {
+    const [copied, setCopied] = React.useState(false);
+    const timer = React.useRef<number>();
+    React.useEffect(() => () => window.clearTimeout(timer.current), []);
+    const copy = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        const text = typeof props.text === "function" ? props.text() : props.text;
+        navigator.clipboard.writeText(text).then(() => {
+            setCopied(true);
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => setCopied(false), 1500);
+        }).catch(() => {});
+    };
+    const label = t(copied ? "agents_auth_copied" : "agents_auth_copy");
+    return (
+        <button
+            type="button"
+            className={"copy_button" + (copied ? " copy_button--copied" : "") + (props.className ? " " + props.className : "")}
+            title={label}
+            aria-label={label}
+            onClick={copy}
+        >
+            <svg style={{ width: "0.875rem", height: "0.875rem" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                {copied
+                    ? <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></>}
+            </svg>
+        </button>
+    );
+}

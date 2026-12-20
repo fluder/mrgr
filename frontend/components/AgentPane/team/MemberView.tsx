@@ -1,0 +1,346 @@
+import React from "react";
+import { observer } from "mobx-react-lite";
+import { appStore } from "@/app_store";
+import { TimelineList } from "../c.TimelineList";
+import { Clickable } from "@/components/toolkit/Clickable";
+import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
+import { TextInput } from "@/components/toolkit/TextInput";
+import { Markdown, TimelineItem, TimelineRow } from "../c.TimelineItem";
+import { UserText } from "../c.UserText";
+import { AgentPaneStore, MEMBER_TAB_PREFIX, MemberViewKind } from "../store";
+import { SelectInput } from "@/components/toolkit/SelectInput";
+import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
+import type { QueueItemData } from "@/app_store/agent/QueueItem.generated";
+import type { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
+import { AttachButton, AttachmentList, DraftChips, useFileDrop } from "../attachments";
+import type { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
+import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
+import type { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
+import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
+import { ContextUsage } from "../c.ContextUsage";
+import { ContextChips, SentContext } from "../c.ContextChips";
+import { SelectionMenu } from "../c.SelectionMenu";
+import { appendQuote } from "../quote";
+import { MemberKnowledge } from "./MemberKnowledge";
+import { ActivityRing } from "../c.ActivityRing";
+import { t } from "@/i18n";
+import { ReactButton, ReactionPicker, ReactionRow } from "./c.Reactions";
+import { REACTION_USER, ReactionsStore } from "./reactions";
+import "./s.team.css";
+
+const timeOf = (iso: string) => {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? iso : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+
+type View = MemberViewKind;
+
+// One member's tab, laid out like an agent tab: the timeline (your messages with it, its session
+// read-only, or its knowledge) above, the controls below. Only Chat has the input; it sends a
+// team message to the member.
+export const MemberView = observer(function MemberView(props: { store: AgentPaneStore; member: ProjectMemberStore }) {
+    const { store, member } = props;
+    const id = member.member_id;
+    const view = store.memberView(id) as View;
+    const talker = store.memberSession(member);
+    const doerItem = store.memberDoerItem(id);
+    const session = view === "doer" ? store.doerSession(doerItem) : talker;
+    const draft = store.attachments(MEMBER_TAB_PREFIX + id);
+    // The prompt panel stays in every view; it is only usable in the chat of a member that is on.
+    const locked = view !== "chat" || !member.on;
+    const fileDrop = useFileDrop(view === "chat" && member.on ? draft : null);
+    const [error, setError] = React.useState<string | null>(null);
+    const stripRef = React.useRef<HTMLDivElement>(null);
+    const inputAreaRef = React.useRef<HTMLDivElement>(null);
+    const [cursorRequest, setCursorRequest] = React.useState<{ pos: number } | null>(null);
+    // A quote put into the draft: focus the input, cursor after the quote.
+    React.useLayoutEffect(() => {
+        const el = inputAreaRef.current?.querySelector("textarea");
+        if (!cursorRequest || !el) return;
+        el.focus();
+        el.setSelectionRange(cursorRequest.pos, cursorRequest.pos);
+        el.scrollTop = el.scrollHeight;
+    }, [cursorRequest]);
+    const quote = (selected: string) => {
+        if (locked) return;
+        const { text, cursor } = appendQuote(store.memberDraft(id), selected);
+        store.changeMemberDraft(id, text);
+        setCursorRequest({ pos: cursor });
+    };
+    const send = () => {
+        setError(null);
+        store.sendMemberMessage(id).catch((e: any) => setError(e?.message ?? String(e)));
+    };
+    const viewBtn = (v: View, label: string) => (
+        <Clickable onClick={() => v === "doer" ? store.openDoerView(id) : store.setMemberView(id, v)}>
+            <button className={`agent_pane__toggle_btn${view === v ? " agent_pane__toggle_btn--active" : ""}`}
+                    data-testid={`member-${v}-tab`}>
+                {label}
+                {(v === "talker" || v === "doer") && <ActivityRing session={v === "doer" ? store.doerActivity(id) : talker} />}
+            </button>
+        </Clickable>
+    );
+
+    return (
+        <>
+            <div className="agent_pane__timeline_strip_outer" data-testid={`member-view-${member.name}`} ref={stripRef}>
+                <div className="agent_pane__timeline_wrap">
+                    {view === "chat" ? <MemberChat store={store} member={member} />
+                        : view === "knowledge" ? <MemberKnowledge store={store} member={member} />
+                        : view === "doer" ? <MemberDoer store={store} member={member} item={doerItem} session={session} />
+                        : <MemberActivity store={store} member={member} session={session} empty={t("team_no_session").replace("{name}", member.name)} testId="member-talker" />}
+                </div>
+            </div>
+            <SelectionMenu getRoot={() => stripRef.current} onQuote={quote} />
+            <div ref={inputAreaRef} className={`agent_pane__input_area${locked ? " agent_pane__input_area--locked" : ""}${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`} {...fileDrop.handlers}>
+                <div className="agent_pane__controls">
+                    {viewBtn("chat", t("team_chat"))}
+                    {viewBtn("talker", t("team_talker"))}
+                    {viewBtn("doer", t("team_doer"))}
+                    {viewBtn("knowledge", t("team_knowledge"))}
+                    <span className="member_view__spacer" />
+                    <ContextUsage session={session} />
+                    <RowMenu
+                        testId="member-actions"
+                        items={[
+                            { title: "■ " + t("agent_stop"), value: "stop", isDisabled: !session?.is_streaming },
+                            { title: "⟳ " + t("team_rotate"), value: "rotate", isDisabled: !talker },
+                        ]}
+                        onSelect={(v) => v === "stop"
+                            ? session?.interrupt()
+                            : store.team?.rotate(id).catch((e: any) => setError(e?.message ?? String(e)))}
+                    />
+                </div>
+                {member.error && <div className="member_view__status member_view__status--error">{member.error}</div>}
+                {error && <div className="member_view__status member_view__status--error">{error}</div>}
+                {member.last_rotation && <div className="member_view__status">{t("team_rotated_at").replace("{time}", timeOf(member.last_rotation))}</div>}
+                {view === "chat" && !member.on && (
+                    <div className="member_view__status">{t("team_member_off").replace("{name}", member.name)}</div>
+                )}
+                <ContextChips />
+                <DraftChips draft={draft} />
+                <div className="agent_pane__input_row">
+                    <AttachButton draft={draft} disabled={locked} />
+                    <TextInput
+                        value={store.memberDraft(id)}
+                        isTextArea
+                        submitOnEnter
+                        disabled={locked}
+                        placeholder={t("team_message_placeholder").replace("{name}", member.name)}
+                        onChange={(v) => store.changeMemberDraft(id, v)}
+                        onEnter={() => !locked && send()}
+                    />
+                    <Clickable onClick={() => !locked && send()}>
+                        <button className="agent_pane__send_btn" data-testid="member-send" disabled={locked || !store.canSendMember(id)}>{t("agent_send")}</button>
+                    </Clickable>
+                </div>
+            </div>
+        </>
+    );
+});
+
+// Your direct messages with the member (and Telegram people's, read-only), as timeline rows.
+const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore }) {
+    const { store, member } = props;
+    const team = store.team!;
+    const id = member.member_id;
+    const [expanded, setExpanded] = React.useState<Set<string>>(new Set());  // message ids
+    const toggle = (mid: string) => setExpanded(prev => {
+        const next = new Set(prev);
+        if (next.has(mid)) next.delete(mid); else next.add(mid);
+        return next;
+    });
+    const messages: TeamMessageData[] = team.messages.filter(m =>
+        // Task events you caused yourself go to the member only, not back to you.
+        (m.sender === "user" && m.recipient === id && m.kind !== "task_event")
+        || (m.sender === id && m.recipient === "user")
+        || (m.sender === "mrgr" && m.about.includes(id))
+        // Telegram people talking to it through its bot (read-only here).
+        || (m.sender.startsWith("tg:") && m.recipient === id)
+        || (m.sender === id && m.recipient.startsWith("tg:")));
+    const reactions = React.useMemo(() => new ReactionsStore((msgId, emoji) => team.react(msgId, emoji)), [team]);
+    const nameOf = (by: string) => by === REACTION_USER ? t("team_you") : by === id ? member.name : by;
+    const tgName = (party: string) => `${team.telegram_people?.[party] || party} · Telegram`;
+
+    // Opening the chat marks this member's messages to you as read.
+    React.useEffect(() => {
+        if (member.unread > 0) team.mark_read(id).catch(() => {});
+    }, [member.unread, id]);
+
+    const lastMine = [...messages].reverse().find(m => m.sender === "user");
+    const queued = lastMine && (lastMine.state === "queued" || lastMine.state === "held") && member.state === "working";
+
+    if (messages.length === 0) {
+        return <div className="member_chat__empty" data-testid="member-chat">{t("team_chat_empty").replace("{name}", member.name)}</div>;
+    }
+    const renderItem = (index: number, m: TeamMessageData) => {
+        const mine = m.sender === "user";
+        const system = m.sender === "mrgr";
+        const sender = mine ? t("team_you") : system ? "mrgr"
+            : m.sender.startsWith("tg:") ? tgName(m.sender)
+            : m.recipient.startsWith("tg:") ? `${member.name} → ${tgName(m.recipient)}` : member.name;
+        const label = (
+            <span className="member_view__label">
+                <span className="member_view__sender">{sender}</span>
+                {m.task && (
+                    <Clickable onClick={() => unsavedGuard.guardLeave(() => appStore.state.showTeamTask(m.task))}>
+                        <button className="member_view__task">#{m.task}{m.event ? ` · ${m.event}` : ""}</button>
+                    </Clickable>
+                )}
+                <span className="member_view__time">{timeOf(m.at)}</span>
+                <ReactionRow store={reactions} message={m} nameOf={nameOf} />
+                <ReactButton store={reactions} msgId={m.id} />
+                {mine && m.state === "queued" && <span className="member_view__queued">{t("team_queued")}</span>}
+                {m.state === "paused" && <span className="member_view__paused" title={t("team_paused_hint")}>{t("team_paused")}</span>}
+            </span>
+        );
+        return (
+            <TimelineRow index={index} kind={mine ? "user" : system ? "result" : "assistant"} label={label}>
+                {!m.text ? null : mine || system
+                    ? <UserText text={m.text} markdown={!mine} isExpanded={expanded.has(m.id)} toggle={() => toggle(m.id)} />
+                    : <Markdown text={m.text} />}
+                <SentContext files={m.context_files} refs={m.context_refs} />
+                <AttachmentList items={m.attachments} />
+            </TimelineRow>
+        );
+    };
+    return (
+        <>
+            <TimelineList items={messages} itemKey={m => m.id} renderItem={(m, i) => renderItem(i, m)} testId="member-chat" memory={{ memos: store.listMemos, key: `${id}:chat` }} />
+            <ReactionPicker store={reactions} />
+            {reactions.error && <div className="member_view__status member_view__status--error">{reactions.error}</div>}
+            {queued && <div className="agent_pane__thinking">{t("team_queued_working").replace("{name}", member.name)}</div>}
+        </>
+    );
+});
+
+// A session's timeline, read-only: the agent tab's timeline.
+const MemberActivity = observer(function MemberActivity(props: { store: AgentPaneStore; member: ProjectMemberStore; session: AgentSessionStore | null; empty: string; testId: string }) {
+    const { store, session } = props;
+    const [expanded, setExpanded] = React.useState<Set<string>>(new Set());  // event ids: rows shift when the oldest drops out
+    if (!session) {
+        return <div className="member_chat__empty">{props.empty}</div>;
+    }
+    if (!session.loaded) {  // restored without its history: the server reads it in the background
+        return <div className="member_chat__empty" data-testid={`${props.testId}-loading`}><span className="member_view__spinner" role="status" aria-label={t("team_session_loading")} /></div>;
+    }
+    const items = session.flat_history.slice();  // reads the rows here: this view re-renders when the list changes in place
+    const toggle = (i: string) => setExpanded(prev => {
+        const next = new Set(prev);
+        if (next.has(i)) next.delete(i); else next.add(i);
+        return next;
+    });
+    return (
+        <TimelineList
+            key={session.id}
+            items={items}
+            itemKey={item => item?.event_id}
+            testId={props.testId}
+            memory={{ memos: store.listMemos, key: `${props.member.member_id}:${props.testId}:${session.id}` }}
+            renderItem={(item, index) => (
+                <TimelineItem index={index} item={item} showTime isExpanded={expanded.has(item.event_id)} toggleExpanded={() => toggle(item.event_id)}
+                              onOpenInCode={(path) => store.openFileInCode(path)} onOpenInReview={(path) => store.openFileInReview(path)} />
+            )}
+        />
+    );
+});
+
+const ITEM_STATE = {
+    queued: "team_doer_state_queued", held: "team_doer_state_held", running: "team_doer_state_running", done: "team_doer_state_done",
+    failed: "team_doer_state_failed", removed: "team_doer_state_removed",
+} as const;
+
+const itemTitle = (item: QueueItemData) => {
+    const text = item.instruction.replace(/\s+/g, " ").trim();
+    const state = item.state === "held" && item.blocked ? t("team_doer_state_blocked") : t(ITEM_STATE[item.state as keyof typeof ITEM_STATE] ?? "team_doer_state_queued");
+    const priority = item.priority !== 0 ? ` · p${item.priority}` : "";
+    return `#${item.task} · ${state}${priority} · ${text.length > 50 ? text.slice(0, 50) + "…" : text}`;
+};
+
+// What the picked queue item carries besides its session: hold / blocked state, priority marks, attached knowledge, member counters.
+const DoerItemInfo = observer(function DoerItemInfo(props: { store: AgentPaneStore; member: ProjectMemberStore; item: QueueItemData }) {
+    const { store, member, item } = props;
+    const stats = store.team?.doer_stats?.[member.member_id];
+    const kb = (store.team?.knowledge ?? []).filter(e => e.member === member.member_id && item.kb.includes(e.id));
+    const marks = [
+        item.priority !== 0 && t("team_item_priority").replace("{n}", String(item.priority)),
+        item.jump && t("team_item_next"),
+        item.interrupted_at && item.state === "queued" && t("team_item_interrupted"),
+    ].filter(Boolean);
+    return (
+        <div className="member_view__item_info" data-testid="member-doer-info">
+            {marks.length > 0 && <div className="member_view__item_marks">{marks.join(" · ")}</div>}
+            {item.state === "held" && (
+                <div className="member_view__item_note" data-testid="member-doer-held">
+                    {(item.blocked ? t("team_item_blocked") : t("team_item_held")).replace("{text}", (item.blocked ? item.question : item.hold_reason) || "—")}
+                </div>
+            )}
+            {item.answer && <div className="member_view__item_note">{t("team_item_answer").replace("{text}", item.answer)}</div>}
+            {kb.length > 0 && (
+                <details className="member_view__item_kb" data-testid="member-doer-kb">
+                    <summary>{t("team_item_kb")} ({kb.length})</summary>
+                    <ul>{kb.map(e => <li key={e.id}>#{e.id} · {e.text}</li>)}</ul>
+                </details>
+            )}
+            {stats && (
+                <div className="member_view__item_marks" data-testid="member-doer-stats">
+                    {t("team_doer_stats").replace("{done}", String(stats.done ?? 0)).replace("{blocked}", String(stats.blocked ?? 0))
+                        .replace("{follow_ups}", String(stats.follow_ups ?? 0)).replace("{kb_saved}", String(stats.kb_saved ?? 0)).replace("{kb_sent}", String(stats.kb_sent ?? 0))}
+                </div>
+            )}
+        </div>
+    );
+});
+
+// The picked item's result: one "Result" line, collapsed by default; expanding slides the text down (own scroll when long).
+function DoerResult(props: { text: string }) {
+    const [open, setOpen] = React.useState(false);
+    return (
+        <div className={`member_view__status member_view__doer_result${open ? " member_view__doer_result--open" : ""}`} data-testid="member-doer-result">
+            <Clickable onClick={() => setOpen(!open)}>
+                <button className="member_view__doer_result_head" aria-expanded={open} data-testid="member-doer-result-toggle">
+                    <span className="member_view__doer_result_arrow">▸</span> {t("team_doer_result")}
+                </button>
+            </Clickable>
+            <div className="member_view__doer_result_body"><div className="member_view__doer_result_text">{props.text}</div></div>
+        </div>
+    );
+}
+
+// The doer view: the queue's items as a select (open ones, then the 5 latest finished) above the picked item's session.
+const MemberDoer = observer(function MemberDoer(props: { store: AgentPaneStore; member: ProjectMemberStore; item: QueueItemData | null; session: AgentSessionStore | null }) {
+    const { store, member, item, session } = props;
+    const id = member.member_id;
+    const [confirmReset, setConfirmReset] = React.useState(false);
+    const [error, setError] = React.useState<string | null>(null);
+    const options = store.memberDoerItems(id).map(i => ({ title: itemTitle(i), value: i.id }));
+    const reset = () => {
+        setConfirmReset(false);
+        setError(null);
+        store.team?.ui_reset_generic(id).catch((e: any) => setError(e?.message ?? String(e)));
+    };
+    if (!item) {
+        return <div className="member_chat__empty" data-testid="member-doer-empty">{t("team_doer_empty").replace("{name}", member.name)}</div>;
+    }
+    return (
+        <>
+            <div className="member_view__doer_bar" data-testid="member-doer-bar">
+                <SelectInput className="member_view__doer_select" value={item.id} options={options} onChange={v => v && store.setDoerPick(id, v)} />
+                {item.task === "generic" && (
+                    <Clickable onClick={() => setConfirmReset(true)}>
+                        <button className="agent_pane__toggle_btn" title={t("team_generic_reset_hint")} data-testid="member-generic-reset">⟲ {t("team_generic_reset")}</button>
+                    </Clickable>
+                )}
+            </div>
+            <DoerItemInfo store={store} member={member} item={item} />
+            {error && <div className="member_view__status member_view__status--error">{error}</div>}
+            {item.state === "done" && item.result && <DoerResult key={item.id} text={item.result} />}
+            <MemberActivity store={store} member={member} session={session} testId="member-doer"
+                            empty={t("team_doer_not_started")} />
+            {confirmReset && (
+                <ConfirmDialog title={t("team_generic_reset")} message={t("team_generic_reset_confirm").replace("{name}", member.name)}
+                               confirmLabel={t("team_generic_reset")} danger onConfirm={reset} onCancel={() => setConfirmReset(false)} />
+            )}
+        </>
+    );
+});

@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+# Image without source maps (prod). Dockerfile.prod is the same with source maps (test):
+# keep the two in sync.
+FROM ubuntu:20.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && \
+    apt-get install -y curl git perl nginx
+RUN cd /tmp && \
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
+    apt-get install -y nodejs
+RUN npm install --global webpack@5.91.0 webpack-cli@5.1.4 uri-js
+
+COPY ./package.json /
+RUN cd / && npm install
+
+# Monaco is served prebuilt from monaco-editor/min (AMD build, /vs/loader.js +
+# vs/editor/editor.main); webpack treats `monaco-editor` as the external global `monaco`.
+# cp without -p: the npm tarball's fixed 1985 mtimes would give a new Monaco version
+# the same Last-Modified/ETag as the old one whenever a file size happens to match.
+RUN for f in loader.js editor/editor.main.js; do \
+        test -f /node_modules/monaco-editor/min/vs/$f || \
+            { echo "BUILD GUARD: node_modules/monaco-editor/min/vs/$f is missing" >&2; exit 1; }; \
+    done && \
+    mkdir -p /srv && rm -rf /srv/vs && \
+    cp -r /node_modules/monaco-editor/min/vs /srv/vs
+
+# Optional forked editor core (build flag MONACO_FORK, default 0 = the prebuilt npm Monaco above, as is).
+# With 1 only the core chunk of /srv/vs is replaced by a build of monaco_fork/ (see its README.md). The
+# folder is copied on its own before the app sources, so this layer is cached on the folder's content.
+ARG MONACO_FORK=0
+COPY monaco_fork /monaco_fork
+RUN if [ "$MONACO_FORK" = "1" ]; then \
+        cd /monaco_fork && npm install --no-audit --no-fund && \
+        node build.mjs /node_modules/monaco-editor/min/vs /srv/vs; \
+    elif [ "$MONACO_FORK" != "0" ]; then \
+        echo "BUILD GUARD: MONACO_FORK must be 0 or 1, got '$MONACO_FORK'" >&2; exit 1; \
+    fi
+
+ADD . /app
+# Build guard after webpack: fail if Monaco got bundled into the app. Marker: an error text
+# of monaco-editor's worker factory; every bundle of the editor contains it, minifiers keep
+# string literals, and our code does not contain it.
+RUN --mount=type=cache,id=frontend-webpack-cache,sharing=locked,target=/app/node_modules/.cache \
+    cd /app && \
+    SOURCE_MAPS=0 webpack && \
+    if grep -l "MonacoEnvironment.getWorkerUrl or MonacoEnvironment.getWorker" static/*.js; then \
+        echo "BUILD GUARD: monaco-editor sources were bundled into the app (see files above)" >&2; exit 1; \
+    fi && \
+    find static -maxdepth 1 -type f -exec cp {} /srv/ \; && \
+    rm -f /srv/*.map
+
+ADD nginx.conf /nginx.conf
+ADD main_prod.sh /main.sh
+RUN chmod +x /main.sh
+ADD config.js /config.js
+
+CMD ["/main.sh"]

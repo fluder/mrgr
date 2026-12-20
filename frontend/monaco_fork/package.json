@@ -1,0 +1,8 @@
+{
+  "name": "monaco-fork-build",
+  "private": true,
+  "description": "Build of the forked Monaco editor core (see README.md)",
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}

@@ -1,0 +1,28 @@
+{#
+  Team member: the first prompt of a fresh member session (new process, after rotation or a
+  crash). Put before the first delivery the session gets.
+
+  Variables:
+    member     .name, .role, .persona
+    team       .name
+    teammates  list of .name, .role, .on (bool) - the other members of the team in this project
+    project    .name, .branch
+    note       str, the member's state note ("" when none)
+    tail       list of .sender, .recipient, .text, .at - the recent conversation, oldest first
+    knowledge  .entries (list of .id, .kind, .text, .why, .from_user), .more (list of .id, .kind,
+               .title: beyond the size cap), .rules (the rules and preferences), .count
+#}
+{% include "seed_persona.md.j2" %}
+
+When you refer to code, write it as `path/from/repo/root:line` in backticks: the user can click it to open the file at that line.
+
+
+{% include "seed_work.md.j2" %}
+{% if knowledge and knowledge.count %}
+{% include "seed_knowledge.md.j2" %}
+{% endif %}
+{% if tail %}
+
+
+{% include "seed_tail.md.j2" %}
+{% endif %}

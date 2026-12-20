@@ -1,0 +1,541 @@
+.proxy_modal {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: var(--color-bg);
+    z-index: 1500;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.proxy_modal--open {
+    display: flex;
+}
+
+/* Touch/mobile: use fixed so it covers the whole viewport */
+@media (pointer: coarse) {
+    .proxy_modal {
+        position: fixed;
+    }
+}
+
+.proxy_modal--mobile-view {
+    background: var(--color-bg-2);
+}
+
+.proxy_modal__toolbar {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0 0.625rem;
+    height: 3.25rem;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg-2);
+}
+
+.proxy_modal__content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+.proxy_modal__split {
+    flex: 1;
+    min-height: 0;
+}
+
+.proxy_modal__browser_area--split {
+    height: 100%;
+    flex: none;
+}
+
+.proxy_modal__btn {
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+.proxy_modal__btn.active {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+}
+
+@media (pointer: fine) {
+    .proxy_modal__btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+/* Landscape mobile: compact toolbar height to preserve vertical space */
+@media (pointer: coarse) and (min-aspect-ratio: 1) {
+    .proxy_modal__toolbar {
+        height: 2.5rem;
+        padding: 0 0.5rem;
+    }
+}
+
+.proxy_modal__url_form {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+}
+
+.proxy_modal__url_input {
+    flex: 1;
+    min-width: 0;
+    height: 1.75rem;
+    padding: 0 0.625rem;
+    border-radius: 0.875rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-size: 0.75rem;
+    outline: none;
+    transition: border-color 0.1s;
+}
+
+.proxy_modal__url_input:focus {
+    border-color: var(--color-accent);
+}
+
+/* TextInput overrides — make it look like the pill-shaped URL bar */
+.proxy_modal__url_form .text_input__touch_wrapper {
+    flex: 1;
+    min-width: 0;
+}
+
+.proxy_modal__url_input.text_input,
+.proxy_modal__url_form .text_input {
+    flex: 1;
+    min-width: 0;
+    height: 1.75rem;
+    padding: 0 0.625rem;
+    border-radius: 0.875rem;
+    font-size: 0.75rem;
+}
+
+.proxy_modal__url_input.text_input--vkb-active,
+.proxy_modal__url_form .text_input--vkb-active {
+    border-color: var(--color-accent);
+}
+
+.proxy_modal__url_form .text_input__cursor_overlay {
+    height: 1.75rem;
+    padding: 0 0.625rem;
+    border-radius: 0.875rem;
+    font-size: 0.75rem;
+    line-height: 1.75rem;
+}
+
+.proxy_modal__preloader {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-bg);
+    pointer-events: none;
+}
+
+.proxy_modal__preloader--overlay {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.proxy_modal__spinner {
+    width: 2rem;
+    height: 2rem;
+    border: 0.1875rem solid rgba(255, 255, 255, 0.1);
+    border-top-color: var(--color-accent);
+    border-radius: 50%;
+    animation: proxy_modal_spin 0.8s linear infinite;
+}
+
+@keyframes proxy_modal_spin {
+    to { transform: rotate(360deg); }
+}
+
+.proxy_modal__content_controls {
+    position: absolute;
+    bottom: 0.75rem;
+    right: 0.75rem;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    pointer-events: auto;
+}
+
+.proxy_modal__content_controls .proxy_modal__btn {
+    background: var(--color-bg-2);
+    opacity: 0.85;
+}
+
+.proxy_modal__content_controls .proxy_modal__btn:hover {
+    opacity: 1;
+}
+
+/* Display config panel */
+
+.proxy_modal__display_config {
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    right: 0;
+    min-width: 10.625rem;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    padding: 0.375rem 0;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    z-index: 20;
+}
+
+.proxy_modal__display_config_section {
+    padding: 0.25rem 0.625rem 0.125rem;
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+    opacity: 0.6;
+}
+
+.proxy_modal__display_config_item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.3125rem 0.625rem;
+    background: none;
+    border: none;
+    cursor: pointer;
+    gap: 0.5rem;
+    transition: background-color 0.1s;
+}
+
+.proxy_modal__display_config_item:hover {
+    background: var(--color-bg-3);
+}
+
+.proxy_modal__display_config_item.active {
+    background: rgba(74,108,247,0.12);
+}
+
+.proxy_modal__display_config_label {
+    font-size: 0.75rem;
+    color: var(--color-text);
+    white-space: nowrap;
+}
+
+.proxy_modal__display_config_desc {
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    font-family: "JetBrains Mono", Menlo, monospace;
+    white-space: nowrap;
+}
+
+.proxy_modal__display_config_select {
+    padding: 0.125rem 0.625rem 0.25rem;
+}
+
+/* DevTools panel */
+
+.proxy_modal__devtools {
+    flex-shrink: 0;
+    position: relative;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg);
+    overflow: hidden;
+}
+
+/* When devtools is inside a Split pane, fill the pane and drop the top border
+   (the sash provides the visual separator) */
+.split__pane .proxy_modal__devtools {
+    height: 100%;
+    border-top: none;
+}
+
+.proxy_modal__devtools_tabs {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg-2);
+    padding: 0 0.25rem;
+}
+
+.proxy_modal__devtools_tab {
+    padding: 0.375rem 0.875rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    margin-bottom: -1px;
+    white-space: nowrap;
+}
+
+.proxy_modal__devtools_tab.active {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.proxy_modal__devtools_badge {
+    font-size: 0.625rem;
+    padding: 1px 0.3125rem;
+    border-radius: 0.5rem;
+    background: var(--color-bg-hover);
+    color: var(--color-text-muted);
+    font-weight: 600;
+}
+
+.proxy_modal__devtools_badge--error {
+    background: color-mix(in srgb, var(--color-error) 20%, transparent);
+    color: var(--color-error);
+}
+
+.proxy_modal__devtools_clear {
+    margin-left: auto;
+    padding: 0.1875rem 0.625rem;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+    opacity: 0.7;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .proxy_modal__devtools_clear:hover { opacity: 1; }
+}
+
+.proxy_modal__devtools_body {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.proxy_modal__devtools_empty {
+    padding: 0.75rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.proxy_modal__devtools_entry {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    padding: 0.125rem 0.5rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.6875rem;
+    line-height: 1.5;
+}
+
+.proxy_modal__devtools_entry_level {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.5em;
+    flex-shrink: 0;
+    font-weight: 700;
+    width: 0.875rem;
+    text-align: center;
+    opacity: 0.6;
+}
+
+.proxy_modal__devtools_entry_text {
+    flex: 1;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: var(--color-text);
+}
+
+.proxy_modal__devtools_entry--error {
+    background: color-mix(in srgb, var(--color-error) 8%, transparent);
+}
+.proxy_modal__devtools_entry--error .proxy_modal__devtools_entry_level,
+.proxy_modal__devtools_entry--error .proxy_modal__devtools_entry_text {
+    color: var(--color-error);
+}
+
+.proxy_modal__devtools_entry--warn {
+    background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+}
+.proxy_modal__devtools_entry--warn .proxy_modal__devtools_entry_level,
+.proxy_modal__devtools_entry--warn .proxy_modal__devtools_entry_text {
+    color: var(--color-warning);
+}
+
+.proxy_modal__devtools_entry--debug .proxy_modal__devtools_entry_text {
+    color: var(--color-text-muted);
+}
+
+/* Network tab */
+
+.proxy_modal__devtools_net_entry {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.1875rem 0.5rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.6875rem;
+    line-height: 1.5;
+}
+
+.proxy_modal__devtools_net_method {
+    flex-shrink: 0;
+    width: 2.375rem;
+    font-size: 0.625rem;
+    font-weight: 700;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+}
+
+.proxy_modal__devtools_net_url {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text);
+}
+
+.proxy_modal__devtools_net_status {
+    flex-shrink: 0;
+    width: 2.125rem;
+    text-align: center;
+    font-weight: 700;
+    font-size: 0.625rem;
+}
+
+.proxy_modal__devtools_net_status--ok   { color: var(--color-success); }
+.proxy_modal__devtools_net_status--err  { color: var(--color-error); }
+.proxy_modal__devtools_net_status--pending { color: var(--color-text-muted); opacity: 0.5; }
+
+.proxy_modal__devtools_net_dur {
+    flex-shrink: 0;
+    width: 2.625rem;
+    text-align: right;
+    color: var(--color-text-muted);
+    font-size: 0.625rem;
+}
+
+.proxy_modal__devtools_net_type {
+    flex-shrink: 0;
+    width: 2.25rem;
+    font-size: 0.5625rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+    opacity: 0.6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.proxy_modal__devtools_resize {
+    flex-shrink: 0;
+    height: 0.25rem;
+    cursor: ns-resize;
+    background: transparent;
+    transition: background-color 0.1s;
+}
+
+.proxy_modal__devtools_resize:hover,
+.proxy_modal__devtools_resize--dragging {
+    background: var(--color-accent);
+    opacity: 0.4;
+}
+
+.proxy_modal__devtools_filter {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.1875rem 0.375rem;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg-2);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.proxy_modal__devtools_filter::-webkit-scrollbar { display: none; }
+
+.proxy_modal__devtools_filter_btn {
+    padding: 0.125rem 0.5rem;
+    font-size: 0.6875rem;
+    border-radius: 0.25rem;
+    border: 1px solid transparent;
+    background: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.1s, border-color 0.1s, background-color 0.1s;
+}
+
+.proxy_modal__devtools_filter_btn.active {
+    color: var(--color-text);
+    border-color: var(--color-border);
+    background: var(--color-bg-3);
+}
+
+@media (pointer: fine) {
+    .proxy_modal__devtools_filter_btn:hover {
+        color: var(--color-text);
+        background: var(--color-bg-hover);
+    }
+}
+
+.proxy_modal__console_input_area {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0.25rem 0.5rem;
+    border-top: 1px solid var(--color-border);
+    gap: 0.375rem;
+    background: var(--color-bg-2);
+}
+
+.proxy_modal__console_input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--color-text);
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.75rem;
+    padding: 0;
+    caret-color: var(--color-accent);
+}
+
+.proxy_modal__console_input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 0.4;
+}

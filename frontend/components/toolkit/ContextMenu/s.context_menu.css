@@ -1,0 +1,51 @@
+.context_menu {
+    display: inline-block;
+    color: var(--color-text);
+    user-select: none;
+}
+
+.context_menu__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2999;
+}
+
+.context_menu__popup {
+    position: absolute;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-bg-2);
+    border-radius: 0.1875rem;
+    z-index: 3000;
+    min-width: 100%;
+    box-shadow: 0 4px 13px rgba(0, 0, 0, 0.3);
+    list-style: none;
+    user-select: none;
+    margin: 0;
+    padding: 0.125rem 0;
+}
+
+/* A closed menu stays mounted but must not take part in layout or scrollable overflow. */
+.context_menu--closed,
+.context_menu__popup--closed {
+    display: none;
+}
+
+.context_menu__option {
+    padding: 0.25rem 0.6875rem;
+    font-size: 0.9375rem;
+    cursor: pointer;
+    white-space: nowrap;
+    color: var(--color-text);
+}
+
+.context_menu__option.disabled {
+    cursor: default;
+    color: var(--color-text-muted);
+}
+
+@media (pointer: fine) {
+    .context_menu__option:not(.disabled):hover,
+    .context_menu__option.focused:not(.disabled) {
+        background-color: var(--color-bg-3);
+    }
+}

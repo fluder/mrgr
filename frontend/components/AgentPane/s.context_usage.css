@@ -1,0 +1,15 @@
+.context_usage {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    padding: 0 0.25rem;
+    color: var(--color-text-muted);
+    cursor: default;
+}
+.context_usage svg { display: block; }
+.context_usage__track,
+.context_usage__fill { fill: none; stroke-width: 3; }
+.context_usage__track { stroke: var(--color-border); }
+.context_usage__fill { stroke: currentColor; }
+.context_usage--high { color: var(--color-error); }

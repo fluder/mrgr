@@ -1,0 +1,80 @@
+.dialog__overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1100;
+}
+
+.dialog__box {
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.4375rem;
+    min-width: 22rem;
+    max-width: 33rem;
+    width: 100%;
+    box-shadow: 0 9px 35px rgba(0, 0, 0, 0.4);
+}
+
+.dialog__box--wide {
+    width: auto;
+    max-width: 92vw;
+}
+
+.dialog__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.8125rem 1.125rem 0.6875rem;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.dialog__title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.dialog__close {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.1875rem;
+    line-height: 1;
+    transition: color 0.15s, background-color 0.15s;
+}
+
+@media (pointer: fine) {
+    .dialog__close:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.dialog__body {
+    padding: 1.125rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6875rem;
+}
+
+/* Same breakpoint as the app's phone layout switch */
+@media (max-width: 768px) {
+    .dialog__box--fill-phone {
+        width: 96vw;
+        max-width: 96vw;
+        min-width: 0;
+        height: 94dvh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .dialog__box--fill-phone .dialog__body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 0.5rem;
+    }
+}

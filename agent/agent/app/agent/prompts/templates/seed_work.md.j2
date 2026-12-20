@@ -1,0 +1,42 @@
+{#
+  Team member seed: teammates and the member's own state note. Included by member_seed.md.j2.
+
+  Variables: teammates (list of .name, .role, .on), note (str),
+             work (.queue: list of .id, .task, .priority, .state, .instruction, .reason;
+                   .held: list of .id, .title, .delivered, .paused)
+#}
+## Your teammates
+
+{% for t in teammates %}
+- {{ t.name }}{% if t.role %} — {{ t.role }}{% endif %}{% if not t.on %} (not working on this project){% endif %}
+
+{% else %}
+- nobody else: you are the only member here.
+{% endfor %}
+
+## Your state note
+
+{% if note %}
+{{ note }}
+{% else %}
+(none yet)
+{% endif %}
+{% if work is defined and work %}
+
+## Your queue
+
+{% for i in work.queue %}
+- {{ i.id }} on {{ i.task }}: {{ i.state }}{% if i.priority %}, priority {{ i.priority }}{% endif %}{% if i.reason %} ({{ i.reason }}){% endif %} - {{ i.instruction }}
+{% else %}
+- empty
+{% endfor %}
+
+## Tasks you hold
+
+{% for t in work.held %}
+- {{ t.id }}{% if t.title %} - {{ t.title }}{% endif %}{% if t.delivered %} (delivered){% endif %}{% if t.paused %} (paused: {{ t.paused }}){% endif %}
+
+{% else %}
+- none
+{% endfor %}
+{% endif %}

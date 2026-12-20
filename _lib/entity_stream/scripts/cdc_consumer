@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# First, before any module it names: what is traced (nothing when tracing is off).
+import entity_stream.instrumentation_cdc_consumer  # noqa: F401  isort: skip
+import asyncio
+import logging
+import logging.config
+import click
+from common.tracing import install_task_factory, setup_tracing
+from entity_stream.cdc_streamer import CDCStreamer, MongoCDCEngine, PostgresCDCEngine
+from entity_stream.engines.bus.kafka import KafkaBusEngine
+
+LOGGING_CONFIG = {
+    "version": 1,
+    "formatters": {
+        "standard": {
+            "format":  "%(asctime)s %(levelname)s [%(name)s] [%(filename)s:%(lineno)d] %(message)s"
+        },
+    },
+    "handlers": {
+        "default": {
+            "level": "DEBUG",
+            "class": "logging.StreamHandler",
+            "formatter": "standard"
+        }
+    },
+    "loggers": {
+        "cdc": {
+            "handlers": ["default"],
+            "level": "DEBUG"
+        },
+        "consumer": {
+            "handlers": ["default"],
+            "level": "DEBUG"
+        },
+        "entity_stream": {
+            "handlers": ["default"],
+            "level": "DEBUG"
+        },
+        # Named so dictConfig keeps it: common.tracing logs at import, before this config (its startup line).
+        "common": {
+            "handlers": ["default"],
+            "level": "INFO"
+        },
+    }
+}
+
+logging.config.dictConfig(LOGGING_CONFIG)
+# OTEL_SERVICE_NAME (stack) tells the instances apart; this is the default.
+setup_tracing("mrgr-cdc-consumer")
+
+logger = logging.getLogger("consumer")
+
+
+def parse_csv(value: str) -> list:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def make_bus(bus_type: str, kafka_bootstrap_servers: str, nats_url: str):
+    if bus_type == "nats":
+        from entity_stream.engines.bus.nats import NatsBusEngine
+        return NatsBusEngine(nats_url=nats_url)
+    return KafkaBusEngine(bootstrap_servers=kafka_bootstrap_servers)
+
+
+async def run_consumer_with_retry(consumer: CDCStreamer):
+    while True:
+        try:
+            await consumer.watch_database()
+        except Exception:
+            logger.exception("Consumer for topic %r crashed, retrying in 5 s", consumer.topic)
+            await asyncio.sleep(5)
+
+
+async def run_all(consumers: list):
+    install_task_factory()  # tasks never join the trace of the change that started them
+    await asyncio.gather(*[run_consumer_with_retry(c) for c in consumers])
+
+
+@click.command()
+@click.option(
+    "--bus-type",
+    default="kafka",
+    show_default=True,
+    type=click.Choice(["kafka", "nats"]),
+    help="Bus backend to use",
+    envvar="BUS_TYPE"
+)
+@click.option(
+    "--mongo-uri",
+    default="mongodb://localhost:27017",
+    show_default=True,
+    help="MongoDB URI",
+    envvar="MONGO_URI"
+)
+@click.option(
+    "--mongo-database",
+    default=None,
+    help="Comma-separated MongoDB database names",
+    envvar="MONGO_DATABASE"
+)
+@click.option(
+    "--cdc-topic",
+    default=None,
+    help="Comma-separated channel names (Kafka topic or NATS bucket)",
+    envvar="CDC_TOPIC"
+)
+@click.option(
+    "--postgres-dsn",
+    default=None,
+    help="Comma-separated Postgres DSNs (one per database)",
+    envvar="POSTGRES_DSN"
+)
+@click.option(
+    "--postgres-replication-slot",
+    default=None,
+    help="Comma-separated Postgres replication slot names",
+    envvar="POSTGRES_REPLICATION_SLOT"
+)
+@click.option(
+    "--kafka-bootstrap-servers",
+    default="localhost:9092",
+    show_default=True,
+    help="Kafka bootstrap servers (used when --bus-type=kafka)",
+    envvar="KAFKA_BOOTSTRAP_SERVERS"
+)
+@click.option(
+    "--nats-url",
+    default="nats://localhost:4222",
+    show_default=True,
+    help="NATS server URL (used when --bus-type=nats)",
+    envvar="NATS_URL"
+)
+def main(
+    bus_type: str,
+    mongo_uri: str,
+    mongo_database: str,
+    cdc_topic: str,
+    postgres_dsn: str,
+    postgres_replication_slot: str,
+    kafka_bootstrap_servers: str,
+    nats_url: str,
+):
+    consumers = []
+
+    if mongo_database:
+        databases = parse_csv(mongo_database) if mongo_database else []
+        channels = parse_csv(cdc_topic) if cdc_topic else []
+        if len(channels) != len(databases):
+            raise click.UsageError(
+                f"--cdc-topic count ({len(channels)}) must match --mongo-database count ({len(databases)})"
+            )
+        bus = make_bus(bus_type, kafka_bootstrap_servers, nats_url)
+        for database, channel in zip(databases, channels):
+            engine = MongoCDCEngine(mongo_uri=mongo_uri, database=database)
+            consumers.append(CDCStreamer(engine=engine, bus=bus, topic=channel))
+
+    if postgres_dsn:
+        dsns = parse_csv(postgres_dsn)
+        slots = parse_csv(postgres_replication_slot) if postgres_replication_slot else []
+        channels = parse_csv(cdc_topic) if cdc_topic else []
+        if not (len(dsns) == len(slots) == len(channels)):
+            raise click.UsageError(
+                f"--postgres-dsn ({len(dsns)}), --postgres-replication-slot ({len(slots)}), "
+                f"and --cdc-topic ({len(channels)}) must all have the same count"
+            )
+        bus = make_bus(bus_type, kafka_bootstrap_servers, nats_url)
+        for dsn, slot, channel in zip(dsns, slots, channels):
+            engine = PostgresCDCEngine(pg_dsn=dsn, slot_name=slot)
+            consumers.append(CDCStreamer(engine=engine, bus=bus, topic=channel))
+
+    if not consumers:
+        raise click.UsageError("Specify at least --mongo-database or --postgres-dsn")
+
+    logger.info(f"Starting {len(consumers)} consumer(s) with bus_type={bus_type}")
+    asyncio.run(run_all(consumers))
+
+
+if __name__ == "__main__":
+    main()

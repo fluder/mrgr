@@ -1,0 +1,27 @@
+// GENERATED FILE -- do not edit by hand.
+// Regenerate with `npm run codegen:stores` (see frontend/package.json).
+// Source: agent.app.team.project_team.TeamMessage
+import { AttachmentData } from "./Attachment.generated";
+import { ContextRefData } from "./ContextRef.generated";
+import { ReactionData } from "./Reaction.generated";
+
+// Plain nested model, not @observable -- never stamped with _entity_class_name
+// at runtime, so wrapEntity() can't turn this into a Store. Data shape only.
+export interface TeamMessageData {
+    id: string;
+    sender: string;
+    recipient: string;
+    text: string;
+    at: string;
+    state: string;
+    read: boolean;
+    about: string[];
+    kind: string;
+    task: string | null;
+    event: string | null;
+    urgent: boolean;
+    attachments: AttachmentData[];
+    context_files: string[];
+    context_refs: ContextRefData[];
+    reactions: ReactionData[];
+}

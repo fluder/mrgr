@@ -1,0 +1,7 @@
+{#
+  Doer: its turn ended without `mrgr submit`.
+
+  Variables: item (the queue item id), instruction
+#}
+Your turn ended, but item {{ item }} isn't submitted. If the work is finished, hand it in and run `mrgr submit "<result>"` (what was done, how it was verified, what is left). If it isn't finished, continue it, then submit. If you can't go on without an answer or an access, update the task note and run `mrgr submit --blocked "<what you need>"`.
+{% include "doer_kb_block.md.j2" %}

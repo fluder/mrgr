@@ -1,0 +1,14 @@
+fastapi[all]==0.115.5
+uvicorn[standard]==0.30.6
+sse-starlette==2.1.0
+pymongo==4.10.1
+aiokafka==0.11.0
+nats-py
+kafka-python-ng
+pyjwt==2.10.1
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+-e ../_lib/api_interface
+-e ../_lib/common
+-e ../_lib/entity_stream

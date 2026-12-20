@@ -1,0 +1,12 @@
+// GENERATED FILE -- do not edit by hand.
+// Regenerate with `npm run codegen:stores` (see frontend/package.json).
+{% for spec in specs %}
+{% if spec.kind == "enum" %}
+export type { {{ spec.name }} } from "./{{ spec.name }}.generated";
+{% elif spec.kind == "value" %}
+export type { {{ spec.name }}Data } from "./{{ spec.name }}.generated";
+{% else %}
+export type { {{ spec.name }}Data } from "./{{ spec.name }}.generated";
+export { {{ spec.name }}Store } from "./{{ spec.name }}.generated";
+{% endif %}
+{% endfor %}

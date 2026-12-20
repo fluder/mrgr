@@ -1,0 +1,222 @@
+import { makeAutoObservable, runInAction } from "mobx";
+import { t } from "@/i18n";
+import type { ProjectTeamStore } from "@/app_store/agent";
+import { MilkdownEditorStore } from "@/components/toolkit/MilkdownEditor/store";
+import { MAX_FILE_BYTES, MAX_FILES, formatSize, uniqueName } from "@/components/AgentPane/attachments/files";
+import { uploadAttachment } from "@/components/AgentPane/attachments/api";
+import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
+import type { AttachmentData } from "@/components/AgentPane/attachments/api";
+import { attachmentIdsIn, attachmentSrc, resolveAttachmentImage } from "@/components/AgentPane/attachments/store";
+
+// One Markdown text being written for a task (a new comment, or the edited description): the editor,
+// the text so far and the images added to it. Pictures are uploaded when they are added and refer to
+// the text as `![name](attachment:<id>)`.
+export class TaskTextDraft {
+    text: string = "";
+    editor: MilkdownEditorStore;
+    // Changes with every new editor, so the view mounts a fresh one.
+    editorKey: number = 0;
+    pending: number = 0;
+    error: string | null = null;
+    private _names = new Set<string>();
+    // Ids of the pictures uploaded for this text (pictures kept from a saved text are not in it).
+    private _uploaded = new Set<string>();
+
+    constructor(initial: string = "") {
+        this.text = initial;
+        this.editor = this._newEditor();
+        makeAutoObservable<TaskTextDraft, "_names" | "_uploaded">(this, { editor: false, _names: false, _uploaded: false });
+    }
+
+    get uploading(): boolean {
+        return this.pending > 0;
+    }
+
+    get isEmpty(): boolean {
+        return !this.text.trim();
+    }
+
+    setText(text: string) {
+        this.text = text;
+    }
+
+    // Empty editor with `text`; the old one goes away with its view.
+    reset(text: string = "") {
+        this.text = text;
+        this.error = null;
+        this._names.clear();
+        this._uploaded.clear();
+        this.editor = this._newEditor();
+        this.editorKey++;
+    }
+
+    // Uploads each picture and puts it into the text at the cursor.
+    async addImages(files: File[]) {
+        this.error = null;
+        for (const file of files) {
+            if (!file.type.startsWith("image/")) {
+                this.error = t("team_task_images_only");
+                continue;
+            }
+            if (this._names.size + this.pending >= MAX_FILES) {
+                this.error = t("attach_too_many").replace("{max}", String(MAX_FILES));
+                break;
+            }
+            if (file.size > MAX_FILE_BYTES) {
+                this.error = t("attach_too_big").replace("{name}", file.name).replace("{max}", formatSize(MAX_FILE_BYTES));
+                continue;
+            }
+            const name = uniqueName(file.name || "image.png", this._names);
+            this._names.add(name);
+            this.pending++;
+            try {
+                const done = await uploadAttachment(file, name, () => {});
+                this._uploaded.add(done.id);
+                runInAction(() => { this.editor.insertImage(attachmentSrc(done.id), name); });
+            } catch (e: any) {
+                runInAction(() => { this._names.delete(name); this.error = e?.message ?? String(e); });
+            } finally {
+                runInAction(() => { this.pending--; });
+            }
+        }
+    }
+
+    // What goes to the backend: the text with each new picture referred to by its place in `files`
+    // (attachment:1, attachment:2, ...), and the ids of those pictures.
+    get payload(): { text: string; files: string[] } {
+        const files = attachmentIdsIn(this.text).filter(id => this._uploaded.has(id));
+        const text = this.text.trim().replace(/attachment:([^)\s]+)/g, (whole, id) => {
+            const n = files.indexOf(id);
+            return n < 0 ? whole : attachmentSrc(String(n + 1));
+        });
+        return { text, files };
+    }
+
+    private _newEditor(): MilkdownEditorStore {
+        const editor = new MilkdownEditorStore();
+        editor.compact = true;
+        editor.resolveImage = resolveAttachmentImage;
+        editor.onFiles = files => this.addImages(files);
+        return editor;
+    }
+}
+
+// One saved text of a task's description.
+export interface DescriptionVersion {
+    n: number;
+    at: string;
+    who: string;
+    text: string;
+    attachments: AttachmentData[];
+}
+
+// Versions of the description, oldest first: the text given at creation, the first set and every edit
+// (all kept in the task's history). A description with no such entry is one version by the owner.
+export function descriptionVersions(task: TeamTaskData): DescriptionVersion[] {
+    const found = task.history
+        .filter(h => h.event === "described" || h.event === "edited" || (h.event === "created" && !!h.text.trim()))
+        .map((h, i) => ({ n: i + 1, at: h.at, who: h.actor, text: h.text, attachments: h.attachments ?? [] }));
+    if (found.length || !task.description) return found;
+    return [{ n: 1, at: task.created_at, who: task.owner, text: task.description, attachments: task.attachments ?? [] }];
+}
+
+// What the user is writing on one task page: the comment box and the description editor.
+export class TaskEditStore {
+    comment = new TaskTextDraft();
+    description = new TaskTextDraft();
+    editingDescription: boolean = false;
+    sending: boolean = false;
+    saving: boolean = false;
+    error: string | null = null;
+    // Versions list open, and the old version shown instead of the current text (its number).
+    versionsOpen: boolean = false;
+    viewedVersion: number | null = null;
+
+    constructor(private _team: ProjectTeamStore, readonly taskId: string) {
+        makeAutoObservable<TaskEditStore, "_team">(this, { _team: false, comment: false, description: false });
+    }
+
+    get task(): TeamTaskData | undefined {
+        return this._team.tasks.find(x => x.id === this.taskId);
+    }
+
+    get versions(): DescriptionVersion[] {
+        return this.task ? descriptionVersions(this.task) : [];
+    }
+
+    get edited(): boolean {
+        return !!this.task?.history.some(h => h.event === "edited");
+    }
+
+    // The old version being read; null while the current text is shown (or the version is gone).
+    get viewed(): DescriptionVersion | null {
+        const last = this.versions.length;
+        const v = this.versions.find(x => x.n === this.viewedVersion);
+        return v && v.n !== last ? v : null;
+    }
+
+    toggleVersions() {
+        this.versionsOpen = !this.versionsOpen;
+        if (!this.versionsOpen) this.viewedVersion = null;
+    }
+
+    viewVersion(n: number | null) {
+        this.viewedVersion = n;
+    }
+
+    // Unsaved text: the page asks before it is left.
+    get dirty(): boolean {
+        return !this.comment.isEmpty || this.editingDescription;
+    }
+
+    get canSend(): boolean {
+        return !this.comment.isEmpty && !this.comment.uploading && !this.sending;
+    }
+
+    get canSaveDescription(): boolean {
+        return this.editingDescription && !this.description.isEmpty && !this.description.uploading && !this.saving;
+    }
+
+    async sendComment() {
+        if (!this.canSend) return;
+        this.error = null;
+        this.sending = true;
+        try {
+            const { text, files } = this.comment.payload;
+            await this._team.ui_comment_task(this.taskId, text, files);
+            runInAction(() => this.comment.reset());
+        } catch (e: any) {
+            runInAction(() => { this.error = e?.message ?? String(e); });
+        } finally {
+            runInAction(() => { this.sending = false; });
+        }
+    }
+
+    startEditingDescription(current: string) {
+        this.error = null;
+        this.viewedVersion = null;
+        this.description.reset(current);
+        this.editingDescription = true;
+    }
+
+    cancelEditingDescription() {
+        this.editingDescription = false;
+        this.description.reset();
+        this.error = null;
+    }
+
+    async saveDescription() {
+        if (!this.canSaveDescription) return;
+        this.error = null;
+        this.saving = true;
+        try {
+            const { text, files } = this.description.payload;
+            await this._team.ui_set_task_description(this.taskId, text, files);
+            runInAction(() => { this.editingDescription = false; this.description.reset(); });
+        } catch (e: any) {
+            runInAction(() => { this.error = e?.message ?? String(e); });
+        } finally {
+            runInAction(() => { this.saving = false; });
+        }
+    }
+}

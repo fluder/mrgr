@@ -1,0 +1,7 @@
+{
+  "extraPaths": [
+    "../_lib/entity_stream",
+    "../_lib/common",
+    "../_lib/api_interface"
+  ]
+}

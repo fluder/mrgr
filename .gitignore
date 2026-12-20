@@ -1,0 +1,73 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+lib/
+lib64/
+parts/
+!frontend/monaco_fork/src/vs/base/parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.coverage
+.cache
+nosetests.xml
+coverage.xml
+
+# Translations
+*.mo
+*.pot
+
+# Django/general logs
+*.log
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+.idea/
+.vscode/
+.venv/
+node_modules/
+
+# Webpack build output - frontend
+frontend/static/*
+!frontend/static/index.html
+!frontend/static/manifest.json
+!frontend/static/sw.js
+!frontend/static/icon-192.png
+!frontend/static/icon-512.png
+
+# Stack / infra secrets and local overrides
+_stack/vault.yml
+*.pem
+*.pem.pub
+
+# Local archives at the repo root
+/*.zip

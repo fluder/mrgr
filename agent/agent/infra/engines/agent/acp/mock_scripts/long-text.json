@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"text": "Text line {i} of {count}: streamed at five lines per second.", "lines": 40, "rate": 5},
+    {"pause": 1},
+    {"text": "First paragraph. The quick brown fox jumps over the lazy dog, again and again, so that this paragraph wraps over several lines in a narrow pane and keeps going for a while longer than one line would.\n\nSecond paragraph. Pack my box with five dozen liquor jugs. Sphinx of black quartz, judge my vow. How vexingly quick daft zebras jump.\n\nThird paragraph. The five boxing wizards jump quickly. Jackdaws love my big sphinx of quartz. The end of the long text items."},
+    {"pause": 1},
+    {"text": "Closing line {i} of {count}.", "lines": 20, "rate": 10}
+  ]
+}

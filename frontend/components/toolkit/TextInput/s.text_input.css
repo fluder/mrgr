@@ -1,0 +1,86 @@
+.text_input {
+    width: 100%;
+    padding: 0.5rem 0.6875rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.1s;
+    font-family: inherit;
+    resize: none;
+}
+
+.text_input:focus {
+    border-color: var(--color-accent);
+}
+
+.text_input::placeholder {
+    color: var(--color-text-muted);
+}
+
+.text_input--textarea {
+    min-height: 4.9375rem;
+    line-height: 1.5;
+}
+
+/* Applied on mobile while the virtual keyboard is open */
+.text_input--vkb-active {
+    border-color: var(--color-accent);
+}
+
+/* Hidden input used as focus target on mobile to suppress the native keyboard */
+.text_input__hidden_input {
+    position: fixed;
+    top: -12.5rem;
+    left: -12.5rem;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    font-size: 1rem;
+}
+
+/* Wrapper that positions the cursor overlay on top of the real input */
+.text_input__touch_wrapper {
+    position: relative;
+    width: 100%;
+}
+
+.text_input__touch_wrapper--textarea {
+    display: flex;
+}
+
+
+/* Cursor overlay — mirrors the input's visual area, rendered by CursorDisplay */
+.text_input__cursor_overlay {
+    position: absolute;
+    inset: 0;
+    padding: 0.5rem 0.6875rem;
+    font-size: inherit;
+    font-family: inherit;
+    line-height: inherit;
+    overflow-x: scroll;
+    overflow-y: hidden;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    user-select: none;
+    scrollbar-width: none;
+    box-sizing: border-box;
+}
+
+.text_input__cursor_overlay::-webkit-scrollbar {
+    display: none;
+}
+
+/* Multiline textarea variant */
+.text_input__cursor_overlay--multiline {
+    white-space: pre-wrap;
+    overflow-x: hidden;
+    overflow-y: hidden;
+    align-items: flex-start;
+    flex-wrap: wrap;
+}

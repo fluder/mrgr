@@ -1,0 +1,63 @@
+{#
+  The full prompt sent to the agent for one user message.
+
+  Variables:
+    message        the user's text
+    readonly_mode  bool, the tab's "don't edit" toggle
+    context_files  list[str], paths the user attached
+    files          list, files attached to the prompt (see attachments.md.j2)
+    terminals      list[ContextRef] (.id, .label), terminal sessions the user attached
+    browsers       list[ContextRef] (.id, .label), browser sessions the user attached
+    services       list[ContextRef] (.id = service name, .env = environment name, .label), deployment services
+    tasks          list[ContextRef] (.id = task id, .label = title), tasks the user attached
+    managed        dict or None, session workspace of a managed repository (see managed_workspace.md.j2)
+    first          bool, the session's first prompt (gets the code reference line; team members get it in member_seed.md.j2)
+    cut            bool, the user sent the message while you worked: your turn was stopped after a tool call for it
+
+  Filters: `shquote` shell-quotes a value for use in a `mrgr` command line.
+#}
+{% if readonly_mode %}
+{% include "readonly.md.j2" %}
+
+
+{% endif %}
+{% if cut %}
+(The user sent this while you were working: your previous step was stopped after a tool call finished so you get it now. Take it into account and continue your work.)
+
+{% endif %}
+{{ message }}
+{% if first and not (managed and managed.member) %}
+
+When you refer to code, write it as `path/from/repo/root:line` in backticks: the user can click it to open the file at that line.
+{% endif %}
+{% if managed and managed.member %}
+
+{% include "member_workspace.md.j2" %}
+{% elif managed %}
+
+{% include "managed_workspace.md.j2" %}
+{% endif %}
+{% if files %}
+
+{% include "attachments.md.j2" %}
+{% endif %}
+{% if context_files %}
+
+{% include "context_files.md.j2" %}
+{% endif %}
+{% if terminals %}
+
+{% include "context_terminals.md.j2" %}
+{% endif %}
+{% if browsers %}
+
+{% include "context_browsers.md.j2" %}
+{% endif %}
+{% if services %}
+
+{% include "context_services.md.j2" %}
+{% endif %}
+{% if tasks %}
+
+{% include "context_tasks.md.j2" %}
+{% endif %}

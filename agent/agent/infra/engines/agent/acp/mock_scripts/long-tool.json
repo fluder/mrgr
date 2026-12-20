@@ -1,0 +1,7 @@
+{
+  "steps": [
+    {"text": "Running a command with a long output."},
+    {"tool": "seq 1 200 | describe", "kind": "execute", "output_lines": 200, "output_line": "output line {i} of {count}", "rate": 20},
+    {"text": "The command printed 200 lines."}
+  ]
+}

@@ -1,0 +1,121 @@
+.tabs {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.tabs__bar {
+    position: relative;
+    z-index: 1001;
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    background-color: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+}
+
+/* Shared scrolling tab row (TabList): used by Tabs and the agent pane. */
+.tab_scroll {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-x;
+    scrollbar-width: none;
+}
+
+.tab_scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.tab_scroll > * {
+    flex-shrink: 0;
+}
+
+.tabs__tab_list {
+    flex: 1;
+    min-width: 0;
+}
+
+.tabs__tab {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 1.125rem;
+    height: 2.375rem;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    transition: color 0.1s, border-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .tabs__tab:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.tabs__tab.active {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.tabs__tab.drag-over {
+    box-shadow: inset 2px 0 0 var(--color-accent);
+    background-color: var(--color-bg-3);
+}
+
+.tabs__tab_label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tabs__tab_close {
+    flex-shrink: 0;
+    margin-left: 0.4375rem;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.125rem;
+    font-size: 0.9375rem;
+    line-height: 1;
+    opacity: 0;
+    transition: opacity 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .tabs__tab:hover .tabs__tab_close,
+    .tabs__tab.active .tabs__tab_close {
+        opacity: 0.6;
+    }
+}
+
+@media (pointer: fine) {
+    .tabs__tab_close:hover {
+        opacity: 1 !important;
+        background-color: var(--color-bg-3);
+    }
+}
+
+@media (pointer: coarse) {
+    .tabs__tab_close {
+        opacity: 0.6;
+    }
+}
+
+.tabs__content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}

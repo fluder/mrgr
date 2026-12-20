@@ -1,0 +1,5 @@
+Context terminals (use the `mrgr` CLI: `mrgr terminal run <id> "<command>"` to run a command (presses Enter itself) and get its output, `mrgr terminal content <id>` to read output, `mrgr terminal send <id> -- <keys>` for raw keys):
+{% for ref in terminals %}
+- {{ ref.id }}{% if ref.label %} — {{ ref.label }}{% endif %}
+
+{% endfor %}

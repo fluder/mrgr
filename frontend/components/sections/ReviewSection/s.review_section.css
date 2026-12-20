@@ -1,0 +1,1220 @@
+.review_section {
+    width: 100%;
+    height: 100%;
+}
+
+.review_section__active_path {
+    font-size: 0.6875rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--color-text-muted);
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+}
+
+.review_section--centered {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8125rem;
+    padding: 2.1875rem;
+}
+
+.review_section__spinner {
+    width: 1.625rem;
+    height: 1.625rem;
+    border: 2px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: review_section__spin 0.7s linear infinite;
+}
+
+@keyframes review_section__spin {
+    to { transform: rotate(360deg); }
+}
+
+.review_section__empty_icon {
+    font-size: 2.1875rem;
+    line-height: 1;
+    color: var(--color-text-muted);
+}
+
+.review_section__empty_title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-text);
+    text-align: center;
+}
+
+.review_section__empty_desc {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    text-align: center;
+    max-width: 22rem;
+    line-height: 1.5;
+}
+
+.review_section__action_btn {
+    margin-top: 0.25rem;
+    padding: 0.4375rem 1.125rem;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    border-radius: 0.1875rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+@media (pointer: fine) {
+    .review_section__action_btn:hover:not(:disabled) {
+        background-color: var(--color-accent-hover);
+    }
+}
+
+.review_section__action_btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Panes */
+.review_section__pane {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+}
+
+.review_section__pane--sidebar {
+    background-color: var(--color-bg-2);
+}
+
+.review_section__pane_header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5625rem 0.8125rem 0.25rem;
+}
+
+.review_section__pane_label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.review_section__refresh_btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    font-size: 0.9375rem;
+    font-weight: normal;
+    letter-spacing: 0;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    line-height: 1;
+    border-radius: 0.1875rem;
+    transition: color 0.15s, background-color 0.15s;
+}
+
+@media (pointer: fine) {
+    .review_section__refresh_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.review_section__refresh_btn--active {
+    color: var(--color-accent);
+}
+
+
+.review_section__refresh_spinner {
+    width: 0.8125rem;
+    height: 0.8125rem;
+    border: 2px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: review_section__spin 0.7s linear infinite;
+    flex-shrink: 0;
+}
+
+/* Branch select — flex sizing within this section's header/slot */
+.review_section__pane_header > .branch_select {
+    flex: 1 1 0;
+    min-width: 3.75rem;
+}
+
+.accordion__header_slot .branch_select {
+    flex: 1 1 0;
+    min-width: 3.75rem;
+}
+
+/* Commit area */
+.review_section__commit_area {
+    padding: 0.5625rem 0.8125rem;
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4375rem;
+    flex-shrink: 0;
+}
+
+.review_section__commit_input {
+    min-width: 0;
+    resize: none;
+    padding: 0.375rem 0.5rem;
+    font-size: 0.8125rem;
+    font-family: inherit;
+    background: var(--color-bg-3);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: 0.1875rem;
+    outline: none;
+    box-sizing: border-box;
+    line-height: 1.4;
+    height: calc(4 * 1.4em + 0.875rem);
+    overflow: auto;
+}
+
+.review_section__commit_input:focus {
+    border-color: var(--color-accent);
+}
+
+.review_section__commit_error {
+    font-size: 0.75rem;
+    color: var(--color-error);
+    width: 100%;
+}
+
+.review_section__merge_hint {
+    font-size: 0.75rem;
+    color: var(--color-error);
+    width: 100%;
+}
+
+/* Repo-operation error banner: hidden entirely unless store.operationError is set. */
+.review_section__error_banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0.5rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.375rem;
+    background: color-mix(in srgb, var(--color-error) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
+    color: var(--color-error);
+    font-size: 0.75rem;
+    font-family: monospace;
+    line-height: 1.5;
+}
+
+.review_section__error_banner_icon {
+    flex-shrink: 0;
+    font-family: sans-serif;
+}
+
+.review_section__error_banner_msg {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.review_section__error_banner_dismiss {
+    flex-shrink: 0;
+    cursor: pointer;
+    font-family: sans-serif;
+    font-size: 0.9375rem;
+    line-height: 1;
+    opacity: 0.7;
+}
+
+.review_section__error_banner_dismiss:hover {
+    opacity: 1;
+}
+
+.review_section__error_banner_title {
+    font-weight: bold;
+}
+
+.review_section__error_banner_hint {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+
+.review_section__conflict_files {
+    margin: 0.25rem 0 0;
+    padding-left: 1.125rem;
+}
+
+.review_section__merge_btn {
+    margin-top: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 0.25rem;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.75rem;
+    color: var(--color-on-accent);
+    background: var(--color-danger);
+    border: none;
+}
+
+.review_section__merge_btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.review_section__identity_form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+}
+
+.review_section__identity_input {
+    max-width: 17.5rem;
+}
+
+.review_section__commit_btn {
+    align-self: flex-end;
+    padding: 0.25rem 0.9375rem;
+    font-size: 0.8125rem;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    border-radius: 0.1875rem;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s;
+}
+
+@media (pointer: fine) {
+    .review_section__commit_btn:hover:not(:disabled) {
+        background-color: var(--color-accent-hover);
+    }
+}
+
+.review_section__commit_btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* File list */
+.review_section__file_list {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 0.5625rem;
+}
+
+.review_section__no_changes {
+    padding: 0.8125rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.review_section__group {
+    margin-top: 0.25rem;
+}
+
+.review_section__group_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.25rem 0.5625rem 0.125rem 0.8125rem;
+}
+
+.review_section__group_header_actions {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+}
+
+.review_section__group_label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+    user-select: none;
+}
+
+.review_section__group_action {
+    font-size: 0.9375rem;
+    line-height: 1;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: 1px 0.375rem;
+    border-radius: 0.1875rem;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .review_section__group_action:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.review_section__file {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    width: 100%;
+    padding: 0.1875rem 0.8125rem;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 0;
+    transition: background-color 0.1s;
+}
+
+@media (hover: none) {
+    .review_section__file {
+        padding: 0.3125rem 0.8125rem;
+    }
+}
+
+@media (pointer: fine) {
+    .review_section__file:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.review_section__file.active {
+    background-color: var(--color-bg-3);
+    outline: 1px solid var(--color-accent);
+    outline-offset: -1px;
+}
+
+.review_section__file_status {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    min-width: 4rem;
+    flex-shrink: 0;
+    text-transform: uppercase;
+}
+
+@media (hover: none) {
+    .review_section__file_status {
+        font-size: 0.75rem;
+        min-width: 4.25rem;
+    }
+}
+
+.review_section__file_status--staged {
+    color: var(--color-diff-add);
+}
+
+.review_section__file_status--unstaged {
+    color: var(--color-accent);
+}
+
+.review_section__file_status--untracked {
+    color: var(--color-text-muted);
+}
+
+.review_section__file_status--deleted {
+    color: var(--color-diff-del);
+}
+
+.review_section__file_status--conflicted {
+    color: var(--color-error);
+    font-weight: bold;
+}
+
+.review_section__file_status--resolved {
+    color: var(--color-diff-add);
+}
+
+.review_section__file_path {
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.review_section__file_flag {
+    font-size: 0.6875rem;
+    color: var(--color-warning);
+    flex-shrink: 0;
+    padding: 0 0.125rem;
+    opacity: 0.75;
+}
+
+/* Own column at the end of the row: the path ellipsizes before the buttons. */
+.review_section__file_actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 0.125rem;
+    opacity: 0;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .review_section__file:hover .review_section__file_actions {
+        opacity: 1;
+    }
+}
+
+.review_section__file.active .review_section__file_actions {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .review_section__file_actions {
+        opacity: 1;
+    }
+}
+
+.review_section__file_action {
+    font-size: 0.9375rem;
+    line-height: 1;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: 0 0.25rem;
+    border-radius: 0.1875rem;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (hover: none) {
+    .review_section__file_action {
+        font-size: 1.0625rem;
+    }
+
+    .review_section__file_path {
+        font-size: 0.875rem;
+    }
+}
+
+@media (pointer: fine) {
+    .review_section__file_action:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+@media (pointer: fine) {
+    .review_section__file_action--remove:hover {
+        color: var(--color-error);
+        background-color: color-mix(in srgb, var(--color-error) 12%, transparent);
+    }
+}
+
+/* Always visible while a request is in flight, not just on hover. */
+.review_section__file_actions--pending {
+    opacity: 1;
+}
+
+.review_section__file_action--pending {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1em;
+    height: 1em;
+    cursor: default;
+}
+
+.review_section__file_action--hidden {
+    visibility: hidden;
+}
+
+.review_section__file_action_spinner {
+    width: 0.5625rem;
+    height: 0.5625rem;
+    border: 2px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: review_section__spin 0.7s linear infinite;
+}
+
+/* Remove file confirmation */
+/* Right pane */
+.review_section__no_selection {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.review_section__diff_placeholder {
+    padding: 0.5625rem 0.8125rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.review_section__context_btn {
+    position: absolute;
+    bottom: 0.75rem;
+    right: 0.75rem;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-2);
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
+    z-index: 10;
+}
+
+.review_section__context_btn--active {
+    background: color-mix(in srgb, var(--color-accent) 20%, var(--color-bg-2));
+    border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+    color: var(--color-accent);
+}
+
+@media (pointer: fine) {
+    .review_section__context_btn:hover {
+        background: var(--color-bg-3);
+        color: var(--color-text);
+        border-color: var(--color-border);
+    }
+
+    .review_section__context_btn--active:hover {
+        background: color-mix(in srgb, var(--color-accent) 30%, var(--color-bg-2));
+    }
+}
+
+.review_section__float {
+    position: absolute;
+    top: 2.875rem;
+    right: 0.5rem;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
+    max-width: calc(100% - 1rem);
+    pointer-events: none;
+}
+
+/* While the editor's find widget is open the float sits below it (--find-bottom: widget's bottom edge). */
+.review_section__float--find {
+    top: max(2.875rem, calc(var(--find-bottom, 0px) + 0.375rem));
+}
+
+.review_section__float > * {
+    pointer-events: auto;
+}
+
+.review_section__save_overlay {
+    display: flex;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    overflow: hidden;
+}
+
+.review_section__save_btn {
+    padding: 0.1875rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.6;
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+    transition: color 0.12s, background-color 0.12s;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+}
+
+@media (pointer: fine) {
+    .review_section__save_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.review_section__save_btn:disabled {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.review_section__save_spinner {
+    width: 0.625rem;
+    height: 0.625rem;
+    border: 2px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: review_save_spin 0.6s linear infinite;
+    display: inline-block;
+}
+
+@keyframes review_save_spin {
+    to { transform: rotate(360deg); }
+}
+
+/* Managed repo: Changes / Agent changes toggle */
+/* Changes / Agent changes: a vertical accordion in the sidebar */
+.review_section__mode_accordion {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.review_section__mode_accordion .accordion {
+    flex: 1;
+    min-height: 0;
+}
+
+/* Section headers: a tinted band with an accent edge on the open one (not just a bordered block).
+   The accent rule below uses a child combinator: on a phone this accordion sits inside the outer
+   (active) panes accordion, so a descendant selector would mark both headers. */
+.review_section__mode_accordion .review_section__mode_header {
+    background-color: var(--color-bg-2);
+    border-top: 1px solid var(--color-border);
+    border-left: 0.1875rem solid transparent;
+    padding-left: 0.375rem;
+}
+
+.accordion__section.active > .review_section__mode_header {
+    border-left-color: var(--color-accent);
+}
+
+/* Phone: lighter than the main panes' accordion (sentence case, bg tint, smaller). */
+.review_section__mode_accordion--mobile .review_section__mode_header {
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 600;
+    font-size: 0.8125rem;
+    background-color: var(--color-bg-2);
+}
+
+.review_section__show_all {
+    padding: 1px 0.4375rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--color-text-muted);
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: 0.1875rem;
+    cursor: pointer;
+}
+
+.review_section__show_all.active {
+    color: var(--color-text);
+    border-color: var(--color-accent);
+    background-color: var(--color-bg-3);
+}
+
+.review_section__mode_count {
+    display: inline-block;
+    min-width: 0.875rem;
+    padding: 0 0.25rem;
+    flex-shrink: 0;
+    border-radius: 0.4375rem;
+    letter-spacing: 0;
+    text-align: center;
+    font-size: 0.6875rem;
+    background-color: var(--color-bg-3);
+}
+
+/* Handed-in agent changes */
+.review_section__agent {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    /* clip, not hidden: hidden makes this a scroll container and the pinned header would stick to it */
+    overflow-x: clip;
+}
+
+.review_section__agent_actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    justify-content: flex-end;
+    padding: 0.25rem 0.5rem;
+    min-width: 0;
+}
+
+.review_section__agent_btn {
+    padding: 0.25rem 0.625rem;
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.1875rem;
+    cursor: pointer;
+}
+
+.review_section__agent_btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.review_section__agent_btn--danger {
+    color: var(--color-error);
+    border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+}
+
+.review_section__agent_select_all {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    cursor: pointer;
+}
+
+.review_section__agent_session {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+    padding: 0.25rem 0.8125rem;
+    min-height: 1.875rem; /* room for the view toggle: the header does not grow when it appears */
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    /* The same tint, over the page background: opaque, so rows scrolling underneath do not show through the pinned header */
+    background: linear-gradient(var(--color-bg-secondary), var(--color-bg-secondary)), var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+    /* The open change set's header stays on top while its changes scroll; the next one pushes it away */
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
+/* The delivery's task label: the header's anchor (bolder and larger than the change rows). */
+.review_section__agent_session .review_section__agent_title {
+    font-weight: 600;
+}
+
+.review_section__agent_change {
+    margin: 0.125rem 0.375rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    background-color: var(--color-bg-2);
+}
+
+.review_section__agent_change--conflict {
+    border-color: var(--color-error);
+}
+
+.review_section__agent_row {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.5rem;
+    min-width: 0;
+}
+
+.review_section__agent_title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    text-align: left;
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.review_section__agent_caret {
+    color: var(--color-text-muted);
+    width: 0.625rem;
+    flex-shrink: 0;
+}
+
+.review_section__agent_desc {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.review_section__agent_meta {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+}
+
+.review_section__agent_badge {
+    flex-shrink: 0;
+    font-size: 0.625rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 1px 0.3125rem;
+    border-radius: 0.1875rem;
+    color: var(--color-on-accent);
+    background-color: var(--color-danger);
+}
+
+.review_section__agent_files {
+    padding: 0 0 0.25rem 0.875rem;
+}
+
+/* One-letter status inside a change: no room reserved for the long raw-mode labels. */
+.review_section__agent_files .review_section__file_status {
+    min-width: 1rem;
+}
+
+/* Line counts of a file in a section's combined diff. */
+.review_section__file_lines {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+}
+
+.review_section__file_lines--added {
+    color: var(--color-diff-add);
+}
+
+.review_section__file_lines--removed {
+    color: var(--color-diff-del);
+}
+
+/* "By change": pick one change of the section instead of the combined diff. */
+.review_section__agent_view_toggle {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0.125rem 0.25rem;
+    color: var(--color-text-muted);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 0.1875rem;
+    cursor: pointer;
+}
+
+.review_section__agent_view_toggle.active {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+}
+
+@media (pointer: fine) {
+    .review_section__agent_view_toggle:hover {
+        color: var(--color-text);
+    }
+}
+
+.review_section__agent_notice {
+    margin: 0.375rem 0 0;
+    font-size: 0.75rem;
+    color: var(--color-warning);
+}
+
+.review_section__agent_body {
+    padding: 0.125rem 0.5rem 0.375rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    white-space: pre-wrap;
+}
+
+.review_section__agent_group {
+    border-bottom: 1px solid var(--color-border);
+    padding-bottom: 0.375rem;
+    margin-bottom: 0.5rem;
+}
+
+.review_section__agent_index {
+    flex-shrink: 0;
+    min-width: 1rem;
+    color: var(--color-text-muted);
+    font-size: 0.6875rem;
+}
+
+.review_section__agent_badge--new {
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+}
+
+.review_section__agent_badge--muted {
+    color: var(--color-text-muted);
+    background-color: transparent;
+    border: 1px solid var(--color-border);
+}
+
+.review_section__agent_status {
+    flex-shrink: 0;
+    padding: 0 0.375rem;
+    font-size: 0.6875rem;
+    border-radius: 0.1875rem;
+    border: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+}
+
+.review_section__agent_status--approved { color: var(--color-success); border-color: color-mix(in srgb, var(--color-success) 40%, transparent); }
+.review_section__agent_status--rejected { color: var(--color-error); border-color: color-mix(in srgb, var(--color-error) 40%, transparent); }
+.review_section__agent_status--dropped { color: #8b949e; border-color: #8b949e66; }
+.review_section__agent_change--dropped .review_section__agent_desc { text-decoration: line-through; opacity: 0.7; }
+.review_section__agent_status--conflict { color: var(--color-warning); border-color: color-mix(in srgb, var(--color-warning) 40%, transparent); }
+.review_section__agent_status--checking { display: inline-flex; align-items: center; gap: 0.3125rem; color: var(--color-text-muted); }
+.review_section__agent_notice--checking { display: flex; align-items: center; gap: 0.375rem; color: var(--color-text-muted); }
+/* In the footer the notice sits left of Submit review (which stays anchored right) and never wraps, so showing or hiding it moves nothing. */
+.review_section__agent_actions { flex-wrap: nowrap; align-items: center; }
+.review_section__agent_notice--footer { margin: 0 auto 0 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.review_section__agent_actions > .review_section__submit_main { flex: none; }
+.review_section__agent_fx:disabled, .review_section__agent_tg_cell:disabled { opacity: 0.4; cursor: default; }
+.review_section__agent_status--new { color: var(--color-on-accent); background-color: var(--color-accent); border-color: var(--color-accent); }
+
+.review_section__agent_file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.review_section__agent_file > .review_section__file {
+    flex: 1;
+    min-width: 0;
+}
+
+.review_section__agent_file--rejected .review_section__file_path {
+    text-decoration: line-through;
+    color: var(--color-text-muted);
+}
+
+.review_section__agent_decision {
+    flex-shrink: 0;
+    width: 1.375rem;
+    text-align: center;
+    cursor: pointer;
+    color: var(--color-text-muted);
+}
+
+.review_section__agent_decision:hover { color: var(--color-error); }
+.review_section__agent_decision--undo:hover { color: var(--color-text); }
+
+.review_section__agent_link {
+    margin: 0.125rem 0 0.25rem 1.75rem;
+    padding: 0;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.review_section__agent_link:hover { color: var(--color-error); }
+
+.review_section__submit_bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.25rem 0.5rem;
+    padding: 0.375rem 0.625rem;
+    font-size: 0.8125rem;
+    background-color: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+}
+
+.review_section__submit_text {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Never let a wide row shift the sidebar (overflow:hidden still scrolls on focus/scrollIntoView). */
+.review_section__pane--sidebar {
+    overflow-x: clip;
+}
+
+.review_section__agent,
+.review_section__agent * {
+    box-sizing: border-box;
+}
+
+.review_section__agent .review_section__file_list {
+    min-width: 0;
+    overflow-x: clip;
+    overflow-y: visible; /* the pane's scroll parent scrolls; this list must not be the scroll container the pinned header sticks to */
+}
+
+.review_section__agent_group--locked .review_section__agent_change {
+    opacity: 0.6;
+}
+
+.review_section__agent_badge--reworking {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.review_section__agent_status--instructions { color: var(--color-warning); border-color: color-mix(in srgb, var(--color-warning) 40%, transparent); }
+
+/* A collapsed delivery: how many changes wait (basic info; the rest loads on expand). Last in the header row: one right edge for every row. */
+.review_section__agent_count {
+    flex-shrink: 0;
+    padding-left: 0; /* last item of the header row, after the badges; the title button takes the free width */
+    font-size: 0.6875rem;
+    color: var(--color-text-muted, #888);
+}
+
+/* The delivery's loading spinner: in its header, at the right (no layout change when it appears). */
+.review_section__agent_head_spinner {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 0 0.375rem;
+}
+
+/* Per-file buttons (same size as the stage / unstage buttons): hover only on fine pointers, always on touch. */
+.review_section__agent_fa {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    min-width: 4rem;
+    padding-right: 0.375rem;
+}
+
+.review_section__agent_fx {
+    display: grid;
+    place-items: center;
+    padding: 0.375rem;
+    color: var(--color-text-muted);
+    border-radius: 0.1875rem;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s, opacity 0.1s;
+}
+
+.review_section__agent_fx svg,
+.review_section__agent_tg_cell svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.review_section__agent_fx:hover { color: var(--color-text); background-color: var(--color-bg-3); }
+.review_section__agent_fx--approve:hover { color: var(--color-success); background-color: color-mix(in srgb, var(--color-success) 12%, transparent); }
+.review_section__agent_fx--reject:hover { color: var(--color-error); background-color: color-mix(in srgb, var(--color-error) 12%, transparent); }
+
+@media (hover: hover) and (pointer: fine) {
+    .review_section__agent_fx { padding: 0.125rem 0.25rem; }
+    .review_section__agent_fx svg { width: 0.9375rem; height: 0.9375rem; }
+    .review_section__agent_file { position: relative; }
+    /* Hover-only controls reserve no width: they overlay the row's right edge, so the path and +N use it all. */
+    .review_section__agent_fa--hover {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        min-width: 0;
+        padding-left: 0.375rem;
+        background-color: var(--color-bg-3);
+        opacity: 0;
+        pointer-events: none;
+    }
+    .review_section__agent_file:hover .review_section__agent_fa--hover,
+    .review_section__agent_file:focus-within .review_section__agent_fa--hover { opacity: 1; pointer-events: auto; }
+}
+
+.review_section__agent_zone--approved { background: color-mix(in srgb, var(--color-success) 7%, transparent); padding-bottom: 0.125rem; }
+.review_section__agent_zone--rejected { background: color-mix(in srgb, var(--color-error) 7%, transparent); padding-bottom: 0.125rem; }
+
+.review_section__agent_ghead {
+    padding: 0.375rem 0.8125rem 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+.review_section__agent_ghead--approved { color: var(--color-success); }
+.review_section__agent_ghead--rejected { color: var(--color-error); }
+
+.review_section__agent_file--rejected .review_section__file_path { color: var(--color-error); }
+
+/* Change header toggle: check | cross cells. */
+.review_section__agent_tg {
+    display: inline-flex;
+    flex-shrink: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 0;
+}
+
+.review_section__agent_tg_cell {
+    width: 1.125rem;
+    height: 1rem;
+    display: grid;
+    place-items: center;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.review_section__agent_tg_cell svg { width: 0.625rem; height: 0.625rem; stroke-width: 1.8; stroke-linecap: square; }
+.review_section__agent_tg_cell + .review_section__agent_tg_cell { border-left: 1px solid var(--color-border); }
+.review_section__agent_tg_cell:hover { background-color: rgba(255, 255, 255, 0.06); color: var(--color-text); }
+.review_section__agent_tg[data-s="approved"] .review_section__agent_tg_cell--ok { background: var(--color-success); color: #fff; }
+.review_section__agent_tg[data-s="rejected"] .review_section__agent_tg_cell--no { background: var(--color-danger, #e53e3e); color: #fff; }
+.review_section__agent_tg[data-s="partial"] .review_section__agent_tg_cell--no { background: var(--color-warning); color: #fff; }
+
+/* File rows of the agent changes: 14px text, 30px rows on touch (as the approve mockup). */
+.review_section__agent_file .review_section__file_path { font-size: 0.875rem; }
+@media (hover: none) {
+    .review_section__agent_file > .review_section__file { min-height: 1.875rem; }
+}
+
+/* One Submit review split button: main part + menu caret. */
+.review_section__submit_main {
+    display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.3125rem 0.75rem; border-radius: 0.1875rem;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+@media (pointer: fine) {
+    .review_section__submit_main:hover:not(:disabled) { background: var(--color-accent-hover); }
+}
+.review_section__submit_main:disabled { opacity: 0.5; cursor: default; }
+.review_section__submit_main .review_section__file_action_spinner {
+    border-color: var(--color-on-accent);
+    border-top-color: transparent;
+}
+
+/* Notices directly in a delivery's section (combined rejections, reset approvals): aligned with the rows. */
+.review_section__agent_group > .review_section__agent_notice {
+    margin: 0.375rem 0.5rem 0.125rem 0.875rem;
+}
+
+/* Submit review modal */
+.review_section__submit_dialog { display: flex; flex-direction: column; gap: 0.75rem; min-width: min(26.25rem, 80vw); }
+.review_section__submit_options { display: flex; flex-direction: column; gap: 0.375rem; }
+.review_section__submit_sub { display: flex; flex-direction: column; gap: 0.375rem; margin-left: 1.5rem; }
+.review_section__submit_opt { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; cursor: pointer; }
+.review_section__submit_opt input { accent-color: var(--color-accent); margin: 0; }
+.review_section__submit_hint { min-height: 1rem; font-size: 0.75rem; color: var(--color-text-muted); }
+.review_section__submit_do { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--color-on-accent); }
+.review_section__submit_do:disabled { opacity: 0.5; cursor: default; }
+.review_section__submit_do--land { background-color: var(--color-accent); }
+.review_section__submit_do--warn { background-color: var(--color-warning); }
+.review_section__submit_do--danger { background-color: var(--color-danger); }
+.review_section__submit_do .review_section__file_action_spinner { border-color: var(--color-on-accent); border-top-color: transparent; }

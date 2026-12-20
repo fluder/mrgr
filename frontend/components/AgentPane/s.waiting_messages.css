@@ -1,0 +1,62 @@
+.waiting_messages {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.25rem 0.5rem;
+    max-height: 35%;
+    overflow-y: auto;
+}
+
+.waiting_messages__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border: 1px dashed var(--color-border);
+    border-radius: 0.375rem;
+    background-color: var(--color-bg);
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    opacity: 0.85;
+}
+
+.waiting_messages__spinner {
+    flex-shrink: 0;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-top: 0.1875rem;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-text-muted);
+    border-radius: 50%;
+    animation: waiting_messages__spin 1s linear infinite;
+}
+
+.waiting_messages__body {
+    flex: 1;
+    min-width: 0;
+}
+
+.waiting_messages__text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.waiting_messages__remove {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    padding: 0 0.25rem;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    font-size: 1rem;
+    line-height: 1;
+}
+
+    .waiting_messages__remove:hover {
+        color: var(--color-text);
+    }
+
+@keyframes waiting_messages__spin {
+    to { transform: rotate(360deg); }
+}

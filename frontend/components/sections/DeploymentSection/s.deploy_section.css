@@ -1,0 +1,1414 @@
+/* ── Desktop layout (matches extensions_section style) ── */
+
+.deploy_section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    background: var(--color-bg);
+    color: var(--color-text);
+}
+
+.deploy_section__header {
+    padding: 0.625rem 1rem 0;
+    border-bottom: 1px solid var(--color-border);
+    flex-shrink: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.deploy_section__tabs {
+    display: flex;
+    gap: 0.125rem;
+    margin-bottom: -1px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.deploy_section__header_actions {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-shrink: 0;
+}
+
+.deploy_section__refresh_btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    margin-bottom: 0.375rem;
+    padding: 0;
+    border-radius: 0.1875rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-3);
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+    flex-shrink: 0;
+}
+
+.deploy_section__refresh_btn:disabled {
+    cursor: default;
+}
+
+@media (hover: hover) {
+    .deploy_section__refresh_btn:not(:disabled):hover {
+        color: var(--color-text);
+        background-color: var(--color-border);
+    }
+}
+
+.deploy_section__refresh_icon {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.deploy_section__refresh_spinner {
+    width: 0.75rem;
+    height: 0.75rem;
+    border: 1.5px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: deploy_section__spin 0.7s linear infinite;
+}
+
+.deploy_section__configure_btn {
+    padding: 0.25rem 0.625rem;
+    margin-bottom: 0.375rem;
+    font-size: 0.75rem;
+    border-radius: 0.1875rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-3);
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+    flex-shrink: 0;
+}
+
+@media (pointer: fine) {
+    .deploy_section__configure_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-border);
+    }
+}
+
+.deploy_section__tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 0.375rem 1rem;
+    background: none;
+    border: 1px solid transparent;
+    border-bottom: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    font-size: 0.8125rem;
+    border-radius: 0.25rem 0.25rem 0 0;
+    transition: color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__tab:hover {
+        color: var(--color-text);
+    }
+}
+
+.deploy_section__tab.active {
+    color: var(--color-text);
+    background: var(--color-bg-2);
+    border-color: var(--color-border);
+}
+
+/* Toolbar row: env select + search */
+
+.deploy_section__toolbar {
+    padding: 0.625rem 1rem;
+    flex-shrink: 0;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.deploy_section__toolbar--inline {
+    padding: 0 0 0.625rem;
+    border-bottom: none;
+    background: none;
+}
+
+.deploy_section__toolbar--accordion {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.deploy_section__env_select {
+    flex: 0 0 auto;
+    min-width: 6.25rem;
+}
+
+.deploy_section__env_option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.deploy_section__env_option_name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.deploy_section__env_option_error {
+    color: var(--color-warning);
+    flex: 0 0 auto;
+}
+
+.deploy_section__env_spinner {
+    flex: 0 0 auto;
+    width: 0.75rem;
+    height: 0.75rem;
+    border: 1.5px solid var(--color-text-muted);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: deploy_section__spin 0.7s linear infinite;
+}
+
+@keyframes deploy_section__spin {
+    to { transform: rotate(360deg); }
+}
+
+.deploy_section__search_input {
+    flex: 1;
+    min-width: 0;
+    background: var(--color-input-bg);
+    border: 1px solid var(--color-input-border);
+    color: var(--color-text);
+    padding: 0.375rem 0.625rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.deploy_section__search_input::placeholder {
+    color: var(--color-text-muted);
+}
+
+.deploy_section__search_input:focus {
+    border-color: var(--color-input-border-focus);
+}
+
+/* Body — fills remaining space */
+
+.deploy_section__body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+}
+
+.deploy_section__body--padded {
+    overflow-y: auto;
+    padding: 1rem;
+    box-sizing: border-box;
+}
+
+/* Services scrollable area */
+
+.deploy_section__services_scroll {
+    height: 100%;
+    padding: 0.875rem 1rem;
+    box-sizing: border-box;
+}
+
+/* ── Service cards (like extension cards) ── */
+
+.deploy_section__grid {
+    height: 100%;
+    overflow-y: auto;
+    column-width: 22.5rem;
+    column-gap: 0.25rem;
+    column-fill: auto;
+}
+
+.deploy_section__letter_header {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    padding: 0.125rem 0.125rem;
+    margin-top: 0.625rem;
+    margin-bottom: 0.125rem;
+    break-after: avoid;
+}
+
+.deploy_section__letter_header:first-child {
+    margin-top: 0;
+}
+
+.deploy_section__card {
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.375rem;
+    padding: 0.375rem 0.625rem;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    transition: border-color 0.15s;
+    margin-bottom: 0.25rem;
+}
+
+@media (pointer: fine) {
+    .deploy_section__card:hover {
+        border-color: var(--color-accent);
+    }
+}
+
+.deploy_section__card_header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.deploy_section__card_icon_placeholder {
+    display: none;
+}
+
+.deploy_section__card_meta {
+    flex: 1;
+    min-width: 0;
+}
+
+.deploy_section__card_name {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--color-text);
+}
+
+.deploy_section__card_env {
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    margin-top: 1px;
+}
+
+.deploy_section__card_source--worktree {
+    color: var(--color-error);
+}
+
+.deploy_section__card_status_badge {
+    font-size: 0.6875rem;
+    padding: 0.125rem 0.4375rem;
+    border-radius: 0.25rem;
+    font-weight: 500;
+    flex-shrink: 0;
+    background: var(--color-bg-3);
+    color: var(--color-text-muted);
+}
+
+.deploy_section__card_status--running,
+.deploy_section__card_status--up {
+    background: color-mix(in srgb, var(--color-success) 15%, transparent);
+    color: var(--color-success);
+}
+
+.deploy_section__card_status--stopped,
+.deploy_section__card_status--exited,
+.deploy_section__card_status--down {
+    background: color-mix(in srgb, var(--color-error) 15%, transparent);
+    color: var(--color-error);
+}
+
+.deploy_section__card_status--starting,
+.deploy_section__card_status--restarting {
+    background: color-mix(in srgb, var(--color-warning) 15%, transparent);
+    color: var(--color-warning);
+}
+
+.deploy_section__card_footer {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-shrink: 0;
+}
+
+.deploy_section__card_btn {
+    padding: 0.25rem 0.625rem;
+    background: none;
+    border: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.1s, color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__card_btn:hover {
+        border-color: var(--color-text-muted);
+        color: var(--color-text);
+    }
+}
+
+.deploy_section__card_btn--deploy {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+@media (pointer: fine) {
+    .deploy_section__card_btn--deploy:hover {
+        opacity: 0.85;
+        color: var(--color-on-accent);
+    }
+}
+
+.deploy_section__card_btn--terminal {
+    padding: 0.25rem 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.deploy_section__card_btn--context_active {
+    background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+    border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+    color: var(--color-accent);
+}
+
+/* ── Bottom log pane ── */
+
+.deploy_section__log_pane {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-top: 1px solid var(--color-border);
+}
+
+.deploy_section__log_pane_tabs {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    background: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.deploy_section__log_pane_tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.deploy_section__log_pane_body {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+}
+
+.deploy_section__log_modifiers {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 1.125rem;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 0.5rem;
+    gap: 1px;
+    pointer-events: none;
+}
+
+.deploy_section__log_modifier_btn {
+    pointer-events: auto;
+    width: 1.125rem;
+    height: 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.6875rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-terminal-text);
+    opacity: 0.6;
+    border-radius: 0.125rem;
+    border: none;
+    background: none;
+    padding: 0;
+    transition: color 0.12s, background-color 0.12s;
+    user-select: none;
+}
+
+@media (pointer: fine) {
+    .deploy_section__log_modifier_btn:hover {
+        color: var(--color-terminal-text);
+        opacity: 1;
+        background-color: rgba(255, 255, 255, 0.1);
+    }
+}
+
+.deploy_section__log_modifier_btn--active {
+    color: var(--color-accent);
+}
+
+.deploy_section__log_pane_tab {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 0.75rem;
+    height: 2.125rem;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    transition: color 0.1s, border-color 0.1s;
+    gap: 0.375rem;
+}
+
+@media (pointer: fine) {
+    .deploy_section__log_pane_tab:hover {
+        color: var(--color-text);
+        background: var(--color-bg-3);
+    }
+}
+
+.deploy_section__log_pane_tab.active {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.deploy_section__log_pane_tab_label {
+    flex: 1;
+}
+
+.deploy_section__log_pane_tab_close {
+    width: 0.875rem;
+    height: 0.875rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.125rem;
+    font-size: 0.9375rem;
+    line-height: 1;
+    opacity: 0.6;
+    transition: opacity 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__log_pane_tab_close:hover {
+        opacity: 1 !important;
+        background-color: var(--color-bg-3);
+    }
+}
+
+.deploy_section__log_pane_viewport {
+    position: absolute;
+    inset: 0;
+    background: var(--color-terminal-bg);
+}
+
+/* List scroller root. Vertical padding comes from the first/last row. */
+.deploy_section__log_pane_content {
+    height: 100%;
+    overflow-x: auto;
+    padding: 0 0.75rem 0 1.5rem;
+    scrollbar-width: thin;
+    box-sizing: border-box;
+}
+
+/* virtua sets layout containment on its rows, which hides their width from the scroller:
+   without this, wide lines cannot be scrolled horizontally. */
+.deploy_section__log_pane_content > div > div {
+    contain: style !important;
+}
+
+.deploy_section__log_pane_empty {
+    font-size: 0.75rem;
+    color: var(--color-terminal-text);
+    opacity: 0.6;
+    padding: 0.5rem 0;
+}
+
+/* ── Shared: log lines ── */
+
+.deploy_section__log_line {
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: inherit;
+    line-height: 1.6;
+    color: var(--color-terminal-text);
+    white-space: pre;
+    /* Grow past the viewport so wide TUI output scrolls horizontally, but
+       still fill it so short lines span the full row. */
+    width: max-content;
+    min-width: 100%;
+}
+
+.deploy_section__log_pane_content--wrap .deploy_section__log_line {
+    white-space: pre-wrap;
+    word-break: break-all;
+    width: auto;
+    min-width: 0;
+}
+
+.deploy_section__log_line--cursor {
+    color: var(--color-accent);
+    animation: deploy_cursor_blink 1s step-end infinite;
+}
+
+@keyframes deploy_cursor_blink {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0; }
+}
+
+/* ── Error banner ── */
+
+.deploy_section__error_banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+    margin: 1.5rem 1rem;
+    padding: 0.875rem 1rem;
+    border-radius: 0.375rem;
+    background: color-mix(in srgb, var(--color-error) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
+    color: var(--color-error);
+    font-size: 0.8125rem;
+    font-family: monospace;
+    line-height: 1.6;
+    word-break: break-all;
+}
+
+.deploy_section__error_banner--clickable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.deploy_section__error_banner--clickable:hover {
+    background: color-mix(in srgb, var(--color-error) 15%, transparent);
+}
+
+.deploy_section__error_banner_body {
+    flex: 1;
+    min-width: 0;
+}
+
+.deploy_section__error_banner_summary {
+    white-space: pre-wrap;
+}
+
+.deploy_section__error_banner_toggle {
+    opacity: 0.7;
+    font-size: 0.6875rem;
+}
+
+.deploy_section__error_banner_detail {
+    margin: 0.625rem 0 0;
+    padding: 0.625rem;
+    background: color-mix(in srgb, var(--color-error) 8%, transparent);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-all;
+    overflow-x: auto;
+}
+
+.deploy_section__error_banner_icon {
+    flex-shrink: 0;
+    font-size: 0.9375rem;
+    font-family: sans-serif;
+    margin-top: 1px;
+}
+
+/* ── Empty state ── */
+
+.deploy_section__empty {
+    text-align: center;
+    color: var(--color-text-muted);
+    padding: 3rem 0;
+    font-size: 0.875rem;
+}
+
+/* ── Mobile layout ── */
+
+/* Mobile uses the same flex-column tab layout as desktop — no overrides needed
+   beyond cosmetic tweaks like smaller tab hit areas on narrow screens. */
+.deploy_section--mobile .deploy_section__tab {
+    padding: 0.375rem 0.75rem;
+}
+
+.deploy_section__tab_content {
+    display: flex;
+    flex-direction: column;
+    gap: 1.125rem;
+}
+
+/* Accordion section: padding inside each accordion item */
+.deploy_section__accordion_section {
+    padding: 0.75rem 0.625rem;
+}
+
+.deploy_section__services_scroll--accordion {
+    padding: 0;
+}
+
+/* Mobile log pane inside accordion: fill the accordion content area */
+.deploy_section__log_pane--accordion {
+    height: 100%;
+    border-top: none;
+}
+
+/* Mobile env tabs */
+
+.deploy_section__env_tabs {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.deploy_section__env_tab {
+    padding: 0.3125rem 0.875rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__env_tab:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text);
+    }
+}
+
+.deploy_section__env_tab.active {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+/* Mobile service list */
+
+.deploy_section__service_list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.deploy_section__service_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.625rem 0.875rem;
+    border-radius: 0.5rem;
+    background: var(--color-bg-secondary);
+    border: 1px solid var(--color-border);
+}
+
+.deploy_section__service_name {
+    font-size: 0.8125rem;
+    color: var(--color-text);
+}
+
+.deploy_section__service_status {
+    font-size: 0.75rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.25rem;
+    font-weight: 500;
+    background: var(--color-bg-hover);
+    color: var(--color-text-muted);
+}
+
+.deploy_section__service_status--running,
+.deploy_section__service_status--up {
+    background: color-mix(in srgb, var(--color-success) 15%, transparent);
+    color: var(--color-success);
+}
+
+.deploy_section__service_status--stopped,
+.deploy_section__service_status--exited,
+.deploy_section__service_status--down {
+    background: color-mix(in srgb, var(--color-error) 15%, transparent);
+    color: var(--color-error);
+}
+
+.deploy_section__service_status--starting,
+.deploy_section__service_status--restarting {
+    background: color-mix(in srgb, var(--color-warning) 15%, transparent);
+    color: var(--color-warning);
+}
+
+/* Mobile deploy buttons */
+
+.deploy_section__deploy_btns {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.deploy_section__deploy_btn {
+    padding: 0.4375rem 1.125rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__deploy_btn:hover:not(:disabled) {
+        opacity: 0.85;
+    }
+}
+
+.deploy_section__deploy_btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.deploy_section__deploy_btn--running {
+    opacity: 0.7;
+}
+
+/* Mobile custom service row */
+
+.deploy_section__custom_row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.deploy_section__custom_input {
+    flex: 1;
+    padding: 0.4375rem 0.75rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+    font-size: 0.8125rem;
+    outline: none;
+    transition: border-color 0.1s;
+}
+
+.deploy_section__custom_input:focus {
+    border-color: var(--color-accent);
+}
+
+.deploy_section__custom_input::placeholder {
+    color: var(--color-text-muted);
+}
+
+/* Mobile proxy row */
+
+.deploy_section__proxy_row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.deploy_section__proxy_port_input {
+    flex: 1;
+    padding: 0.4375rem 0.75rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+    font-size: 0.8125rem;
+    outline: none;
+    transition: border-color 0.1s;
+}
+
+.deploy_section__proxy_port_input:focus {
+    border-color: var(--color-accent);
+}
+
+.deploy_section__proxy_port_input::placeholder {
+    color: var(--color-text-muted);
+}
+
+/* Sessions list */
+
+.deploy_section__sessions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.deploy_section__session_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4375rem 0.625rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-secondary);
+}
+
+.deploy_section__session_label {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.deploy_section__session_loading {
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    flex-shrink: 0;
+}
+
+.deploy_section__session_actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+}
+
+.deploy_section__session_btn {
+    padding: 0.1875rem 0.625rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 0.6875rem;
+    cursor: pointer;
+    transition: color 0.1s, border-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__session_btn:hover {
+        color: var(--color-text);
+        border-color: var(--color-accent);
+    }
+}
+
+.deploy_section__session_btn--close {
+    padding: 0.1875rem 0.4375rem;
+}
+
+/* Mobile log panel */
+
+.deploy_section__log_panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.375rem;
+    overflow: hidden;
+}
+
+.deploy_section__log_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.4375rem 0.75rem;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.deploy_section__log_title {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+.deploy_section__log_clear {
+    background: none;
+    border: none;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: 0 0.25rem;
+    opacity: 0.7;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__log_clear:hover {
+        opacity: 1;
+    }
+}
+
+.deploy_section__log_stop {
+    background: none;
+    border: 1px solid var(--color-error);
+    border-radius: 0.1875rem;
+    font-size: 0.6875rem;
+    color: var(--color-error);
+    cursor: pointer;
+    padding: 1px 0.375rem;
+    opacity: 0.85;
+    transition: opacity 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__log_stop:hover {
+        opacity: 1;
+    }
+}
+
+.deploy_section__log_body {
+    max-height: 17.5rem;
+    overflow-y: auto;
+    padding: 0.5rem 0.75rem;
+    background: var(--color-bg-2);
+    scrollbar-width: thin;
+}
+
+/* ── Desktop inline browser tab panel ── */
+
+.deploy_section__browser_panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+}
+
+.deploy_section__browser_tabs_bar {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    background-color: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+}
+
+.deploy_section__browser_tabs_bar::-webkit-scrollbar {
+    display: none;
+}
+
+.deploy_section__browser_tab {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 1.125rem;
+    height: 2.375rem;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    gap: 0.4375rem;
+    transition: color 0.1s, border-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__browser_tab:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.deploy_section__browser_tab.active {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.deploy_section__browser_tab_label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 8.75rem;
+}
+
+.deploy_section__browser_tab_close {
+    flex-shrink: 0;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.125rem;
+    font-size: 0.9375rem;
+    line-height: 1;
+    opacity: 0;
+    transition: opacity 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__browser_tab:hover .deploy_section__browser_tab_close,
+    .deploy_section__browser_tab.active .deploy_section__browser_tab_close {
+        opacity: 0.6;
+    }
+
+    .deploy_section__browser_tab_close:hover {
+        opacity: 1 !important;
+        background-color: var(--color-bg-3);
+    }
+}
+
+@media (pointer: coarse) {
+    .deploy_section__browser_tab_close {
+        opacity: 0.7;
+    }
+}
+
+.deploy_section__browser_new_tab_btn {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.375rem;
+    height: 2.375rem;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__browser_new_tab_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+/* Relative container so BrowserStreamModal (position:absolute) fills this area */
+.deploy_section__browser_content {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.deploy_section__browser_empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+}
+
+/* ── Desktop inline terminal tab panel ── */
+
+.deploy_section__terminal_panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+}
+
+.deploy_section__terminal_tabs_bar {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    background-color: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+}
+
+.deploy_section__terminal_tabs_bar::-webkit-scrollbar {
+    display: none;
+}
+
+.deploy_section__terminal_tab {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 1.125rem;
+    height: 2.375rem;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    gap: 0.4375rem;
+    transition: color 0.1s, border-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__terminal_tab:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.deploy_section__terminal_tab.active {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.deploy_section__terminal_tab_label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 8.75rem;
+}
+
+.deploy_section__terminal_tab_close {
+    flex-shrink: 0;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.125rem;
+    font-size: 0.9375rem;
+    line-height: 1;
+    opacity: 0;
+    transition: opacity 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__terminal_tab:hover .deploy_section__terminal_tab_close,
+    .deploy_section__terminal_tab.active .deploy_section__terminal_tab_close {
+        opacity: 0.6;
+    }
+
+    .deploy_section__terminal_tab_close:hover {
+        opacity: 1 !important;
+        background-color: var(--color-bg-3);
+    }
+}
+
+@media (pointer: coarse) {
+    .deploy_section__terminal_tab_close {
+        opacity: 0.7;
+    }
+}
+
+.deploy_section__terminal_new_tab_btn {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.375rem;
+    height: 2.375rem;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.1s, background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__terminal_new_tab_btn:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-3);
+    }
+}
+
+.deploy_section__terminal_new_tab_wrapper {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.deploy_section__terminal_new_selector {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 100;
+    min-width: 10rem;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.375rem;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.deploy_section__terminal_new_selector_title {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.deploy_section__terminal_new_selector_item {
+    background: none;
+    border: none;
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    cursor: pointer;
+    transition: background-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__terminal_new_selector_item:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+/* Relative container so TerminalModal (position:absolute) fills this area */
+.deploy_section__terminal_content {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.deploy_section__terminal_empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+}
+
+/* ── New Terminal Modal ──────────────────────────────────────────────────── */
+
+.deploy_section__new_terminal_modal_backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.deploy_section__new_terminal_modal {
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.625rem;
+    padding: 1.25rem;
+    min-width: 18.75rem;
+    max-width: 27.5rem;
+    width: 90%;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.deploy_section__new_terminal_modal_title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.deploy_section__new_terminal_modal_section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.deploy_section__new_terminal_modal_label {
+    font-size: 0.6875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+}
+
+.deploy_section__new_terminal_modal_services {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    max-height: 12.5rem;
+    overflow-y: auto;
+}
+
+.deploy_section__new_terminal_modal_service {
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: 0.375rem;
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__new_terminal_modal_service:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text);
+    }
+}
+
+.deploy_section__new_terminal_modal_service.active {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+.deploy_section__new_terminal_modal_actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+}
+
+.deploy_section__new_terminal_modal_cancel {
+    padding: 0.4375rem 1.125rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__new_terminal_modal_cancel:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text);
+    }
+}
+
+/* ── Mobile inline override ──────────────────────────────────────────────────
+   On pointer:coarse (touch), .proxy_modal and .terminal_modal default to
+   position:fixed (full viewport). Override to position:absolute so they fill
+   the inline container instead. Scoped tightly — only inside our containers.
+   To restore old mobile floating behavior: remove these two rules.            */
+
+@media (pointer: coarse) {
+    .deploy_section__browser_content .proxy_modal {
+        position: absolute;
+    }
+
+    .deploy_section__terminal_content .terminal_modal {
+        position: absolute;
+    }
+}
+
+
+.deploy_section__new_terminal_modal_error {
+    color: var(--color-error);
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+}

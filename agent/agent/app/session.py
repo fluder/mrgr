@@ -1,0 +1,122 @@
+import logging
+import os
+from typing import Any, Optional
+
+from common import ObservableRoot
+from agent.shared.interfaces.project_container import IProjectContainer
+from agent.infra.engines.sandbox import get_local_sandbox_engine
+from .project import Project
+from .project_catalog import catalog
+from agent.infra.engines.repository.detect import detect_repo_url
+from . import ssh_keys_catalog as ssh_keys_module
+from .ssh_keys_catalog import SSHKeysCatalog
+from .harness import HarnessCatalog, harness_catalog
+from .language_server import LanguageServerCatalog, language_server_catalog
+from . import jail_settings as jail_settings_module
+from .jail_settings import JailSettings
+from .team import catalog as team_catalog_module
+from .team.catalog import TeamCatalog
+from .sandbox import Sandbox
+from agent.infra.logging import status_log
+from .harness import AGENTS_VAULT_NAME, agents_vault
+from agent.infra.engines.sandbox.vault.vault import VaultSandboxEngine
+from agent.shared.exposure import ui_exposed
+
+logger = logging.getLogger(__name__)
+
+
+class Session(ObservableRoot):
+    project: Optional[Project] = None
+    container: Optional[IProjectContainer] = None
+    root_sandbox: Sandbox
+    # Vault file browser of this UI session; routes to the selected project's vaults.
+    vault_sandbox: Sandbox
+    ssh_keys: SSHKeysCatalog
+    harnesses: HarnessCatalog
+    language_servers: LanguageServerCatalog
+    jail: JailSettings
+    teams: TeamCatalog
+
+    def __init__(self, **data):
+        data["root_sandbox"] = Sandbox(engine=get_local_sandbox_engine(), kind="root")
+        data["vault_sandbox"] = Sandbox(engine=VaultSandboxEngine(self._vault_info), kind="vault")
+        # The shared catalog is restored from disk once at startup (see cli.py);
+        # read it from the module so sessions pick up the restored instance.
+        data["ssh_keys"] = ssh_keys_module.ssh_keys_catalog
+        data["harnesses"] = harness_catalog
+        data["language_servers"] = language_server_catalog
+        data["jail"] = jail_settings_module.jail_settings  # restored at startup (cli.py)
+        data["teams"] = team_catalog_module.team_catalog  # restored at startup (cli.py)
+        super().__init__(**data)
+        status_log.track(self, "session")
+
+    @classmethod
+    def create(cls) -> "Session":
+        return cls(project=None, container=None)
+
+    @ui_exposed
+    async def reconcile(self, data: dict[str, Any]) -> None:
+        project_data = data.get("project") or {}
+        managed_repo_url = project_data.get("managed_repo_url")
+        path = project_data.get("path")
+        if managed_repo_url or path:
+            try:
+                project = await (catalog.for_managed_repo(path=path, repo_url=managed_repo_url) if managed_repo_url else catalog.for_path(path))
+                self.container = await project.get_container()
+                self.project = project
+            except Exception:
+                logger.warning("Session reconciliation failed to select project", exc_info=True)
+
+    @ui_exposed
+    async def select_project(self, path: str) -> IProjectContainer:
+        path = os.path.join(self.root_sandbox.cwd, path)
+        project = await catalog.for_path(path)
+        container = await project.get_container()
+        # Temporarily workaround
+        # TODO: improve obesrvable rpc to replace old instead of patching if instance is replaced in python
+        self.container = None
+        self.project = None
+        self.container = container
+        self.project = project
+        return container
+
+    @ui_exposed
+    async def select_managed_project(self, repo_url: str, ssh_key: Optional[str] = None) -> IProjectContainer:
+        """Open (importing on first use) the managed repository for repo_url: a git URL
+        or the absolute path of a local repository. ssh_key: name of a key in the SSH keys
+        catalog to import with (it stays the repository's key for fetch/push)."""
+        project = await catalog.for_managed_repo(path=None, repo_url=repo_url)
+        container = await project.get_container(ssh_key=ssh_key)
+        self.container = None
+        self.project = None
+        self.container = container
+        self.project = project
+        return container
+
+    @ui_exposed
+    def managed_repo_url_for(self, path: str) -> str:
+        """The URL to import a folder under the root folder as a managed repository:
+        its origin remote if it has one, else the folder itself."""
+        abs_path = os.path.join(self.root_sandbox.cwd, path)
+        return detect_repo_url(abs_path) or abs_path
+
+    @ui_exposed
+    async def close(self) -> None:
+        self.project = None
+        self.container = None
+        await self.root_sandbox._on_detached()
+        await self.vault_sandbox._on_detached()
+        await self.cancel_tasks()
+
+    @ui_exposed
+    def unselect_project(self) -> None:
+        self.project = None
+        self.container = None
+
+    def _vault_info(self) -> dict:
+        # Global agents vault first, so a project vault with the same name still wins.
+        vaults = self.project.vaults if self.project is not None else {}
+        return {
+            "_agents": (AGENTS_VAULT_NAME, agents_vault()),
+            **{vid: (v.name, v.get_vault_engine()) for vid, v in vaults.items()},
+        }

@@ -1,0 +1,5 @@
+/* The question can come from inside any modal (e.g. Settings, z-index 2000): keep it above them. */
+.unsaved_guard {
+    position: relative;
+    z-index: 2500;
+}
