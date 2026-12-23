@@ -1,7 +1,7 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { appStore } from "@/app_store";
-import { TimelineList } from "../c.TimelineList";
+import { VirtualList, VirtualListHandle } from "@/components/toolkit/VirtualList";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
 import { TextInput } from "@/components/toolkit/TextInput";
@@ -22,6 +22,9 @@ import { ContextChips, SentContext } from "../c.ContextChips";
 import { SelectionMenu } from "../c.SelectionMenu";
 import { appendQuote } from "../quote";
 import { MemberKnowledge } from "./MemberKnowledge";
+import { NoticeChevron, NoticeDetails } from "./c.NoticeDetails";
+import { MoreLines } from "./c.MoreLines";
+import { isFolded, useLineGroups } from "./lineGroups";
 import { ActivityRing } from "../c.ActivityRing";
 import { t } from "@/i18n";
 import { ReactButton, ReactionPicker, ReactionRow } from "./c.Reactions";
@@ -33,7 +36,19 @@ const timeOf = (iso: string) => {
     return isNaN(d.getTime()) ? iso : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 };
 
+// A knowledge or reminder change line: "📌|⏰ <actor> <verb> (<kind or event>): <text>" (the sign is
+// dropped from the label). Older ones carry no `kb` payload: header and text are all they have.
+const NOTICE = /^(?:📌|⏰)\s*(.+?\s\([^)]*\)):\s*([\s\S]*)$/;
+const parseNotice = (text: string) => {
+    const m = NOTICE.exec(text);
+    return m ? { header: m[1], body: m[2] } : null;
+};
+
+const noticeOf = (m: TeamMessageData) => m.sender === "mrgr" && (m.kind === "knowledge" || m.kind === "reminder") ? parseNotice(m.text) : null;
+
 type View = MemberViewKind;
+
+const LIST_CLASSES = { host: "agent_pane__timeline_host", scroller: "agent_pane__timeline", row: "agent_pane__timeline_row", button: "agent_pane__scroll_btn" };
 
 // One member's tab, laid out like an agent tab: the timeline (your messages with it, its session
 // read-only, or its knowledge) above, the controls below. Only Chat has the input; it sends a
@@ -51,6 +66,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     const fileDrop = useFileDrop(view === "chat" && member.on ? draft : null);
     const [error, setError] = React.useState<string | null>(null);
     const stripRef = React.useRef<HTMLDivElement>(null);
+    const chatListRef = React.useRef<VirtualListHandle>(null);
     const inputAreaRef = React.useRef<HTMLDivElement>(null);
     const [cursorRequest, setCursorRequest] = React.useState<{ pos: number } | null>(null);
     // A quote put into the draft: focus the input, cursor after the quote.
@@ -69,7 +85,10 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     };
     const send = () => {
         setError(null);
-        store.sendMemberMessage(id).catch((e: any) => setError(e?.message ?? String(e)));
+        store.sendMemberMessage(id).then((sent) => {
+            // An open chat that was scrolled up jumps to the bottom and follows again.
+            if (sent && store.activeMemberId === id) chatListRef.current?.scrollToEnd();
+        }).catch((e: any) => setError(e?.message ?? String(e)));
     };
     const viewBtn = (v: View, label: string) => (
         <Clickable onClick={() => v === "doer" ? store.openDoerView(id) : store.setMemberView(id, v)}>
@@ -85,7 +104,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
         <>
             <div className="agent_pane__timeline_strip_outer" data-testid={`member-view-${member.name}`} ref={stripRef}>
                 <div className="agent_pane__timeline_wrap">
-                    {view === "chat" ? <MemberChat store={store} member={member} />
+                    {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} />
                         : view === "knowledge" ? <MemberKnowledge store={store} member={member} />
                         : view === "doer" ? <MemberDoer store={store} member={member} item={doerItem} session={session} />
                         : <MemberActivity store={store} member={member} session={session} empty={t("team_no_session").replace("{name}", member.name)} testId="member-talker" />}
@@ -140,7 +159,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
 });
 
 // Your direct messages with the member (and Telegram people's, read-only), as timeline rows.
-const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore }) {
+const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.Ref<VirtualListHandle> }) {
     const { store, member } = props;
     const team = store.team!;
     const id = member.member_id;
@@ -150,17 +169,14 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         if (next.has(mid)) next.delete(mid); else next.add(mid);
         return next;
     });
-    const messages: TeamMessageData[] = team.messages.filter(m =>
-        // Task events you caused yourself go to the member only, not back to you.
-        (m.sender === "user" && m.recipient === id && m.kind !== "task_event")
-        || (m.sender === id && m.recipient === "user")
-        || (m.sender === "mrgr" && m.about.includes(id))
-        // Telegram people talking to it through its bot (read-only here).
-        || (m.sender.startsWith("tg:") && m.recipient === id)
-        || (m.sender === id && m.recipient.startsWith("tg:")));
+    // The server picks the chat's messages (member.chat), so only the oldest one ever leaves the list.
+    const byId = new Map(team.messages.map(m => [m.id, m]));
+    const messages = (member.chat ?? []).map(mid => byId.get(mid)).filter((m): m is TeamMessageData => !!m);
     const reactions = React.useMemo(() => new ReactionsStore((msgId, emoji) => team.react(msgId, emoji)), [team]);
     const nameOf = (by: string) => by === REACTION_USER ? t("team_you") : by === id ? member.name : by;
     const tgName = (party: string) => `${team.telegram_people?.[party] || party} · Telegram`;
+
+    const lineGroups = useLineGroups(id, messages, m => noticeOf(m) !== null);
 
     // Opening the chat marks this member's messages to you as read.
     React.useEffect(() => {
@@ -179,9 +195,20 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         const sender = mine ? t("team_you") : system ? "mrgr"
             : m.sender.startsWith("tg:") ? tgName(m.sender)
             : m.recipient.startsWith("tg:") ? `${member.name} → ${tgName(m.recipient)}` : member.name;
+        const group = lineGroups.get(m.id);
+        if (isFolded(group)) return null;
+        const notice = noticeOf(m);
+        const open = expanded.has(m.id);
         const label = (
             <span className="member_view__label">
-                <span className="member_view__sender">{sender}</span>
+                {notice
+                    ? <Clickable onClick={() => toggle(m.id)}>
+                        <button className="member_view__notice" aria-expanded={open} data-testid={`${m.kind === "reminder" ? "reminder" : "kb"}-notice-toggle`}>
+                            <NoticeChevron open={open} />
+                            <span className="member_view__sender">{notice.header}</span>
+                        </button>
+                    </Clickable>
+                    : <span className="member_view__sender">{sender}</span>}
                 {m.task && (
                     <Clickable onClick={() => unsavedGuard.guardLeave(() => appStore.state.showTeamTask(m.task))}>
                         <button className="member_view__task">#{m.task}{m.event ? ` · ${m.event}` : ""}</button>
@@ -194,19 +221,24 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
                 {m.state === "paused" && <span className="member_view__paused" title={t("team_paused_hint")}>{t("team_paused")}</span>}
             </span>
         );
-        return (
+        const row = (
             <TimelineRow index={index} kind={mine ? "user" : system ? "result" : "assistant"} label={label}>
-                {!m.text ? null : mine || system
+                {!m.text ? null : notice ? (open && <>
+                        <Markdown text={notice.body} />
+                        <NoticeDetails message={m} members={team.members} open={expanded.has(`${m.id}/details`)} toggle={() => toggle(`${m.id}/details`)} />
+                    </>)
+                    : mine || system
                     ? <UserText text={m.text} markdown={!mine} isExpanded={expanded.has(m.id)} toggle={() => toggle(m.id)} />
                     : <Markdown text={m.text} />}
                 <SentContext files={m.context_files} refs={m.context_refs} />
                 <AttachmentList items={m.attachments} />
             </TimelineRow>
         );
+        return group?.head ? <>{row}<MoreLines group={group} /></> : row;
     };
     return (
         <>
-            <TimelineList items={messages} itemKey={m => m.id} renderItem={(m, i) => renderItem(i, m)} testId="member-chat" memory={{ memos: store.listMemos, key: `${id}:chat` }} />
+            <VirtualList ref={props.listRef} classNames={LIST_CLASSES} items={messages} itemKey={m => m.id} renderItem={(m, i) => renderItem(i, m)} testId="member-chat" isFolded={m => isFolded(lineGroups.get(m.id))} memory={{ memos: store.listMemos, key: `${id}:chat` }} />
             <ReactionPicker store={reactions} />
             {reactions.error && <div className="member_view__status member_view__status--error">{reactions.error}</div>}
             {queued && <div className="agent_pane__thinking">{t("team_queued_working").replace("{name}", member.name)}</div>}
@@ -231,7 +263,8 @@ const MemberActivity = observer(function MemberActivity(props: { store: AgentPan
         return next;
     });
     return (
-        <TimelineList
+        <VirtualList
+            classNames={LIST_CLASSES}
             key={session.id}
             items={items}
             itemKey={item => item?.event_id}

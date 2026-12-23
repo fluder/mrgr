@@ -28,4 +28,7 @@ export interface TeamTaskData {
     paused: string;
     paused_at: string;
     paused_by: string;
+    unread_comments: number;
+    collapsed: boolean;
+    tags: string[];
 }

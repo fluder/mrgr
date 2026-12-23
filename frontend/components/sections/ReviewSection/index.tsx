@@ -23,6 +23,7 @@ import type { EditorContextMenuAction } from "@/components/toolkit/MonacoEditor"
 import { FileAction, ReviewSectionStore } from "./store";
 import type { RepositoryChangeStore } from "@/app_store/agent";
 import { appStore } from "@/app_store";
+import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 import { t, TranslationKey } from "@/i18n";
 import { useFindWidgetBottom } from "@/components/toolkit/FindWidgetOffset";
 import "./s.review_section.css";
@@ -169,18 +170,18 @@ const FILE_GROUPS: { state: FileState; key: TranslationKey }[] = [
     { state: "unapproved", key: "review_agent_group_unapproved" },
     { state: "rejected", key: "review_agent_group_rejected" },
 ];
-const FileRows = observer((props: { store: ReviewSectionStore; sessionId: string; changeId: string | null; items: FileRowItem[]; locked: boolean }) => {
-    const { store, sessionId, changeId, items, locked } = props;
+const FileRows = observer((props: { store: ReviewSectionStore; sessionId: string; changeId: string | null; items: FileRowItem[]; locked: boolean; taskId?: string | null }) => {
+    const { store, sessionId, changeId, items, locked, taskId } = props;
     return (
         <>
-            {FILE_GROUPS.map(g => ({ ...g, items: items.filter(i => i.state === g.state) })).filter(g => g.items.length > 0).map(g => (
+            {FILE_GROUPS.map(g => ({ ...g, items: items.filter(i => i.state === g.state) })).filter(g => g.items.length > 0).map((g, zi) => (
                 <div key={g.state} className={"review_section__agent_zone review_section__agent_zone--" + g.state} data-state={g.state}>
-                    <div className={"review_section__agent_ghead review_section__agent_ghead--" + g.state}>{t(g.key)}</div>
+                    <div className={"review_section__agent_ghead review_section__agent_ghead--" + g.state}>{t(g.key)}{zi === 0 && taskId && <TaskLink taskId={taskId} />}</div>
                     {g.items.map(f => (
                         <div key={f.path} className={"review_section__agent_file" + (f.state === "rejected" ? " review_section__agent_file--rejected" : "")}
                             title={f.state === "rejected" && f.reason ? f.reason : undefined}>
                             <button className={"review_section__file" + (f.active ? " active" : "")} onClick={f.open}>
-                                <span className="review_section__file_status">{CHANGE_TYPE_LETTER[f.type] ?? "M"}</span>
+                                <span className={"review_section__file_status review_section__file_status--" + (f.type in CHANGE_TYPE_LETTER ? f.type : "modified")}>{CHANGE_TYPE_LETTER[f.type] ?? "M"}</span>
                                 <span className="review_section__file_path" title={f.path}>{f.path}</span>
                                 {(f.added ?? 0) > 0 && <span className="review_section__file_lines review_section__file_lines--added">+{f.added}</span>}
                                 {(f.removed ?? 0) > 0 && <span className="review_section__file_lines review_section__file_lines--removed">−{f.removed}</span>}
@@ -196,8 +197,8 @@ const FileRows = observer((props: { store: ReviewSectionStore; sessionId: string
 
 // A section's combined diff (its base .. last handed-in change): each file once, with line counts;
 // a decision on a file applies to every change that touches it.
-const TaskFiles = observer((props: { store: ReviewSectionStore; sessionId: string; files: RepositoryChangeStore[]; locked: boolean; loading: boolean; onOpenFile?: () => void }) => {
-    const { store, sessionId, files, locked, loading, onOpenFile } = props;
+const TaskFiles = observer((props: { store: ReviewSectionStore; sessionId: string; files: RepositoryChangeStore[]; locked: boolean; loading: boolean; taskId?: string | null; onOpenFile?: () => void }) => {
+    const { store, sessionId, files, locked, loading, taskId, onOpenFile } = props;
     const active = store.activeTaskTab;
     const items: FileRowItem[] = files.map(f => ({
         path: f.path,
@@ -212,26 +213,61 @@ const TaskFiles = observer((props: { store: ReviewSectionStore; sessionId: strin
     return (
         <div className="review_section__agent_files" data-testid="review-task-files">
             {files.length === 0 && <div className="review_section__agent_meta">{loading ? "…" : t("review_agent_task_no_files")}</div>}
-            <FileRows store={store} sessionId={sessionId} changeId={null} items={items} locked={locked} />
+            <FileRows store={store} sessionId={sessionId} changeId={null} items={items} locked={locked} taskId={taskId} />
         </div>
     );
 });
 
-// Show all (withdrawn hand-ins), collapse all and the count in the Agent changes header; shared with the Team section.
-export const AgentChangesControls = observer((props: { store: ReviewSectionStore }) => {
-    const { store } = props;
+// The task id at the right end of a change set's header: opens the task page (look: the task-id link of the Markdown).
+const TaskLink = (props: { taskId: string }) => {
+    const { taskId } = props;
+    const open = () => {
+        if (taskId === appStore.state.teamTaskId) appStore.state.showTeamTask(taskId);
+        else unsavedGuard.guardLeave(() => appStore.state.showTeamTask(taskId));
+    };
+    return (
+        <code className="review_section__task_link" data-testid="review-task-link" role="link" tabIndex={0}
+            onClick={open} onKeyDown={e => { if (e.key === "Enter") open(); }}>
+            {taskId}
+            <svg className="review_section__task_link_icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M7 17L17 7M8 7h9v9" /></svg>
+        </code>
+    );
+};
+
+// Show all (withdrawn hand-ins), search, collapse all and the count in the Agent changes header; shared with
+// the Team section. `onOpenSection` shows the changes when the search opens while their section is closed.
+export const AgentChangesControls = observer((props: { store: ReviewSectionStore; onOpenSection?: () => void }) => {
+    const { store, onOpenSection } = props;
+    const toggleSearch = () => {
+        store.toggleChangeSearch();
+        if (store.changeSearchOpen) onOpenSection?.();
+    };
     return (
         <>
             {(store.withdrawnSets.length > 0 || store.showAllSets) && (
                 <Clickable onClick={() => store.toggleShowAllSets()}>
                     <button
-                        className={"review_section__show_all" + (store.showAllSets ? " active" : "")}
+                        className={"review_section__header_toggle" + (store.showAllSets ? " active" : "")}
                         data-testid="review-show-all"
                         aria-pressed={store.showAllSets}
+                        aria-label={t("review_agent_show_all")}
                         title={t("review_agent_show_all_hint")}
-                    >{t("review_agent_show_all")}</button>
+                    >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></svg>
+                    </button>
                 </Clickable>
             )}
+            <Clickable onClick={toggleSearch}>
+                <button
+                    className={"review_section__header_toggle" + (store.changeSearchOpen ? " active" : "")}
+                    data-testid="review-search-toggle"
+                    aria-pressed={store.changeSearchOpen}
+                    aria-label={t("review_agent_search")}
+                    title={t("review_agent_search")}
+                >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+                </button>
+            </Clickable>
             <CollapseAllButton title={t("review_agent_collapse_all")} onClick={() => store.collapseAllSets()} disabled={store.expandedSessions.size === 0} testId="review-collapse-all" />
             <span className="review_section__mode_count">{store.handedInCount}</span>
         </>
@@ -246,7 +282,8 @@ export const AgentChangesControls = observer((props: { store: ReviewSectionStore
 export const AgentChanges = observer((props: { store: ReviewSectionStore; sessionId?: string; onOpenFile?: () => void; emptyText?: string; followActive?: boolean; showState?: boolean }) => {
     const { store, sessionId, onOpenFile, emptyText, followActive = true, showState = false } = props;
     // A task's pane lists its hand-ins whether they are delivered or not.
-    const groups = sessionId === undefined ? store.reviewSessions : store.reviewSessionOf(sessionId);
+    const groups = sessionId === undefined ? store.foundSessions : store.searchSessions(store.reviewSessionOf(sessionId));
+    const searching = store.changeSearchOpen && store.changeQuery.trim() !== "";
     // The active overlay's file row stays in view (overlay or file changed from anywhere).
     const listRef = React.useRef<HTMLDivElement>(null);
     const overlayKey = appStore.overlay.optionKey() + "|" + (store.activeTabPath ?? "");
@@ -255,9 +292,22 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
         if (followActive) listRef.current?.querySelector(".review_section__file.active")?.scrollIntoView({ block: "nearest" });
     }, [overlayKey, store.expandedSessions, store.expandedChangeIds]);
     return (
-        <div className="review_section__agent">
+        <div className={"review_section__agent" + (store.changeSearchOpen ? " review_section__agent--search" : "")}>
+            {store.changeSearchOpen && (
+                <div className="review_section__search">
+                    <TextInput
+                        className="review_section__search_input"
+                        testId="review-search-input"
+                        placeholder={t("review_agent_search_placeholder")}
+                        value={store.changeQuery}
+                        onChange={v => store.setChangeQuery(v)}
+                        autoFocus={store.changeSearchFocus}
+                        onFocus={() => store.changeSearchFocused()}
+                    />
+                </div>
+            )}
             {groups.length === 0 ? (
-                <div className="review_section__no_changes">{emptyText ?? t("review_agent_none")}</div>
+                <div className="review_section__no_changes">{searching ? t("review_agent_search_none") : emptyText ?? t("review_agent_none")}</div>
             ) : (
                 <div className="review_section__file_list" ref={listRef}>
                     {groups.map(g => {
@@ -267,7 +317,7 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                         // Tree delivery > change > files; off = the delivery's files combined.
                         const tree = store.isChangeTree(g.id);
                         return (
-                            <div key={g.id} className={"review_section__agent_group" + (locked ? " review_section__agent_group--locked" : "")}>
+                            <div key={g.id} className={"review_section__agent_group" + (locked ? " review_section__agent_group--locked" : "") + (collapsed ? " review_section__agent_group--collapsed" : "")}>
                                 <div className="review_section__agent_session">
                                     <button className="review_section__agent_title" onClick={() => store.toggleSessionCollapsed(g.id)}>
                                         <span className="review_section__agent_caret">{collapsed ? "▸" : "▾"}</span>
@@ -314,7 +364,7 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                         {t("review_agent_reset_approvals")}: {g.resetApprovals.map(r => r.title || t("review_agent_no_description")).join(", ")}
                                     </div>
                                 )}
-                                {!collapsed && !tree && g.changes.length > 0 && <TaskFiles store={store} sessionId={g.id} files={g.files} locked={locked} loading={!g.loaded} onOpenFile={onOpenFile} />}
+                                {!collapsed && !tree && g.changes.length > 0 && <TaskFiles store={store} sessionId={g.id} files={g.files} locked={locked} loading={!g.loaded} taskId={g.taskId} onOpenFile={onOpenFile} />}
                                 {!collapsed && tree && g.changes.map((ch, idx) => {
                                     const status = store.returnedWithDelivery(ch) ? "rejected" : store.changeStatus(ch);
                                     const expanded = store.isChangeExpanded(ch.change_id);
@@ -373,7 +423,7 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                                             )}
                                                         </div>
                                                     )}
-                                                    <FileRows store={store} sessionId={g.id} changeId={ch.change_id} locked={locked}
+                                                    <FileRows store={store} sessionId={g.id} changeId={ch.change_id} locked={locked} taskId={idx === 0 ? g.taskId : undefined}
                                                         items={ch.files.map(f => {
                                                             const d = store.decision(ch.change_id, f.path);
                                                             return {
@@ -688,25 +738,6 @@ export const ReviewSection = container((props: {
                 </div>
             )}
 
-            {store.operationError && (
-                <div className="review_section__error_banner" role="alert">
-                    <span className="review_section__error_banner_icon">⚠</span>
-                    <div className="review_section__error_banner_msg">{store.operationError}</div>
-                    <Clickable stopPropagation onClick={() => store.dismissError()}>
-                        <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
-                    </Clickable>
-                </div>
-            )}
-
-            {store.submitToast && (
-                <div className="review_section__submit_bar" role="status">
-                    <span className="review_section__submit_text">{store.submitToast.text}</span>
-                    <Clickable stopPropagation onClick={() => store.dismissSubmitToast()}>
-                        <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
-                    </Clickable>
-                </div>
-            )}
-
             {store.canAbort && (
                 <div className="review_section__error_banner" role="alert">
                     <span className="review_section__error_banner_icon">⚠</span>
@@ -813,7 +844,7 @@ export const ReviewSection = container((props: {
                             {
                                 header: t("review_mode_agent"),
                                 headerClassName: "review_section__mode_header",
-                                controls: <AgentChangesControls store={store} />,
+                                controls: <AgentChangesControls store={store} onOpenSection={() => store.setReviewMode("agent")} />,
                                 content: store.accordionIndex === 1 ? <AgentChanges store={store} /> : null,
                             },
                         ]}
@@ -846,6 +877,27 @@ export const ReviewSection = container((props: {
                 />
             )}
             </>}
+
+            {/* The outcome of an action floats over the pane: in the flow it would push the list down. */}
+            <div className="review_section__notices">
+                {store.operationError && (
+                    <div className="review_section__error_banner" role="alert">
+                        <span className="review_section__error_banner_icon">⚠</span>
+                        <div className="review_section__error_banner_msg">{store.operationError}</div>
+                        <Clickable stopPropagation onClick={() => store.dismissError()}>
+                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                        </Clickable>
+                    </div>
+                )}
+                {store.submitToast && (
+                    <div className="review_section__submit_bar" role="status">
+                        <span className="review_section__submit_text">{store.submitToast.text}</span>
+                        <Clickable stopPropagation onClick={() => store.dismissSubmitToast()}>
+                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                        </Clickable>
+                    </div>
+                )}
+            </div>
         </div>
     );
 
@@ -890,7 +942,8 @@ export const ReviewSection = container((props: {
     ] : [];
 
     const rightPane = (
-        <div className={"review_section__pane" + (vaultMode ? " rr-block" : "")}>
+        // Keyed as in the Code section: `rr-block` is never added to or removed from a live pane.
+        <div key={vaultMode ? "blocked" : "recorded"} className={"review_section__pane" + (vaultMode ? " rr-block" : "")}>
             <Tabs
                 leftSlot={!store.isMobile ? <NavigationBar /> : undefined}
                 tabs={vaultMode ? store.vaultTabs : store.openTabs}
@@ -1018,7 +1071,8 @@ export const ReviewSection = container((props: {
         );
 
         const mobileItems = [
-            { header: t(vaultMode ? "code_pane_explorer" : "review_changes"), content: leftPane, headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? branchSelect : null },
+            { header: t(vaultMode ? "code_pane_explorer" : "review_changes"), content: leftPane, headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? branchSelect : null,
+              headerClassName: !store.isLandscape && store.mobileAccordionIndex === 0 ? "branch_select_header" : undefined },
             { header: t("code_pane_diff"), content: rightPane, controls: diffControls },
         ];
 

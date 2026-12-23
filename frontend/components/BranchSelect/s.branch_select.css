@@ -326,6 +326,13 @@
     }
 }
 
+/* A phone's section header holding the branch select (Code, Review): the same columns in both, so it does not move
+   between them. The title column fits either title, the last one is Code's collapse button (empty in Review). */
+.accordion__header.branch_select_header {
+    display: grid;
+    grid-template-columns: auto minmax(4.75rem, max-content) minmax(0, 1fr) 1.5rem;
+}
+
 /* Wrapper used when the branch select appears as a standalone row in pane content */
 .branch_select_row {
     padding: 0.375rem 0.8125rem;

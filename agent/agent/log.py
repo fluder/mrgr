@@ -20,7 +20,6 @@ ALL_ASPECTS = (
     "connection",
     "ws_proto",
     "lsp",
-    "proxy",
     "session",
 )
 
@@ -39,7 +38,6 @@ ENABLED_ASPECTS = (
     "connection",
     "ws_proto",
     "lsp",
-    "proxy",
     "session",
 )
 
@@ -55,7 +53,6 @@ repo_lock = logging.getLogger("agent.repo_lock")
 connection = logging.getLogger("agent.connection")
 ws_proto = logging.getLogger("agent.ws_proto")
 lsp = logging.getLogger("agent.lsp")
-proxy = logging.getLogger("agent.proxy")
 session = logging.getLogger("agent.session")
 
 

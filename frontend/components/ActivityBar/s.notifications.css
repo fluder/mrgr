@@ -31,6 +31,8 @@
     background: none; border: none; text-align: left; cursor: pointer; color: var(--color-text);
 }
 .notifications__item { border-bottom: 1px solid var(--color-border); }
+/* The footer's top border is the one line under the list: the last item keeps its height but not its line. */
+.notifications__list > .notifications__item:last-child { border-bottom-color: transparent; }
 .notifications__item:not(.unread) { opacity: 0.6; }
 .notifications__item.unread { background-color: var(--color-bg-3); }
 @media (pointer: fine) { .notifications__item:hover { background-color: var(--color-bg-3); opacity: 1; } }

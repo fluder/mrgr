@@ -12,8 +12,8 @@
     deploy_envs  list of env names a task folder may be deployed to
     files        rows of the item's files from the talker (attachments.md.j2), or empty
     note_limit   int, the task note limit in tokens (setting task_note_tokens)
-    note, note_at, note_by   the task note (3.3.1), "" when none
-    comments     list of .at, .who, .text: the task's latest comments, oldest first (5.6)
+    note, note_at, note_by   the task note, "" when none
+    comments     list of .at, .who, .text: the task's latest comments, oldest first
     older_comments  int, how many older comments there are
     kb           list of KB entries for this session (doer_kb_block.md.j2)
     release      None, or .answer (the talker's release text) and .question (the doer's blocked text, "" for a talker's hold)
@@ -33,7 +33,7 @@ You are the doer of {{ member.name }}{% if member.role %} ({{ member.role }}){% 
 - You may deploy the task's folder: `mrgr deployment <env> deploy <service>`, only on {{ deploy_envs | join(", ") }}.
 {% endif %}
 {% endif %}
-- `mrgr terminal`, `mrgr browser` and `mrgr deployment` are yours for the work (Playwright only attached to your own mrgr browser via `mrgr browser cdp <id>`, never headless); `mrgr browser fps <id> [60|120]` shows/sets the page's frame rate (default 60); `mrgr kb search <words>` reads your member's knowledge.
+- `mrgr terminal`, `mrgr browser` and `mrgr deployment` are yours for the work (Playwright only attached to your own mrgr browser via `mrgr browser cdp <id>`, never headless); `mrgr browser fps <id> [60|120]` shows/sets the page's frame rate (default 60); `mrgr kb search <words>` reads your member's knowledge. `mrgr task search <words>` finds tasks by words or tag (closed ones too).
 - Time: `mrgr now` (UTC, the clock of all stamps).
 - Do not commit, push, rebase or switch branches yourself, and don't run `git` or `jj` to change history.
 - Don't leave background commands running when you submit.

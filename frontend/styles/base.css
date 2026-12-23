@@ -290,3 +290,46 @@ a:hover {
 *:hover {
     scrollbar-color: rgba(121, 121, 121, 0.4) transparent;
 }
+
+/* Text selection (UX rule 5): UI chrome is not selectable, only real text is. The whole page is
+   user-select none (body also covers dialogs/menus rendered outside #application), and the
+   places below opt back in:
+   - inputs, textareas, contenteditable (also the Milkdown editor)
+   - chat/timeline text (.agent_pane__item_content, except tool widget rows; tool output <pre> stays)
+   - markdown (.markdown, .md_preview), code blocks (pre, code: command blocks, tool output), error text ([class*="__error"], .agent_pane__error)
+   - task text (.task_detail__entry_text: description and comments, .task_detail__id_text)
+   - code: Monaco lines (the gutter stays none), terminal (.xterm)
+   Copy buttons and the agent pane selection menu use selections made inside these areas. */
+body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+input, textarea, [contenteditable]:not([contenteditable="false"]),
+.agent_pane__item_content:not(.agent_pane__tool_widget),
+.agent_pane__tool_widget .agent_pane__item_pre, .agent_pane__tool_widget_cmd,
+.markdown, .md_preview, pre, code,
+[class*="__error"], .agent_pane__error,
+.task_detail__entry_text, .task_detail__id_text,
+.monaco-editor .view-lines, .monaco-editor .inputarea,
+.xterm {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+}
+
+/* A collapsed agent pane stays mounted (width 0 on desktop, off screen on phone): Ctrl+A must not copy its chat. */
+.app[data-agent-open="false"] .agent_pane,
+.app[data-agent-open="false"] .agent_pane *,
+.app__mobile_agent[data-visible="false"],
+.app__mobile_agent[data-visible="false"] * {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Tool widget command text is selectable; its caret and $ prompt are chrome. */
+.agent_pane__tool_widget_caret, .agent_pane__tool_widget_prompt {
+    -webkit-user-select: none;
+    user-select: none;
+}

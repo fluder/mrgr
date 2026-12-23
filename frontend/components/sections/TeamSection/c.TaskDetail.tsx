@@ -14,6 +14,7 @@ import { TaskHistory } from "./c.TaskHistory";
 import { TaskEditStore } from "./task_edit_store";
 import { TaskTextEditor } from "./c.TaskTextEditor";
 import { DescriptionBlock } from "./c.DescriptionBlock";
+import { TaskTags } from "./c.TaskTags";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { Dialog } from "@/components/toolkit/Dialog";
 import { SelectInput } from "@/components/toolkit/SelectInput";
@@ -33,6 +34,11 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
     const now = useMinuteClock();
     const [edit] = React.useState(() => new TaskEditStore(team, task.id));
     const [reason, setReason] = React.useState("");
+    // Opening the page (or a comment arriving while it is open) marks the comments seen for this user in the backend.
+    const unread = task.unread_comments;
+    React.useEffect(() => {
+        if (unread > 0) team.ui_mark_task_seen(task.id).catch(() => {});
+    }, [team, task.id, unread]);
     useUnsavedChanges(edit.dirty || !!reason.trim());
     const [confirmDrop, setConfirmDrop] = React.useState(false);
     const [lost, setLost] = React.useState<any[] | null>(null);
@@ -92,6 +98,7 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                     {task.parent && <span>{t("team_task_parent")}: #{task.parent}</span>}
                     {task.ref && <span>{t("team_task_ref")}: {task.ref}</span>}
                 </div>
+                <TaskTags edit={edit} />
             </div>
             {task.description || (task.owner === "user" && !task.closed) ? (
                 <DescriptionBlock task={task} owner={name(task.owner)} edit={edit} name={name} />

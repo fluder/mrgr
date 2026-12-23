@@ -34,7 +34,15 @@
 .dashboard_section__list {
     display: flex;
     flex-direction: column;
-    gap: 0.125rem;
+}
+
+/* Neighbouring rows share one line (1px overlap); the hovered one paints its accent border on top */
+.dashboard_section__list > * + * {
+    margin-top: -1px;
+}
+
+.dashboard_section__list > :hover {
+    position: relative;
 }
 
 .dashboard_section__project {
@@ -113,7 +121,7 @@
     background-color: var(--color-danger);
     border-radius: 0.25rem;
     padding: 0.5rem 0.75rem;
-    cursor: pointer;
+    cursor: text;
     word-break: break-word;
 }
 
@@ -243,7 +251,16 @@
 .dashboard_section__project_row {
     display: flex;
     align-items: stretch;
-    gap: 0.125rem;
+}
+
+/* The remove button shares the project button's edge */
+.dashboard_section__project_row > * + * {
+    margin-left: -1px;
+}
+
+.dashboard_section__project_row > :hover,
+.dashboard_section__project_row > :focus-visible {
+    position: relative;
 }
 
 .dashboard_section__project_row .dashboard_section__project {
@@ -321,7 +338,16 @@
 .dashboard_section__project_row {
     display: flex;
     align-items: stretch;
-    gap: 0.125rem;
+}
+
+/* The remove button shares the project button's edge */
+.dashboard_section__project_row > * + * {
+    margin-left: -1px;
+}
+
+.dashboard_section__project_row > :hover,
+.dashboard_section__project_row > :focus-visible {
+    position: relative;
 }
 
 .dashboard_section__project_row .dashboard_section__project {

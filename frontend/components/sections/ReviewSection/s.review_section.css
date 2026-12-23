@@ -99,7 +99,9 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.5625rem 0.8125rem 0.25rem;
+    /* Extra right room = Code's collapse-tree button and its gap: the branch select and its menu button
+       keep their place and width between Code and Review. */
+    padding: 0.5625rem calc(0.8125rem + 1.5rem + 0.5rem) 0.25rem 0.8125rem;
 }
 
 .review_section__pane_label {
@@ -416,11 +418,15 @@
     }
 }
 
-.review_section__file_status--staged {
+.review_section__file_status--staged,
+.review_section__file_status--added {
     color: var(--color-diff-add);
 }
 
-.review_section__file_status--unstaged {
+.review_section__file_status--unstaged,
+.review_section__file_status--modified,
+.review_section__file_status--renamed,
+.review_section__file_status--typechange {
     color: var(--color-accent);
 }
 
@@ -702,6 +708,25 @@
     border-left-color: var(--color-accent);
 }
 
+/* The scrollbar's room is always reserved: rows do not shift sideways when it appears or goes. The room is most
+   of the rows' right padding, which keeps their right edge near the header's. Touch scrollbars overlay the rows. */
+@media (pointer: fine) {
+    /* Not around the Team's changes: they scroll in their own box, which reserves the room itself. */
+    .review_section__mode_accordion .accordion__section.active > .accordion__content:not(:has(> .team_section__changes)) {
+        scrollbar-gutter: stable;
+    }
+
+    .review_section__mode_accordion .review_section__agent_session,
+    .review_section__mode_accordion .review_section__agent_actions,
+    .review_section__mode_accordion .review_section__search,
+    .review_section__mode_accordion .review_section__commit_area,
+    .review_section__mode_accordion .review_section__agent_row,
+    .review_section__mode_accordion .review_section__file,
+    .review_section__mode_accordion .review_section__group_header {
+        padding-right: 0.3125rem;
+    }
+}
+
 /* Phone: lighter than the main panes' accordion (sentence case, bg tint, smaller). */
 .review_section__mode_accordion--mobile .review_section__mode_header {
     text-transform: none;
@@ -711,23 +736,52 @@
     background-color: var(--color-bg-2);
 }
 
-.review_section__show_all {
-    padding: 1px 0.4375rem;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--color-text-muted);
+/* Show all / search in the Agent changes header: the collapse-all button's box, accent while on. */
+.review_section__header_toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    color: var(--color-text);
     background: none;
-    border: 1px solid var(--color-border);
+    border: 1px solid transparent;
     border-radius: 0.1875rem;
     cursor: pointer;
 }
 
-.review_section__show_all.active {
-    color: var(--color-text);
+.review_section__header_toggle svg {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.review_section__header_toggle.active {
+    color: var(--color-accent);
     border-color: var(--color-accent);
-    background-color: var(--color-bg-3);
+}
+
+@media (pointer: fine) {
+    .review_section__header_toggle:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
+/* The search box stays under the header while the list scrolls. */
+.review_section__search {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    height: 2.75rem;
+    padding: 0 0.5625rem;
+    background-color: var(--color-bg);
+}
+
+.review_section__search_input {
+    height: 2rem;
 }
 
 .review_section__mode_count {
@@ -807,6 +861,26 @@
     z-index: 2;
 }
 
+/* The search box takes the top: pinned headers stop below it. */
+.review_section__agent--search .review_section__agent_session {
+    top: 2.75rem;
+}
+
+/* Hover: the same row tint as the change rows, over the page background (opaque, like the resting header). No layout change. */
+.review_section__agent_session {
+    user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .review_section__agent_session {
+        cursor: pointer;
+    }
+
+    .review_section__agent_session:hover {
+        background: linear-gradient(var(--color-bg-3), var(--color-bg-3)), var(--color-bg);
+    }
+}
+
 /* The delivery's task label: the header's anchor (bolder and larger than the change rows). */
 .review_section__agent_session .review_section__agent_title {
     font-weight: 600;
@@ -876,9 +950,13 @@
     padding: 0 0 0.25rem 0.875rem;
 }
 
-/* One-letter status inside a change: no room reserved for the long raw-mode labels. */
+/* One-letter status inside a change: a column as wide as the widest letter (M), centred, so the
+   letters share one axis and stay flush with the group heading; the margin keeps the name at 1rem. */
 .review_section__agent_files .review_section__file_status {
-    min-width: 1rem;
+    width: 0.875em;
+    min-width: 0.875em;
+    margin-right: calc(1rem - 0.875em);
+    text-align: center;
 }
 
 /* Line counts of a file in a section's combined diff. */
@@ -933,9 +1011,18 @@
 }
 
 .review_section__agent_group {
+    /* The one divider between change sets: the group's bottom edge. No margin below, so it touches the next header. */
     border-bottom: 1px solid var(--color-border);
     padding-bottom: 0.375rem;
-    margin-bottom: 0.5rem;
+}
+
+/* Collapsed: only the header remains, so the group's edge is its divider (no second line from the header, no padding gap). */
+.review_section__agent_group--collapsed {
+    padding-bottom: 0;
+}
+
+.review_section__agent_group--collapsed > .review_section__agent_session {
+    border-bottom: 0;
 }
 
 .review_section__agent_index {
@@ -1035,6 +1122,30 @@
 .review_section__submit_text {
     flex: 1;
     min-width: 0;
+}
+
+/* Above the collapsed section header at the bottom of the pane; the list under it does not move. */
+.review_section__notices {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 3rem;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    max-height: 50%;
+    overflow-y: auto;
+    pointer-events: none;
+}
+
+.review_section__notices > * {
+    flex-shrink: 0;
+    pointer-events: auto;
+    box-shadow: 0 4px 13px rgba(0, 0, 0, 0.3);
+}
+
+.review_section__notices > .review_section__error_banner {
+    background: color-mix(in srgb, var(--color-error) 10%, var(--color-bg-2));
 }
 
 /* Never let a wide row shift the sidebar (overflow:hidden still scrolls on focus/scrollIntoView). */
@@ -1137,6 +1248,8 @@
     .review_section__agent_file:focus-within .review_section__agent_fa--hover { opacity: 1; pointer-events: auto; }
 }
 
+/* All three zones reserve the same bottom padding, so moving a file between them changes no zone's chrome. */
+.review_section__agent_zone--unapproved { padding-bottom: 0.125rem; }
 .review_section__agent_zone--approved { background: color-mix(in srgb, var(--color-success) 7%, transparent); padding-bottom: 0.125rem; }
 .review_section__agent_zone--rejected { background: color-mix(in srgb, var(--color-error) 7%, transparent); padding-bottom: 0.125rem; }
 
@@ -1185,7 +1298,7 @@
 
 /* One Submit review split button: main part + menu caret. */
 .review_section__submit_main {
-    display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.3125rem 0.75rem; border-radius: 0.1875rem;
+    display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.3125rem 1.21875rem; border-radius: 0.1875rem;
     background: var(--color-accent);
     color: var(--color-on-accent);
     font-size: 0.8125rem;
@@ -1195,6 +1308,9 @@
     .review_section__submit_main:hover:not(:disabled) { background: var(--color-accent-hover); }
 }
 .review_section__submit_main:disabled { opacity: 0.5; cursor: default; }
+/* While submitting the spinner sits before the text like an icon (same gap and padding). The idle padding holds half of
+   its width and gap on each side, so the button keeps its size and position in both states. */
+.review_section__submit_main:has(.review_section__file_action_spinner) { padding-inline: 0.75rem; }
 .review_section__submit_main .review_section__file_action_spinner {
     border-color: var(--color-on-accent);
     border-top-color: transparent;
@@ -1218,3 +1334,41 @@
 .review_section__submit_do--warn { background-color: var(--color-warning); }
 .review_section__submit_do--danger { background-color: var(--color-danger); }
 .review_section__submit_do .review_section__file_action_spinner { border-color: var(--color-on-accent); border-top-color: transparent; }
+
+/* Task link at the right end of the first zone's label row (approved/unapproved/rejected) of the open change set;
+   absolute, so the row height stays; same look as a task id in Markdown */
+.review_section__agent_ghead { position: relative; }
+.review_section__task_link {
+    position: absolute;
+    right: 0.5rem;
+    top: 0.375rem;
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: normal;
+    max-width: 40%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    color: var(--color-text);
+    background-color: var(--color-bg);
+    padding: 1px 0.3125rem;
+    border-radius: 0.1875rem;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.review_section__task_link_icon {
+    width: 0.85em;
+    height: 0.85em;
+    margin-left: 0.1875rem;
+    vertical-align: -0.1em;
+    opacity: 0.55;
+}
+
+.review_section__task_link:hover .review_section__task_link_icon {
+    opacity: 1;
+}

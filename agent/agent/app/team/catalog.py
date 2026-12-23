@@ -50,7 +50,7 @@ class TeamMember(Observable):
     backend: Optional[str] = None  # agent (harness id); None until chosen
     model: Optional[str] = None
     effort: Optional[str] = None
-    doer_model: Optional[str] = None   # its doers' model / effort (spec 8.1); None = the same as above
+    doer_model: Optional[str] = None   # its doers' model / effort; None = the same as above
     doer_effort: Optional[str] = None
 
 
@@ -152,7 +152,7 @@ class TeamCatalog(ObservableRoot):
     async def running_sessions(self, team_id: str, keys: Optional[list[str]] = None, models: bool = False,
                                member_ids: Optional[list[str]] = None) -> int:
         """How many running sessions "apply now" would restart for these changes: changed keys that
-        are read at session start, or any model change (spec 4.5). member_ids: only those members
+        are read at session start, or any model change. member_ids: only those members
         (a change of their overrides / models); none = every member of the team."""
         self.team(team_id)
         if not self._needs_restart(keys, models):
@@ -232,7 +232,7 @@ class TeamCatalog(ObservableRoot):
         backend: Optional[str] = None, model: Optional[str] = None, effort: Optional[str] = None,
         doer_model: Optional[str] = None, doer_effort: Optional[str] = None,
     ) -> None:
-        """doer_model / doer_effort (spec 8.1): None = unchanged (callers that don't know them),
+        """doer_model / doer_effort: None = unchanged (callers that don't know them),
         "" = the same as the talker's."""
         member = self.member(team_id, member_id)
         name = (name or "").strip()

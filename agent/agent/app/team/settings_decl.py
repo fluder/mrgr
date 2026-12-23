@@ -2,9 +2,9 @@
 
 Every tunable value of a team is one `Setting` below: validation, the rows of the settings
 dialogs and `mrgr team settings` are derived from it. A new tunable value = a new entry here,
-not a number in the code (spec 1.3).
+not a number in the code.
 
-Levels (spec 2): "team" values live with the team (shared by all its projects; Sessions
+Levels: "team" values live with the team (shared by all its projects; Sessions
 settings may be overridden per member), "project" values with the team in one project.
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ class Setting(BaseModel):
     min: Optional[int] = None
     max: Optional[int] = None
     member_override: bool = False  # a member may have its own value (team Sessions settings)
-    needs_restart: bool = False    # read when a session starts: changes reach a fresh session (spec 4.5)
+    needs_restart: bool = False    # read when a session starts: changes reach a fresh session
 
 
 def _team(key: str, group: str, name: str, desc: str, default: int, unit: str = "", min: int = 0,
@@ -78,7 +78,7 @@ SETTINGS: list[Setting] = [
           "How long a member waits idle with an empty inbox before the idle prompt (0 = right away).", 3, "min"),
     _team("note_after", "Talker", "Turns before the state note",
           "Turns of work before the idle prompt asks for a state note.", 5, "turns", min=1),
-    # -- team, Sessions: Doer (agentic-behavior spec 8.3) --
+    # -- team, Sessions: Doer --
     _team("task_note_tokens", "Doer", "Task note size",
           "Longest task note (`mrgr task note`); a fresh doer of the task is seeded with it.", 10000, "tokens",
           min=500),

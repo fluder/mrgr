@@ -12,17 +12,30 @@ const NOMINAL_ROWS = 5;
 
 type Position = { start: number; end: number };
 
+// How many of the ascending row indexes come before `index`.
+function countBelow(shown: number[], index: number): number {
+    let low = 0, high = shown.length;
+    while (low < high) {
+        const mid = (low + high) >> 1;
+        if (shown[mid] < index) low = mid + 1; else high = mid;
+    }
+    return low;
+}
+
 // Row position (fractional row index) of the top and the bottom edge of the view, from the list's cached row sizes.
-function rowPosition(list: VListHandle, top: number, height: number): Position {
+function rowPosition(list: VListHandle, top: number, height: number, shown?: number[]): Position {
     const at = (y: number) => {
         const index = list.findItemIndex(y);
         const size = list.getItemSize(index) || 1;
-        return index + Math.min(1, Math.max(0, (y - list.getItemOffset(index)) / size));
+        const inside = Math.min(1, Math.max(0, (y - list.getItemOffset(index)) / size));
+        if (!shown) return index + inside;
+        const before = countBelow(shown, index);
+        return before + (shown[before] === index ? inside : 0);
     };
     return { start: at(top), end: at(top + height) };
 }
 
-export const RowScrollbar = React.memo(function RowScrollbar(props: { getList: () => VListHandle | null; count: number; onEnd: () => void; onDrag?: (on: boolean) => void }) {
+export const RowScrollbar = React.memo(function RowScrollbar(props: { getList: () => VListHandle | null; count: number; shownRows?: number[]; onEnd: () => void; onDrag?: (on: boolean) => void }) {
     const trackRef = React.useRef<HTMLDivElement>(null);
     const thumbRef = React.useRef<HTMLDivElement>(null);
     const latest = React.useRef(props);
@@ -32,19 +45,19 @@ export const RowScrollbar = React.memo(function RowScrollbar(props: { getList: (
     const shown = React.useRef<boolean | null>(null);
     const sizeVar = React.useRef("");
 
-    const scrollerOf = () => trackRef.current?.parentElement?.querySelector<HTMLElement>(".agent_pane__timeline") ?? null;
+    const scrollerOf = () => trackRef.current?.parentElement?.querySelector<HTMLElement>(".virtual_list__scroller") ?? null;
     const place = (t: number) => thumbRef.current?.style.setProperty("--row_scrollbar_t", String(Math.min(1, Math.max(0, t))));
 
     const update = (target?: HTMLElement) => {
         if (dragging.current) return;
         const list = latest.current.getList(), scroller = target ?? scrollerOf(), thumb = thumbRef.current;
-        const count = latest.current.count;
+        const shownRows = latest.current.shownRows, count = shownRows?.length ?? latest.current.count;
         if (!list || !scroller || !thumb) return;
         // all layout reads first, then the writes: no forced style / layout in the scroll path
         const top = scroller.scrollTop, height = scroller.clientHeight, scrollable = count > 1 && scroller.scrollHeight > height + 1;
         if (shown.current !== scrollable) { shown.current = scrollable; thumb.style.display = scrollable ? "" : "none"; }
         if (!scrollable) return;
-        const { start, end } = rowPosition(list, top, height);
+        const { start, end } = rowPosition(list, top, height, shownRows);
         visibleRows.current = Math.max(0.01, end - start);
         const size = `${Math.min(100, (NOMINAL_ROWS / count) * 100)}%`;
         if (sizeVar.current !== size) { sizeVar.current = size; thumb.style.setProperty("--row_scrollbar_size", size); }
@@ -58,23 +71,23 @@ export const RowScrollbar = React.memo(function RowScrollbar(props: { getList: (
         // scroll events do not bubble: listen in the capture phase on the list's container (survives replaced elements)
         const onScroll = (e: Event) => {
             const t = e.target as HTMLElement;
-            if (t.classList?.contains("agent_pane__timeline")) update(t);
+            if (t.classList?.contains("virtual_list__scroller")) update(t);
         };
         host.addEventListener("scroll", onScroll, { capture: true, passive: true });
         return () => host.removeEventListener("scroll", onScroll, { capture: true });
     }, []);
-    React.useEffect(() => update(), [props.count]);
+    React.useEffect(() => update(), [props.count, props.shownRows?.length]);
     React.useEffect(() => () => { if (dragging.current) latest.current.onDrag?.(false); }, []);  // unmounted mid-drag: the owner's guard goes too
 
     // Drag: the pointer's place on the track is a row position; scroll there.
     const scrollToTrackFraction = (t: number) => {
-        const list = latest.current.getList(), scroller = scrollerOf(), count = latest.current.count;
+        const list = latest.current.getList(), scroller = scrollerOf(), rows = latest.current.shownRows, count = rows?.length ?? latest.current.count;
         if (!list || !scroller) return;
         place(t);
         if (t >= 1) { latest.current.onEnd(); return; }  // the owner's jump to the bottom: sticks and follows the rows measured on arrival
         const position = t * Math.max(0, count - visibleRows.current);
-        const index = Math.min(count - 1, Math.floor(position));
-        list.scrollToIndex(index, { align: "start", offset: (position - index) * (list.getItemSize(index) || 0) });
+        const at = Math.min(count - 1, Math.floor(position)), index = rows ? rows[at] : at;
+        list.scrollToIndex(index, { align: "start", offset: (position - at) * (list.getItemSize(index) || 0) });
     };
     const onThumbDown = (e: React.PointerEvent<HTMLDivElement>) => {
         const thumb = thumbRef.current, track = trackRef.current;
@@ -119,4 +132,4 @@ export const RowScrollbar = React.memo(function RowScrollbar(props: { getList: (
             <div className="row_scrollbar__thumb" ref={thumbRef} onPointerDown={onThumbDown} />
         </div>
     );
-}, (a, b) => a.count === b.count);
+}, (a, b) => a.count === b.count && a.shownRows?.join() === b.shownRows?.join());

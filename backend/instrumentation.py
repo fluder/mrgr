@@ -47,11 +47,6 @@ EXCLUDE = [
     # runs in a task of its own, which would start new traces.
     "api.endpoints.stream",
     "infra.notifications_client",
-
-    # Tiny helpers called per URL / attribute while a proxied page is rewritten.
-    "api.endpoints.proxy._rewrite_set_cookie",
-    "api.endpoints.proxy._rewrite_url",
-    "api.endpoints.proxy._rewrite_srcset",
 ]
 
 # Routes run with tracing off (main.py applies this list; "ws:*" = every WebSocket route). Their children are not

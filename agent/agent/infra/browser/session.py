@@ -5,7 +5,8 @@ import re
 import shutil
 import subprocess
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 
 import httpx
 import websockets
@@ -98,6 +99,9 @@ class BrowserSession:
         self.cdp_session = None
         self.cdp_monitor = None
         self.cursor_tracker = None
+        self.focus_tracker = None
+        # Set by the owner: called with (editable, selection) when the page's focus or selection changes.
+        self.on_focus = None
         self.files = None  # BrowserFiles (agent.infra.browser.files): downloads, upload, drop
         self.jail = None  # BrowserJail when browsers run in jails (agent.infra.browser.jailed)
         self.cdp = None   # LocalCdp | JailCdp
@@ -106,6 +110,8 @@ class BrowserSession:
         self.console_log: list[dict] = []
         self.console_log_limit: int = 200
         self.css_cursor: str = "default"
+        # Held while the stream or Chromium is started, restarted or destroyed: one at a time, in order.
+        self.change_lock = asyncio.Lock()
 
     @property
     def is_alive(self) -> bool:
@@ -137,7 +143,9 @@ class BrowserSessionManager:
         self._x.start()
 
     async def start_stream(self, session_id: str, rtsp_url: str) -> None:
-        await self._sessions[session_id].x.start_stream(rtsp_url)
+        async with self._changing(session_id) as session:
+            if session is not None:
+                await session.x.start_stream(rtsp_url)
 
     async def stop(self) -> None:
         await self._x.stop()
@@ -196,68 +204,45 @@ class BrowserSessionManager:
         if session is None:
             logger.debug("browser: destroy called for unknown session %s", session_id)
             return
-        if session.cdp_session is not None:
-            await session.cdp_session.stop()
-        if session.cursor_tracker is not None:
-            await session.cursor_tracker.stop()
-        if session.x is not None:
-            await session.x.stop_stream()
-        procs = [] if session.jail is not None else [("chromium", session.chromium_proc)]
-        for name, proc in procs:
-            if proc is not None and proc.returncode is None:
-                logger.debug("browser: terminating %s (session=%s pid=%s)", name, session_id, proc.pid)
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    logger.warning("browser: %s did not exit in 3s, killing (session=%s pid=%s)", name, session_id, proc.pid)
-                    proc.kill()
-            elif proc is not None:
-                logger.debug("browser: %s already exited (session=%s rc=%s)", name, session_id, proc.returncode)
-        await self._x.destroy(session_id)  # the local Xvfb
-        if session.jail is not None:
-            await session.jail.destroy()  # both jails, the X socket link, the profile
-        # Profiles hold cookies (e.g. a login's); each session gets a fresh one anyway.
-        await asyncio.to_thread(shutil.rmtree, _user_data_dir(session_id), True)
-        await asyncio.to_thread(shutil.rmtree, f"/tmp/chrome-{session_id}-downloads", True)
-        logger.info("browser: destroyed session %s", session_id)
+        async with session.change_lock:  # a restart in progress would start Chromium again
+            await self._destroy(session)
 
     async def set_quality(self, session_id: str, bitrate: int, framerate: int) -> None:
-        session = self._sessions.get(session_id)
-        if session is None:
-            logger.warning("browser: set_quality called for unknown session %s", session_id)
-            return
-        await session.x.set_quality(bitrate, framerate)
+        async with self._changing(session_id) as session:
+            if session is None:
+                logger.warning("browser: set_quality called for unknown session %s", session_id)
+                return
+            await session.x.set_quality(bitrate, framerate)
         logger.info("browser: session %s quality set to %dk @ %dfps", session_id, bitrate, framerate)
 
     async def set_refresh(self, session_id: str, refresh: int) -> None:
         """Run the session's display at ``refresh`` Hz (60 or 120); Chromium paces
         requestAnimationFrame by it. Restarts Chromium (reloads the page) like a resize; kept
         across resizes. The same rate again does nothing."""
-        session = self._sessions.get(session_id)
-        if session is None or session.x is None:
-            raise ValueError(f"no browser session {session_id}")
-        if refresh not in REFRESH_RATES:
-            raise ValueError(f"refresh rate must be one of {', '.join(map(str, REFRESH_RATES))}")
-        if refresh == session.x.refresh:
-            return
-        # Chromium reads the display's refresh rate only when it starts: restart it on the new mode.
-        await self._restart(session, lambda: session.x.set_refresh(refresh))
+        async with self._changing(session_id) as session:
+            if session is None or session.x is None:
+                raise ValueError(f"no browser session {session_id}")
+            if refresh not in REFRESH_RATES:
+                raise ValueError(f"refresh rate must be one of {', '.join(map(str, REFRESH_RATES))}")
+            if refresh == session.x.refresh:
+                return
+            # Chromium reads the display's refresh rate only when it starts: restart it on the new mode.
+            await self._restart(session, lambda: session.x.set_refresh(refresh))
         logger.info("browser: session %s display refresh set to %d Hz", session_id, refresh)
 
     async def resize(self, session_id: str, width: int, height: int, mobile: bool = False) -> None:
-        session = self._sessions.get(session_id)
-        if session is None:
-            logger.warning("browser: resize called for unknown session %s", session_id)
-            return
+        async with self._changing(session_id) as session:
+            if session is None:
+                logger.warning("browser: resize called for unknown session %s", session_id)
+                return
 
-        async def change() -> None:
-            await session.x.resize(width, height)
-            session.is_mobile = mobile
+            async def change() -> None:
+                await session.x.resize(width, height)
+                session.is_mobile = mobile
 
-        # Kiosk mode fills whatever size Chrome starts at, so resize requires
-        # a full restart with the updated --window-size flag.
-        await self._restart(session, change)
+            # Kiosk mode fills whatever size Chrome starts at, so resize requires
+            # a full restart with the updated --window-size flag.
+            await self._restart(session, change)
         logger.info("browser: session %s resized to %dx%d", session_id, width, height)
 
     async def navigate(self, session_id: str, url: str) -> None:
@@ -293,16 +278,47 @@ class BrowserSessionManager:
             if not isinstance(exc, Exception):
                 raise
 
+    async def _destroy(self, session: BrowserSession) -> None:
+        session_id = session.session_id
+        if session.cdp_session is not None:
+            await session.cdp_session.stop()
+        if session.cursor_tracker is not None:
+            await session.cursor_tracker.stop()
+        if session.x is not None:
+            await session.x.stop_stream()
+        procs = [] if session.jail is not None else [("chromium", session.chromium_proc)]
+        for name, proc in procs:
+            if proc is not None and proc.returncode is None:
+                logger.debug("browser: terminating %s (session=%s pid=%s)", name, session_id, proc.pid)
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=3)
+                except asyncio.TimeoutError:
+                    logger.warning("browser: %s did not exit in 3s, killing (session=%s pid=%s)", name, session_id, proc.pid)
+                    proc.kill()
+            elif proc is not None:
+                logger.debug("browser: %s already exited (session=%s rc=%s)", name, session_id, proc.returncode)
+        await self._x.destroy(session_id)  # the local Xvfb
+        if session.jail is not None:
+            await session.jail.destroy()  # both jails, the X socket link, the profile
+        # Profiles hold cookies (e.g. a login's); each session gets a fresh one anyway.
+        await asyncio.to_thread(shutil.rmtree, _user_data_dir(session_id), True)
+        await asyncio.to_thread(shutil.rmtree, f"/tmp/chrome-{session_id}-downloads", True)
+        logger.info("browser: destroyed session %s", session_id)
+
     async def _setup_cdp(self, session: "BrowserSession") -> None:
         from agent.infra.browser.cdp_session import CDPSession
         from agent.infra.browser.cdp_monitor import CDPMonitor
         from agent.infra.browser.cursor import CursorTracker
+        from agent.infra.browser.focus import FocusTracker
 
         # Stop previous CDP if restarting after resize
         if session.cdp_session is not None:
             await session.cdp_session.stop()
             if session.cursor_tracker is not None:
                 await session.cursor_tracker.stop()
+            if session.focus_tracker is not None:
+                await session.focus_tracker.stop()
 
         cdp_session = CDPSession(session.cdp)
 
@@ -331,6 +347,13 @@ class BrowserSessionManager:
         cursor_tracker = CursorTracker(cdp_session, on_cursor_change)
         cursor_tracker.start()
 
+        async def on_focus_change(editable: bool, selection: bool) -> None:
+            if session.on_focus is not None:
+                session.on_focus(editable, selection)
+
+        focus_tracker = FocusTracker(cdp_session, on_focus_change)
+        focus_tracker.start()  # subscribed before the connection: __connected__ installs the page script
+
         from agent.infra.browser.files import BrowserFiles
         files = BrowserFiles(cdp_session, _downloads_dir(session))
         files.start()  # subscribed before the connection: __connected__ sets the download folder
@@ -341,6 +364,7 @@ class BrowserSessionManager:
         session.cdp_session = cdp_session
         session.cdp_monitor = cdp_monitor
         session.cursor_tracker = cursor_tracker
+        session.focus_tracker = focus_tracker
 
     async def _launch_chromium(self, session: BrowserSession) -> None:
         extra_flags = MOBILE_FLAGS if session.is_mobile else []
@@ -382,9 +406,19 @@ class BrowserSessionManager:
                          session.session_id, session.chromium_proc.returncode)
         await self._setup_cdp(session)
 
+    @asynccontextmanager
+    async def _changing(self, session_id: str) -> AsyncIterator[BrowserSession | None]:
+        """The session with its change lock held; None if it is unknown or was destroyed meanwhile."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            yield None
+            return
+        async with session.change_lock:
+            yield self._sessions.get(session_id)
+
     async def _restart(self, session: BrowserSession, change) -> None:
         """Stop the stream, ``await change()`` (a new display mode), restart Chromium on it at
-        the current URL and the stream."""
+        the current URL and the stream. The caller holds the change lock."""
         session_id = session.session_id
         was_streaming = session.is_streaming
         rtsp_url = session.x.rtsp_url
@@ -404,7 +438,7 @@ class BrowserSessionManager:
         if session.current_url:
             await self.navigate(session_id, session.current_url)
         if was_streaming and rtsp_url:
-            await self.start_stream(session_id, rtsp_url)
+            await session.x.start_stream(rtsp_url)
 
     async def _cdp_set_device_metrics(self, session: BrowserSession, ws_url: str) -> None:
         """Use CDP to apply a mobile viewport override and reload so the page sees it."""

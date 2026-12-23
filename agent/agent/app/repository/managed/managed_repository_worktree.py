@@ -233,7 +233,8 @@ class ManagedRepositoryWorktree(Observable):
                              "keeping; your talker makes a real task for it")
         if note := is_placeholder(self.path):
             raise ValueError(f"this folder holds {note}: it is a leftover of a task that moved or was "
-                             "dropped, not your work. Nothing handed in; ask Lead")
+                             "dropped, not your work. Nothing handed in. Stop working here and tell "
+                             "whoever gave you the task")
         self._check_agent_write()
         status = await self._update_status()
         pending = status.changes
@@ -626,6 +627,7 @@ class ManagedRepositoryWorktree(Observable):
         cs = self._changeset
         cs.commits = commits
         cs.count, cs.title = len(commits), next(reversed(commits.values())).title if commits else ""
+        cs.paths = sorted({f.path for c in read for f in c.files})
         return read
 
     async def _fill_branch_conflicts(self, view: IManagedRepositoryWorktreeDescriptor) -> None:

@@ -1,0 +1,56 @@
+.replay_debug {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: min(24rem, 80vw);
+}
+
+.replay_debug__label {
+    font-size: 0.75rem;
+    color: var(--color-text-secondary, inherit);
+}
+
+.replay_debug__row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.replay_debug__input {
+    flex: 1;
+    min-width: 0;
+}
+
+.replay_debug__link {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+.replay_debug__hint {
+    font-size: 0.8125rem;
+    opacity: 0.7;
+}
+
+.replay_debug__error {
+    flex: 1;
+    font-size: 0.8125rem;
+    color: #e5484d;
+}
+
+.replay_debug__btn {
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.replay_debug__btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

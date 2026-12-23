@@ -30,6 +30,7 @@ export interface ManagedRepositoryChangeSetData {
     combined_review: ReviewDecisionData[];
     reset_approvals: ResetApprovalData[];
     squash_description: string;
+    paths: string[];
 }
 
 export class ManagedRepositoryChangeSetStore {
@@ -47,6 +48,7 @@ export class ManagedRepositoryChangeSetStore {
     combined_review: ReviewDecisionStore[];
     reset_approvals: ResetApprovalStore[];
     squash_description: string;
+    paths: string[];
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -70,6 +72,7 @@ export class ManagedRepositoryChangeSetStore {
         this.combined_review = wrapEntity(data.combined_review, transport, [...chainPath, "combined_review"]);
         this.reset_approvals = wrapEntity(data.reset_approvals, transport, [...chainPath, "reset_approvals"]);
         this.squash_description = wrapEntity(data.squash_description, transport, [...chainPath, "squash_description"]);
+        this.paths = wrapEntity(data.paths, transport, [...chainPath, "paths"]);
         makeObservable(this, {
             session_id: observable,
             delivered: observable,
@@ -84,6 +87,7 @@ export class ManagedRepositoryChangeSetStore {
             combined_review: observable,
             reset_approvals: observable,
             squash_description: observable,
+            paths: observable,
         });
     }
 

@@ -103,14 +103,25 @@ RUN curl -fsSL https://download.docker.com/linux/debian/gpg \
 # ── jj (Jujutsu) — drives managed repositories. Its git backend needs git >= 2.42;
 #    bookworm (and its backports) ship 2.39, so git is built from source into
 #    /usr/local, which shadows /usr/bin/git on PATH ─────────────────────────────
+#    Primary source: the GitHub tag archive (fast from CI runners); fallback: the
+#    kernel.org release tarball. They are different files, each pinned by sha256.
+#    The GitHub archive has no generated version file, so it is written below.
 ARG GIT_VERSION=2.47.1
+ARG GIT_SHA256_GITHUB=30654cc6c0142fa68050cc7b0ee6a2a65944288b907821781112efaf24293b23
+ARG GIT_SHA256_KERNEL=f4c4e98667800585d218dfdf415eb72f73baa7abcac4569e2ce497970f8d6665
 ARG JJ_VERSION=0.47.1
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libcurl4-gnutls-dev libexpat1-dev zlib1g-dev libssl-dev \
-    && curl -fsSL "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" | tar -xz -C /tmp \
+    && fetch() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o /tmp/git.tar.gz "$1" \
+                 && echo "$2  /tmp/git.tar.gz" | sha256sum -c -; } \
+    && { fetch "https://github.com/git/git/archive/refs/tags/v${GIT_VERSION}.tar.gz" "${GIT_SHA256_GITHUB}" \
+         || fetch "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" "${GIT_SHA256_KERNEL}" \
+         || fetch "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" "${GIT_SHA256_KERNEL}"; } \
+    && tar -xzf /tmp/git.tar.gz -C /tmp \
+    && echo "${GIT_VERSION}" > /tmp/git-${GIT_VERSION}/version \
     && make -C /tmp/git-${GIT_VERSION} -j"$(nproc)" prefix=/usr/local NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 all \
     && make -C /tmp/git-${GIT_VERSION} prefix=/usr/local NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 install \
-    && rm -rf /tmp/git-${GIT_VERSION} /var/lib/apt/lists/* \
+    && rm -rf /tmp/git.tar.gz /tmp/git-${GIT_VERSION} /var/lib/apt/lists/* \
     && /usr/local/bin/git --version
 RUN curl -fsSL "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-$(uname -m)-unknown-linux-musl.tar.gz" \
         | tar -xz -C /usr/local/bin ./jj \

@@ -40,7 +40,6 @@ from .old.deploy import (
     DeploymentUpdateEventSchema,
     DeployStatusSchema,
 )
-from .old.proxy import ProxyRequestSchema
 from .old.claude import (
     CreateClaudeCwdSessionSchema,
     RunCwdPromptSchema,

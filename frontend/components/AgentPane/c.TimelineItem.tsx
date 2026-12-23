@@ -13,22 +13,20 @@ import { ErrorBoundary } from "@/components/toolkit/ErrorBoundary";
 
 // Shared by the agent tab and a team member's tab: same timeline, same rows.
 
-// A list's follow-output hook may fire only when the item count changes. A capped history
-// swaps the oldest item for the new one, so the count stays and nothing follows:
-// call `follow` whenever the last item changes as well.
-export function useFollowLastItem(lastEventId: string | undefined, follow: () => void) {
-    const prev = React.useRef(lastEventId);
-    React.useEffect(() => {
-        if (lastEventId === prev.current) return;
-        prev.current = lastEventId;
-        follow();
-    }, [lastEventId]);
-}
-
 export const itemCssClass = (type: string) => {
     if (type === "text") return "assistant";
     if (type === "tool_use") return "action";
     return type;
+};
+
+// The row's heading. A "steer" user item is what mrgr put into a running turn, not the user's words.
+const itemLabel = (item: PromptEventStore) => {
+    if (item.composed || (item.type === "user" && item.source === "steer")) return "mrgr";
+    if (item.type === "user") return t("team_you");
+    if (item.type === "text") return t("teams_agent");
+    if (item.type === "tool_use") return t("agent_item_tool");
+    if (item.type === "error") return t("team_state_error");
+    return item.type;
 };
 
 // Time of a row: HH:MM, the full date and time on hover.
@@ -85,7 +83,7 @@ export const TimelineItem = React.memo(observer(function TimelineItem(props: Tim
         <ErrorBoundary
             resetKey={item.event_id}
             fallback={() => (
-                <TimelineRow index={index} kind="error" label={item.type}>
+                <TimelineRow index={index} kind="error" label={itemLabel(item)}>
                     <div className="agent_pane__item_content agent_pane__error">⚠ This item could not be displayed.</div>
                 </TimelineRow>
             )}
@@ -98,7 +96,7 @@ export const TimelineItem = React.memo(observer(function TimelineItem(props: Tim
 const TimelineItemBody = observer(function TimelineItemBody(props: TimelineItemProps) {
     const { index, item } = props;
     return (
-        <TimelineRow index={index} kind={item.composed ? "mrgr" : itemCssClass(item.type)} label={item.composed ? "mrgr" : item.type} time={props.showTime ? item.event_datetime : undefined}>
+        <TimelineRow index={index} kind={item.composed ? "mrgr" : itemCssClass(item.type)} label={itemLabel(item)} time={props.showTime ? item.event_datetime : undefined}>
             {item.type === "log" ? (
                 <div className="agent_pane__item_content agent_pane__log">
                     <span className="agent_pane__log_source">{item.source}</span>

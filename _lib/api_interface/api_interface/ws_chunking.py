@@ -20,9 +20,10 @@ def build_frames(
     *,
     request_id: str | None = None,
     session_id: str | None = None,
+    traceparent: str | None = None,
 ) -> list[ObservableRpcEnvelopeSchema]:
     """Split *payload* into envelope frames sharing one `chunk_id`.
-    `req_type` mirrors `payload["type"]` for pre-reassembly routing."""
+    `req_type` mirrors `payload["type"]` for pre-reassembly routing; `traceparent` goes on every frame."""
     data = json.dumps(payload)
     req_type = payload.get("type") if isinstance(payload, dict) else None
     chunk_id = str(uuid.uuid4())
@@ -44,6 +45,7 @@ def build_frames(
                 chunk_id=chunk_id,
                 chunk_end=end >= len(data),
                 data=data[i:end],
+                traceparent=traceparent,
             )
             wire_len = len(frame.model_dump_json(exclude_none=True).encode())
             if wire_len <= CHUNK_SIZE or end <= i + 1:

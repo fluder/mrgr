@@ -46,9 +46,13 @@ export const SessionControls = container((props: {
     // Until this tab's engine reports its own lists, fall back to what the catalog probe found.
     const harness = settings.backend ? appStore.agent.session?.harnesses?.installed[settings.backend] : undefined;
     const models = session?.available_models?.length ? session.available_models : (harness?.models ?? []);
-    const defaultModelTitle = session?.current_model && !settings.model
-        ? `${t("settings_claude_model_default")} (${models.find(m => m.value === session.current_model)?.name ?? session.current_model})`
-        : t("settings_claude_model_default");
+    const currentModelName = session?.current_model && !settings.model
+        ? (models.find(m => m.value === session.current_model)?.name ?? session.current_model)
+        : null;
+    // The agent may already list its own "Default (recommended)" entry; don't wrap it again.
+    const defaultModelTitle = currentModelName && !/^default\b/i.test(currentModelName)
+        ? `${t("settings_claude_model_default")} (${currentModelName})`
+        : currentModelName ?? t("settings_claude_model_default");
     const modelOptions: SelectInputOption[] = [
         { value: "", title: defaultModelTitle },
         ...models.map(m => ({

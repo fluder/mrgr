@@ -131,6 +131,9 @@ export class TaskEditStore {
     // Versions list open, and the old version shown instead of the current text (its number).
     versionsOpen: boolean = false;
     viewedVersion: number | null = null;
+    // Tags being added (true) or removed (false) right now, by tag.
+    tagSaves: Map<string, boolean> = new Map();
+    tagError: string | null = null;
 
     constructor(private _team: ProjectTeamStore, readonly taskId: string) {
         makeAutoObservable<TaskEditStore, "_team">(this, { _team: false, comment: false, description: false });
@@ -138,6 +141,20 @@ export class TaskEditStore {
 
     get task(): TeamTaskData | undefined {
         return this._team.tasks.find(x => x.id === this.taskId);
+    }
+
+    // The task's tags, with the ones still being saved.
+    get tags(): { tag: string; pending: boolean }[] {
+        const saved = this.task?.tags ?? [];
+        const adding = [...this.tagSaves].filter(([tag, add]) => add && !saved.includes(tag)).map(([tag]) => tag);
+        return [...saved, ...adding].map(tag => ({ tag, pending: this.tagSaves.has(tag) }));
+    }
+
+    // Tags used on any task, open or closed, that this one doesn't have.
+    get tagSuggestions(): string[] {
+        const used = new Set(this._team.tasks.flatMap(x => x.tags ?? []));
+        for (const { tag } of this.tags) used.delete(tag);
+        return [...used].sort();
     }
 
     get versions(): DescriptionVersion[] {
@@ -192,6 +209,14 @@ export class TaskEditStore {
         }
     }
 
+    addTag(tag: string) {
+        return this._saveTag(tag.trim(), true);
+    }
+
+    removeTag(tag: string) {
+        return this._saveTag(tag, false);
+    }
+
     startEditingDescription(current: string) {
         this.error = null;
         this.viewedVersion = null;
@@ -217,6 +242,20 @@ export class TaskEditStore {
             runInAction(() => { this.error = e?.message ?? String(e); });
         } finally {
             runInAction(() => { this.saving = false; });
+        }
+    }
+
+    // The server checks the tag; its error is shown as it is.
+    private async _saveTag(tag: string, add: boolean) {
+        if (!tag || this.tagSaves.has(tag)) return;
+        this.tagError = null;
+        this.tagSaves.set(tag, add);
+        try {
+            await this._team.task_tag("user", this.taskId, [tag], !add);
+        } catch (e: any) {
+            runInAction(() => { this.tagError = e?.message ?? String(e); });
+        } finally {
+            runInAction(() => { this.tagSaves.delete(tag); });
         }
     }
 }

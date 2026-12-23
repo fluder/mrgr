@@ -16,18 +16,22 @@ from agent.shared.exposure import cli_exposed
 if TYPE_CHECKING:
     from agent.app.project import Project
 
-# Spec 6.3: today's commands split between a member's talker and its doers. The talker talks,
+# Today's commands split between a member's talker and its doers. The talker talks,
 # decides and keeps the member's memory; a doer works in its task's folder and talks only to its
 # talker (through `mrgr submit`). `task start` / `task switch` are gone for both: a queue item
 # names the task and mrgr puts the doer into its folder.
 TALKER, DOER = "talker", "doer"
 _TASK_ACTIONS = {
-    TALKER: {"list", "show", "new", "assign", "done", "own", "parent", "watch", "unwatch", "comment",
+    TALKER: {"list", "search", "show", "new", "assign", "done", "own", "parent", "watch", "unwatch", "comment",
              "rename", "close", "reopen", "pause", "resume", "transfer", "deliver", "withdraw", "reset", "note",
-             "description"},
-    DOER: {"list", "show", "note", "describe", "squash", "split", "move", "drop", "dropped", "restore", "reset"},
+             "description", "tag"},
+    DOER: {"list", "search", "show", "note", "describe", "squash", "split", "move", "drop", "dropped", "restore", "reset"},
 }
 _KB_ACTIONS = {TALKER: {"list", "search", "add", "update", "remove", "pin", "unpin"}, DOER: {"list", "search"}}
+# `mrgr task new` is refused (unless --force) while a task this similar exists: BM25 similarity of
+# the new task's id and title to a task's id, title and description, about 1.0 = the same words. Picked
+# on real tasks: duplicates scored 0.54-0.92, unrelated new titles at most 0.42.
+_DUPLICATE_AT = 0.5
 _WHY = {TALKER: "it is work for a doer: `mrgr queue add <task> \"<instruction>\"`",
         DOER: "only your talker does that; say it in your result (`mrgr submit \"…\"`)"}
 
@@ -45,7 +49,7 @@ def refuse(side: str, what: str) -> PermissionError:
 
 
 def _for(*sides: str, cmd: str = ""):
-    """The method is open to these sides only (spec 6.3)."""
+    """The method is open to these sides only."""
     def wrap(fn):
         @functools.wraps(fn)
         async def inner(self, *args, **kwargs):
@@ -106,6 +110,12 @@ async def _task_show(t, task_id: str, folder: str, ignore: bool) -> dict:
         {"at": h.at, "who": t._party_name(h.actor), "text": h.text,
          "files": files.get(i, []) if i is not None else files.get("description", [])}
         for i, h in t._description_versions(task)]}
+
+
+def _similar_tags_hint(t, tags: list) -> str:
+    """For each of `tags` that no task has yet: the similar tags in use, if any."""
+    similar = {x: t._similar_tags(x) for x in dict.fromkeys(tags)}
+    return "".join(f"\n{x} is a new tag; similar ones in use: {', '.join(s)}" for x, s in similar.items() if s)
 
 
 class TaskReader:
@@ -233,7 +243,7 @@ class TeamCli:
     @cli_exposed
     async def preview(self) -> str:
         if self._doer:
-            return ""  # messages go to the talker only (spec 1.6)
+            return ""  # messages go to the talker only
         return self._team.preview(self._member_id)
 
     @cli_exposed
@@ -317,7 +327,7 @@ class TeamCli:
     async def kb(self, action: str, entry_id: str = "", text: str = "", kind: str = "", why: str = "",
                  from_user: bool = False, tags: list | None = None):
         """`mrgr kb <action> …`: this member's personal knowledge in this project. The talker is its
-        only writer (spec 5.7.1); a doer may read it."""
+        only writer; a doer may read it."""
         if action not in _KB_ACTIONS[self._side]:
             raise refuse(self._side, f"mrgr kb {action}")
         t, me = self._team, self._member_id
@@ -327,7 +337,7 @@ class TeamCli:
             return [t.kb_info(e) for e in t.kb_search(me, text)]
         if action == "add":
             e = await t.kb_add(me, text, kind or "fact", why, from_user=from_user, tags=list(tags or []))
-            return f"saved #{e.id} ({e.kind})" + (" — the user sees it in your chat" if e.source == "user" else "")
+            return f"saved #{e.id} ({e.kind}) — the user sees it in your chat"
         if action == "update":
             e = await t.kb_update(me, entry_id, text, kind, why if why else None,
                                   tags=None if tags is None else [str(x) for x in tags])
@@ -420,21 +430,21 @@ class TeamCli:
     @cli_exposed
     async def command_reminder(self, command: str) -> str:
         """Printed by the CLI after a successful `mrgr <command>` (cmd.<command> note). Reminders
-        are the talker's (spec 1.8.2): a doer gets none."""
+        are the talker's: a doer gets none."""
         if self._doer:
             return ""
         return self._team.reminder_for_command(self._member_id, command, self._session_id)
 
     @cli_exposed
     async def task(self, action: str, task_id: str = "", **kw):
-        """`mrgr task <action> …` as this member (talker or doer side, spec 6.3). A command that
+        """`mrgr task <action> …` as this member (talker or doer side). A command that
         writes the task's history (or its note) answers with the stamp it recorded."""
         def history_len() -> int:
             try:
                 return len(self._team._task(task_id).history)
             except ValueError:
                 return 0
-        before = history_len() if action not in ("list", "show", "dropped", "note") else None
+        before = history_len() if action not in ("list", "search", "show", "dropped", "note") else None
         result = await self._task(action, task_id, **kw)
         at = ""
         if before is not None:
@@ -443,6 +453,12 @@ class TeamCli:
             except ValueError:
                 new = []
             at = new[0].at if new else ""
+            if isinstance(result, str) and not self._doer:
+                # The member's own events of this command: inline here, not in its inbox (no wake);
+                # shown only when it set a reminder for the event.
+                lines = [self._team.reminder_for_own_event(self._member_id, e.event, self._session_id)
+                         for e in new if e.actor == self._member_id]
+                result = "\n".join([result, *(x for x in dict.fromkeys(lines) if x)])
         elif action == "note" and kw.get("text") and isinstance(result, str):
             at = (self._team.task_note_read(self._member_id, task_id or self._own_task()) or {}).get("at") or ""
         return _stamped(result, at)
@@ -463,7 +479,8 @@ class TeamCli:
                     ref: str = "", parent: str = "", note: str = "", hand_back: bool = False,
                     changes: list | None = None, into: str = "", paths: list | None = None, message: str = "",
                     description: str = "", files: list | None = None, no_story: bool = False,
-                    edit: bool = False, remove: bool = False):
+                    edit: bool = False, remove: bool = False, closed: bool = False, force: bool = False,
+                    tags: list | None = None):
         if action in ("start", "switch"):
             raise PermissionError(f"`mrgr task {action}` is gone: " + (
                 "a doer works on the task of its queue item only" if self._doer else
@@ -473,7 +490,12 @@ class TeamCli:
             raise refuse(self._side, f"mrgr task {action}")
         t, me = self._team, self._member_id
         if action == "list":
-            return [{**t.task_info(x), "you_hold": x.holder == me} for x in t.tasks if not x.closed]
+            return [{**t.task_info(x), "you_hold": x.holder == me} for x in t.tasks if closed or not x.closed]
+        if action == "search":
+            if not text.strip():
+                raise ValueError("search for what? mrgr task search <words>")
+            return [{**t.task_info(x), "you_hold": x.holder == me, "score": round(s, 2)}
+                    for s, x in t._task_search(text)]
         if action == "show":
             session = t._session(self._session_id)  # copies of the task's files go into the caller's folder
             return await _task_show(t, task_id, session.run_cwd if session is not None else "", self._doer)
@@ -481,8 +503,14 @@ class TeamCli:
             if bool(parent) == bool(no_story):
                 raise ValueError("a task needs a story: pass --parent=<story id>, or --no-story for a task outside "
                                  "any story (e.g. a story itself), not both")
-            task = await t._task_new(me, task_id, title, ref, parent or None, description, files=files, note=note)
-            return f"created task {task.id}"
+            similar = [(s, x) for s, x in t._task_similar(f"{task_id} {title}") if s >= _DUPLICATE_AT and x.id != parent]
+            if similar and not force:
+                raise ValueError("similar tasks exist; is it one of them?\n" + "".join(
+                    f"  {x.id}{' (closed)' if x.closed else ''}  {s:.2f}  {x.title}\n" for s, x in similar[:5])
+                    + "`mrgr task show <id>` shows one; if this is new work, run the command again with --force")
+            hint = _similar_tags_hint(t, tags or [])
+            task = await t._task_new(me, task_id, title, ref, parent or None, description, files=files, note=note, tags=tags)
+            return f"created task {task.id}{hint}"
         if action == "start":
             path = await t.task_start(me, task_id, title, ref, parent or None, description, note=note)
             return f"task {task_id} is your active task; work in {path}"
@@ -513,6 +541,10 @@ class TeamCli:
             edit = bool(t._task(task_id).description)
             await t.task_set_description(me, task_id, text, files=files)
             return f"description of task {task_id} {'edited' if edit else 'set'}"
+        if action == "tag":
+            hint = "" if remove else _similar_tags_hint(t, tags or [])
+            await t.task_tag(me, task_id, list(tags or []), remove)
+            return f"tags of task {task_id}: {', '.join(t._task(task_id).tags) or 'none'}{hint}"
         if action == "rename":
             await t.task_rename(me, task_id, title)
             return f"task {task_id} renamed to {title!r}"

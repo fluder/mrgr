@@ -26,7 +26,15 @@ def _service_step(env: dict, service: str) -> str:
     for index, svc in enumerate(env["services"]):
         if svc["name"] == service:
             return str(index)
-    fail(f"service {service!r} not found in environment {env['name']!r}")
+    reason = f": {env['short_error']}" if env.get("short_error") else ""
+    fail(f"service {service!r} not found in environment {env['name']!r}{reason}")
+
+
+def _service_names(env: dict, services: list[str]) -> list[str]:
+    """The given services, else all of env; fails when env's services can't be listed."""
+    if not services and not env["services"] and env.get("short_error"):
+        fail(f"no services in environment {env['name']!r}: {env['short_error']}")
+    return services or [s["name"] for s in env["services"]]
 
 
 def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit: float | None = None,
@@ -108,6 +116,8 @@ def cmd_deployment_status(env_name: str, services: list[str]) -> None:
     for svc in rows:
         source = svc.get("source")
         print(f"{col(svc['name'], 32)}  {col(svc.get('status') or '-', 12)}  {_source_label(source) if source else ''}".rstrip())
+    if env.get("short_error"):
+        sys.exit(1)
 
 
 def _source_label(source: str) -> str:
@@ -121,15 +131,15 @@ def _source_label(source: str) -> str:
 def cmd_deployment_stream(action: str, env_name: str, services: list[str], *, verbose: bool = True, **kwargs) -> None:
     """deploy / logs: start the service's process (shown in the UI too) and follow its output."""
     env_id, env = _env(env_name)
-    for service in services or [s["name"] for s in env["services"]]:
+    for service in _service_names(env, services):
         rpc(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
-        label = "Deploy" if action == "deploy" else "Logs"
-        print(f"── {label}: {service}", file=sys.stderr)
+        name = f"{'Deploy' if action == 'deploy' else 'Logs'}: {service} @ {env_name}"
+        print(f"── {name}", file=sys.stderr)
         if action == "logs" and kwargs.get("follow"):  # stream for --for seconds
-            _follow_process(f"{label}: {service}", time_limit=kwargs.get("for_seconds"))
+            _follow_process(name, time_limit=kwargs.get("for_seconds"))
         else:  # deploy, or the last lines of the logs (the process ends by itself)
             _follow_process(
-                f"{label}: {service}",
+                name,
                 idle_timeout=_LOGS_IDLE if action == "logs" else None,
                 verbose=True if action == "logs" else verbose,
             )
@@ -139,7 +149,7 @@ def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbos
     """deploy (default): deploy this session's own worktree - a team member's active task's
     folder - and follow the output."""
     env_id, env = _env(env_name)
-    names = services or [s["name"] for s in env["services"]]
+    names = _service_names(env, services)
     for service in names:
         _service_step(env, service)  # fails early on an unknown service
     target = rpc(SESSION_DEPLOYMENT, call("target"))
@@ -156,7 +166,7 @@ def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbos
 def cmd_deployment_deploy_branch(env_name: str, services: list[str], *, verbose: bool = True) -> None:
     """deploy --branch: deploy the project's branch (reviewed work) and follow the output."""
     env_id, env = _env(env_name)
-    names = services or [s["name"] for s in env["services"]]
+    names = _service_names(env, services)
     for service in names:
         _service_step(env, service)
     print(f"deploying {', '.join(names)} from {rpc(SESSION_DEPLOYMENT, call('target', env_id, branch=True))}",

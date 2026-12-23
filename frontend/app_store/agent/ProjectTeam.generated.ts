@@ -175,6 +175,10 @@ export class ProjectTeamStore {
         return callRpc(this._transport, this._chainPath, "task_assign", [actor, task_id, assignee, note], {});
     }
 
+    async task_collapse(task_id: any, collapsed: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "task_collapse", [task_id, collapsed], {});
+    }
+
     async task_done(member_id: any, task_id: any, note?: any, hand_back?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "task_done", [member_id, task_id, note, hand_back], {});
     }
@@ -209,6 +213,10 @@ export class ProjectTeamStore {
 
     async task_rename(actor: any, task_id: any, title: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "task_rename", [actor, task_id, title], {});
+    }
+
+    async task_tag(actor: any, task_id: any, tags: any, remove?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "task_tag", [actor, task_id, tags, remove], {});
     }
 
     async task_close(actor: any, task_id: any, note?: any): Promise<any> {
@@ -289,6 +297,10 @@ export class ProjectTeamStore {
 
     async ui_comment_task(task_id: any, text: any, attachments?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "ui_comment_task", [task_id, text, attachments], {});
+    }
+
+    async ui_mark_task_seen(task_id: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "ui_mark_task_seen", [task_id], {});
     }
 
     async ui_close_task(task_id: any, note?: any): Promise<any> {

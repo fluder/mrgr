@@ -19,13 +19,14 @@ from typing import Optional
 from pydantic import BaseModel
 
 from . import storage
+from .tasks import QUIET_EVENTS, TASK_EVENTS as _TASK_EVENT_KINDS
 from agent.shared.exposure import ui_exposed
 
 USER = "user"
-TASK_EVENTS = ("assigned", "transferred", "delivered", "landed", "closed", "returned", "withdrawn", "dropped", "submitted",
-               "blocked")
+# The task events (all kinds but the quiet ones) and a doer's submits to its talker.
+TASK_EVENTS = (*(e for e in _TASK_EVENT_KINDS if e not in QUIET_EVENTS), "submitted", "blocked")
 COMMANDS = ("task.deliver", "task.transfer", "worktree.commit")
-# Starting texts (spec 5.7.6): shown until the member or the user writes the note (an empty write
+# Starting texts: shown until the member or the user writes the note (an empty write
 # switches it off). Ordinary text: the user or the talker rewrites it in words.
 DEFAULTS = {
     "task.submitted": "Read the result against what you asked. If something went wrong or surprised you, "
@@ -48,6 +49,20 @@ class Reminder(BaseModel):
     version: int = 0
     updated_by: str = ""              # "user" or a member id
     updated_at: str = ""
+
+
+class ReminderChange(BaseModel):
+    """What a reminder line in the chat is about, kept with its message."""
+    action: str                       # added | updated | removed | turned on | turned off
+    by: str                           # the member id (the user's own edits get no line)
+    type: str                         # "event" (a note per event) | "timed" (timers.py)
+    text: str = ""                    # removed: the last text
+    event: str = ""                   # event notes
+    version: int = 0
+    id: str = ""                      # timed reminders
+    schedule: str = ""                # "in 2h", "every mon-fri 10:00"
+    on: bool = True
+    next_at: str = ""                 # UTC ISO; "" while off
 
 
 def check_event(event: str) -> str:
@@ -98,8 +113,16 @@ class ReminderOps:
     async def reminder_set(self, member_id: str, event: str, text: str, session_id: Optional[str] = None) -> str:
         event = check_event(event)
         reads = self._reads(member_id, session_id)
+        before = self._reminder_current(member_id, event)
+        old = before.text if before else DEFAULTS.get(event, "")
         r = await self._reminder_write(member_id, event, text, reads.get(event), member_id)
         self._mark_read(member_id, event, session_id)
+        after = self._reminder_current(member_id, event)
+        if after is not before and after.text != old:  # written, and not the same text again
+            action = "removed" if not after.text else "updated" if old else "added"
+            await self._reminder_confirm(member_id, ReminderChange(
+                action=action, by=member_id, type="event", event=event, version=after.version,
+                text=after.text or old))
         if r is None:
             return f"deleted the reminder of {event}"
         return f"saved the reminder of {event} (version {r.version}, {len(r.text)}/{self._setting("reminder_note_chars", member_id)} characters)"
@@ -107,7 +130,14 @@ class ReminderOps:
     @ui_exposed
     def reminder_for_command(self, member_id: str, command: str, session_id: Optional[str] = None) -> str:
         """Printed after a successful `mrgr <command>`; counts as read."""
-        event = f"cmd.{command}"
+        return self._reminder_line(member_id, f"cmd.{command}", session_id)
+
+    def reminder_for_own_event(self, member_id: str, event: str, session_id: Optional[str] = None) -> str:
+        """The member's own task event, shown in the output of the command that caused it (no
+        inbox item, no wake): its task.<event> note, "" when none is set."""
+        return self._reminder_line(member_id, f"task.{event}", session_id)
+
+    def _reminder_line(self, member_id: str, event: str, session_id: Optional[str] = None) -> str:
         if event not in EVENTS:
             return ""
         text = self.reminder_text(member_id, event)
@@ -115,6 +145,13 @@ class ReminderOps:
             self._mark_read(member_id, event, session_id)
             return f"Reminder ({event}): {text}"
         return ""
+
+    async def _reminder_confirm(self, member_id: str, change: ReminderChange) -> None:
+        """A line in the user's chat with the member: it changed one of its reminders."""
+        from .project_team import SYSTEM
+        pm = self._member(member_id)
+        await self._add(SYSTEM, USER, f"⏰ {pm.name} {change.action} reminder ({change.event or change.schedule}): "
+                        f"{change.text}", read=True, about=[member_id], kind="reminder", reminder=change)
 
     # -- UI (the user) --------------------------------------------------------------------
 

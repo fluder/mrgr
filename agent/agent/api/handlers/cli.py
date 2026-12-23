@@ -130,7 +130,7 @@ async def handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
         # Team members act only through the `team` root, bound to themselves.
         raise PermissionError("use the `team` root: `mrgr team|msg|notes|task …`")
     if head.method != "team":
-        # Spec 6.3: terminal, browser, deployment and the worktree are a doer's; a talker has
+        # Terminal, browser, deployment and the worktree are a doer's; a talker has
         # only the `team` root (messages, tasks, queue, KB, notes, reminders).
         from agent.app.team.cli_facade import TALKER, refuse, session_side
         if session_side(_project_of(conn.agent_session_id), conn.agent_session_id) == TALKER:

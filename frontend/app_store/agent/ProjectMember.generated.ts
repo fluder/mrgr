@@ -23,6 +23,7 @@ export interface ProjectMemberData {
     next_reminder_at: string;
     next_reminder_text: string;
     unread: number;
+    chat: string[];
     last_rotation: string | null;
     active_task: string | null;
     doer_task: string | null;
@@ -46,6 +47,7 @@ export class ProjectMemberStore {
     next_reminder_at: string;
     next_reminder_text: string;
     unread: number;
+    chat: string[];
     last_rotation: string | null;
     active_task: string | null;
     doer_task: string | null;
@@ -71,6 +73,7 @@ export class ProjectMemberStore {
         this.next_reminder_at = wrapEntity(data.next_reminder_at, transport, [...chainPath, "next_reminder_at"]);
         this.next_reminder_text = wrapEntity(data.next_reminder_text, transport, [...chainPath, "next_reminder_text"]);
         this.unread = wrapEntity(data.unread, transport, [...chainPath, "unread"]);
+        this.chat = wrapEntity(data.chat, transport, [...chainPath, "chat"]);
         this.last_rotation = wrapEntity(data.last_rotation, transport, [...chainPath, "last_rotation"]) ?? null;
         this.active_task = wrapEntity(data.active_task, transport, [...chainPath, "active_task"]) ?? null;
         this.doer_task = wrapEntity(data.doer_task, transport, [...chainPath, "doer_task"]) ?? null;
@@ -91,6 +94,7 @@ export class ProjectMemberStore {
             next_reminder_at: observable,
             next_reminder_text: observable,
             unread: observable,
+            chat: observable,
             last_rotation: observable,
             active_task: observable,
             doer_task: observable,

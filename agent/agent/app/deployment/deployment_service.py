@@ -39,6 +39,8 @@ class DeploymentService(Observable):
     _source_path: str | None = PrivateAttr(default=None)
     _build_worktree_engine: Callable[[str], IDeploymentEngine] | None = PrivateAttr(default=None)
     _get_branch_source: Callable[[], str] | None = PrivateAttr(default=None)
+    # Name of the mrgr environment (_env_name is the engine's env, empty for some engines).
+    _get_environment_name: Callable[[], str] | None = PrivateAttr(default=None)
     _on_source_changed: Callable[[str, str, str | None], None] | None = PrivateAttr(default=None)
     # Optional async callable(session_id, process, ok) posted when a deploy stream finishes.
     _finish_notifier: object = PrivateAttr(default=None)
@@ -57,6 +59,7 @@ class DeploymentService(Observable):
         source_path: str | None = None,
         build_worktree_engine: Callable[[str], IDeploymentEngine] | None = None,
         get_branch_source: Callable[[], str] | None = None,
+        get_environment_name: Callable[[], str] | None = None,
         on_source_changed: Callable[[str, str, str | None], None] | None = None,
         finish_notifier=None,
     ):
@@ -70,6 +73,7 @@ class DeploymentService(Observable):
         self._source_path = source_path
         self._build_worktree_engine = build_worktree_engine
         self._get_branch_source = get_branch_source or (lambda: "branch")
+        self._get_environment_name = get_environment_name or (lambda: "")
         self._on_source_changed = on_source_changed
         self._finish_notifier = finish_notifier
 
@@ -78,7 +82,7 @@ class DeploymentService(Observable):
     async def deploy(self) -> None:
         from agent.app.deployment.deploy_caller import _caller_session_id
         session_id = _caller_session_id.get()
-        process = self._process_manager.begin(f"Deploy: {self.name}")
+        process = self._process_manager.begin(self._process_name("Deploy"))
         self._attach_finish_callback(process, session_id)
         vault_data = await self._vault_data()
         lines = self._engine.stream_deploy([self.name], vault_data, env=self._env_name)
@@ -117,7 +121,7 @@ class DeploymentService(Observable):
     @cli_exposed
     async def logs(self, lines: int = 100, follow: bool = False, for_seconds: int | None = None) -> None:
         lines = lines or 100
-        process = self._process_manager.begin(f"Logs: {self.name}")
+        process = self._process_manager.begin(self._process_name("Logs"))
         vault_data = await self._vault_data()
         source = self._engine.stream_logs([self.name], vault_data, lines=lines, follow=follow, env=self._env_name)
         if follow and for_seconds is not None:
@@ -131,6 +135,10 @@ class DeploymentService(Observable):
             process.stream_from(_bounded())
         else:
             process.stream_from(source)
+
+    def _process_name(self, action: str) -> str:
+        """Names the environment: a new process stops the running one of the same name."""
+        return f"{action}: {self.name} @ {self._get_environment_name()}"
 
     async def _vault_data(self, engine: IDeploymentEngine | None = None) -> dict:
         if self._vault is None:
@@ -181,7 +189,7 @@ class DeploymentService(Observable):
         Returns the name of the deploy process to follow. Private so RPC chains can't reach
         it with an arbitrary path: the only way in is SessionDeployment, bound to the caller."""
         engine = self._build_worktree_engine(path)
-        name = f"Deploy: {self.name}{worktree_process_suffix(session_id)}"
+        name = self._process_name("Deploy") + worktree_process_suffix(session_id)
         process = self._process_manager.begin(name)
         self._attach_finish_callback(process, session_id)
         for note in notes or []:

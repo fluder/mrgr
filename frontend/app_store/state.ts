@@ -56,6 +56,10 @@ export type Section = "code" | "review" | "deploy" | "team";
 
 export class StateStore {
     activeFilePath: string | null = null;
+    // Whether the last change of activeFilePath asks the sections to bring the file into view (on a
+    // phone: switch to its editor / diff pane). False when the selection only moved because the shown
+    // file's tab closed on its own (landed, returned, dropped): the user stays where they are.
+    activeFileReveal = true;
     // Keyed by viewStateKey; holds opaque Monaco view-state blobs (cursor + scroll). A code editor and a
     // diff editor store differently shaped blobs, so their keys must differ (file path vs "diff:" + path).
     // Non-observable — mutated imperatively by MonacoEditor, never drives reactions.
@@ -207,6 +211,7 @@ export class StateStore {
                 // at historyIndex already matches. Just sync the line if it changed.
                 if (currentEntry.line !== line) {
                     runInAction(() => {
+                        if (!isOwnChange) this.activeFileReveal = true;
                         this.pendingLine = line;
                         this.fileHistory[this.historyIndex] = { path, line };
                     });
@@ -227,6 +232,7 @@ export class StateStore {
                 if (existingIdx !== -1) {
                     runInAction(() => {
                         this.historyIndex = existingIdx;
+                        this.activeFileReveal = true;
                         this.activeFilePath = path;
                         this.pendingLine = line ?? this.fileHistory[existingIdx].line;
                         this.fileUrlNavigated++;
@@ -237,6 +243,7 @@ export class StateStore {
 
             // New file: drop any forward entries, push, cap buffer to HISTORY_MAX.
             runInAction(() => {
+                if (!isOwnChange) this.activeFileReveal = true;
                 this.activeFilePath = path;
                 this.pendingLine = line;
                 const head = this.fileHistory.slice(0, this.historyIndex + 1);
@@ -256,8 +263,9 @@ export class StateStore {
         return this.historyIndex < this.fileHistory.length - 1;
     }
 
-    setActiveFilePath(path: string | null, line?: number) {
+    setActiveFilePath(path: string | null, line?: number, reveal: boolean = true) {
         // Eager update for immediate reactivity in CodeSection and other observers.
+        this.activeFileReveal = reveal;
         this.activeFilePath = path;
         this.pendingLine = line ?? null;
         if (path === null) {
@@ -327,6 +335,7 @@ export class StateStore {
         if (!this.canGoBack) return;
         this.historyIndex -= 1;
         const { path, line } = this.fileHistory[this.historyIndex];
+        this.activeFileReveal = true;
         this.activeFilePath = path;
         this.pendingLine = line;
         // history.back() fires hashchange asynchronously; the monitor sees
@@ -339,6 +348,7 @@ export class StateStore {
         if (!this.canGoForward) return;
         this.historyIndex += 1;
         const { path, line } = this.fileHistory[this.historyIndex];
+        this.activeFileReveal = true;
         this.activeFilePath = path;
         this.pendingLine = line;
         this._ownHashChangePending++;

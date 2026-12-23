@@ -9,6 +9,8 @@ import { NotificationBell, NotificationSheet } from "./Notifications";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { DismissBackdrop } from "@/components/toolkit/DismissBackdrop";
 import { t } from "@/i18n";
+import { recorderStore } from "@/recorder/store";
+import { replayDebugStore } from "@/components/ReplayDebug/store";
 import "./s.activity_bar.css";
 import type { Section } from "@/app_store/state";
 
@@ -34,11 +36,16 @@ export const ActivityBar = container((props: {
     // On mobile, Agent acts as a full-section tab — suppress Code/Review active state when agent is open
     const sectionActive = !store.isMobile || !store.isAgentOpen;
 
+    // Where the sections can scroll, switch on tap (no click after a swipe) instead of on touch-down.
+    const switchOnTouchDown = !store.isShortLandscape;
+    // A tap must not take the focus from the editor or terminal, as with switching on touch-down.
+    const keepFocus = (e: React.MouseEvent) => { if (store.isShortLandscape) e.preventDefault(); };
+
     return (
         <aside className="activity_bar">
             {store.selectedProjectId && (
-            <nav className="activity_bar__nav">
-                <Clickable captureTouch onClick={() => store.setSection("code")}>
+            <nav className="activity_bar__nav" onMouseDown={keepFocus}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("code")}>
                     <button
                         className={"activity_bar__item" + (sectionActive && store.section === "code" ? " active" : "")}
                         title={t("nav_code")}
@@ -46,7 +53,7 @@ export const ActivityBar = container((props: {
                         <span className="activity_bar__item_label">{t("nav_code")}</span>
                     </button>
                 </Clickable>
-                <Clickable captureTouch onClick={() => store.setSection("review")}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("review")}>
                     <button
                         className={"activity_bar__item" + (sectionActive && store.section === "review" ? " active" : "")}
                         title={t("nav_review")}
@@ -54,7 +61,7 @@ export const ActivityBar = container((props: {
                         <span className="activity_bar__item_label">{t("nav_review")}</span>
                     </button>
                 </Clickable>
-                <Clickable captureTouch onClick={() => store.setSection("deploy")}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("deploy")}>
                     <button
                         className={"activity_bar__item" + (sectionActive && store.section === "deploy" ? " active" : "")}
                         title={t("nav_deploy")}
@@ -63,7 +70,7 @@ export const ActivityBar = container((props: {
                     </button>
                 </Clickable>
                 {store.hasTeam && (
-                    <Clickable captureTouch onClick={() => store.setSection("team")}>
+                    <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("team")}>
                         <button
                             className={"activity_bar__item" + (sectionActive && store.section === "team" ? " active" : "")}
                             title={t("nav_team")}
@@ -73,7 +80,7 @@ export const ActivityBar = container((props: {
                     </Clickable>
                 )}
                 <div className="activity_bar__separator" />
-                <Clickable captureTouch onClick={() => store.toggleAgent()}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.toggleAgent()}>
                     <button
                         className={"activity_bar__item" + (store.isAgentOpen ? " active" : "")}
                         title={t("nav_agent")}
@@ -117,6 +124,17 @@ export const ActivityBar = container((props: {
                                         </svg>
                                     </button>
                                 </Clickable>
+                                {recorderStore.recording ? (
+                                    <Clickable onClick={() => { store.closeAccountMenu(); replayDebugStore.openDebug(); }}>
+                                        <button className="activity_bar__refresh_btn" title={t("replay_debug_button")} aria-label={t("replay_debug_button")}>
+                                            <svg style={{ width: "0.9375rem", height: "0.9375rem" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M8 6l1.5 1.5M16 6l-1.5 1.5"/>
+                                                <rect x="8" y="8" width="8" height="12" rx="4"/>
+                                                <path d="M4 13h4M16 13h4M5 7l3 3M19 7l-3 3M5 19l3-3M19 19l-3-3"/>
+                                            </svg>
+                                        </button>
+                                    </Clickable>
+                                ) : (
                                 <Clickable onClick={() => window.open(window.location.href, '_blank', 'toolbar=0,location=0,menubar=0,width=' + window.screen.availWidth + ',height=' + window.screen.availHeight)}>
                                     <button className="activity_bar__refresh_btn activity_bar__new_window_btn" title="Open in new window">
                                         <svg style={{ width: "0.9375rem", height: "0.9375rem" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -125,6 +143,7 @@ export const ActivityBar = container((props: {
                                         </svg>
                                     </button>
                                 </Clickable>
+                                )}
                                             </div>
                         </div>
                         <div className="activity_bar__account_divider" />

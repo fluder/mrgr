@@ -37,11 +37,15 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
         { title: t("agent_selection_copy"), value: "copy" },
         { title: t("agent_selection_quote"), value: "quote" },
     ], []);
+    // Runs Copy / Quote, then drops the selection and hides the menu at once; a new selection shows it again.
+    const act = (value: string, text: string) => {
+        if (value === "copy") navigator.clipboard.writeText(text).catch(() => {});
+        else quote.current(text);
+        document.getSelection()?.removeAllRanges();
+        setState(null);
+    };
     const openMenu = (x: number, y: number, text: string) => {
-        menuStore.current!.show(x, y, options, (value) => {
-            if (value === "copy") navigator.clipboard.writeText(text).catch(() => {});
-            else { quote.current(text); document.getSelection()?.removeAllRanges(); }
-        });
+        menuStore.current!.show(x, y, options, (value) => act(value, text));
     };
     const stateRef = React.useRef(state);
     stateRef.current = state;
@@ -120,9 +124,9 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
     return createPortal(
         <div className="selection_menu" ref={ref} data-testid="selection-menu">
             <button type="button" className="selection_menu__btn" {...keep}
-                    onClick={() => navigator.clipboard.writeText(text).catch(() => {})}>{t("agent_selection_copy")}</button>
+                    onClick={() => act("copy", text)}>{t("agent_selection_copy")}</button>
             <button type="button" className="selection_menu__btn" {...keep}
-                    onClick={() => { quote.current(text); document.getSelection()?.removeAllRanges(); }}>{t("agent_selection_quote")}</button>
+                    onClick={() => act("quote", text)}>{t("agent_selection_quote")}</button>
         </div>,
         document.body,
     );

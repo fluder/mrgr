@@ -43,7 +43,6 @@ app = FastAPI(
 app.include_router(endpoints.stream.router)
 app.include_router(endpoints.account.router)
 app.include_router(endpoints.ws.router)
-app.include_router(endpoints.proxy.router)
 app.include_router(endpoints.config.router)
 app.include_router(endpoints.preview.router)
 

@@ -79,6 +79,8 @@ class ManagedRepositoryChangeSet(Observable):
     reset_approvals: list[ResetApproval] = Field(default_factory=list)
     # The agent's proposed description for landing the changeset as one commit (set at hand-in).
     squash_description: str = ""
+    # The files its changes touch (known while collapsed: the Review's search matches them).
+    paths: list[str] = Field(default_factory=list)
 
     _combined_tip: str = PrivateAttr(default="")
     _approved_tip: str = PrivateAttr(default="")  # the tip the kept approvals were last checked on  # the tip the combined decisions were last checked on
@@ -112,6 +114,7 @@ class ManagedRepositoryChangeSet(Observable):
             commits = await (await workspace._repository.worktree_descriptor(workspace_desc, self.session_id)).list_commits()
         self.count = len(commits)
         self.title = commits[-1].title if commits else ""
+        self.paths = sorted({f.path for c in commits for f in c.files})
         self.squash_description = records.squash_description if commits else ""
         self.handed_in_at = records.handed_in_at
 

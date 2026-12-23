@@ -31,9 +31,6 @@ export const SignInSection = container((props: {
                     onEnter={() => store.submit()}
                     disabled={store.isLoading}
                 />
-                {store.error && (
-                    <div className="sign_in_section__error">{store.error}</div>
-                )}
                 <button
                     className="sign_in_section__button"
                     onClick={() => store.submit()}
@@ -41,6 +38,7 @@ export const SignInSection = container((props: {
                 >
                     {store.isLoading ? t("sign_in_submitting") : t("sign_in_submit")}
                 </button>
+                <div className="sign_in_section__error">{store.error}</div>
             </div>
         </div>
     );

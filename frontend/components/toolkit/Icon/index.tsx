@@ -12,6 +12,7 @@ const PATHS = {
     pin: <><path d="M9 3h6l-1 6 3.5 3.5V14H6.5v-1.5L10 9z" fill="currentColor" /><path d="M12 14v7" /></>,
     expand: <path d="M4 4l6 6M4 4v5M4 4h5M20 20l-6-6M20 20v-5M20 20h-5" />,
     monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
+    keyboard: <><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
     terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 10l3 2.5L7 15M12 15h5" /></>,
     refresh: <><path d="M20 12a8 8 0 1 1-2.5-5.8" /><path d="M20 4v5h-5" /></>,
     "arrow-left": <path d="M19 12H5M11 6l-6 6 6 6" />,

@@ -64,6 +64,9 @@
     color: var(--color-text-muted);
     font-size: 0.8125rem;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -538,4 +541,12 @@
 .proxy_modal__console_input::placeholder {
     color: var(--color-text-muted);
     opacity: 0.4;
+}
+
+/* Copy / Paste / Select all pill (portaled to body): UI, not selectable text */
+.selection_menu--edit,
+.selection_menu--edit .selection_menu__btn {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }

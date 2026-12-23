@@ -10,6 +10,10 @@ import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { SelectInput } from "@/components/toolkit/SelectInput";
 import { t } from "@/i18n";
+import { VirtualKeyboard } from "@/components/toolkit/VirtualKeyboard";
+import { isTouchDevice } from "@/utils/device";
+import { keyNameToKeysym } from "@/utils/keysym";
+import { EditMenu } from "./c.EditMenu";
 import "./s.proxy_modal.css";
 
 const DESKTOP_PRESETS = [
@@ -54,6 +58,14 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
     const [urlInput, setUrlInput] = useState(store.url);
     const [displayConfigOpen, setDisplayConfigOpen] = useState(false);
 
+    // Long touch on the stream (phone): Copy / Paste / Select all at the touch point.
+    const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+    const closeMenu = React.useCallback(() => setMenuPoint(null), []);
+    const onLongPress = (x: number, y: number) => {
+        if (window.matchMedia("(pointer: coarse)").matches) setMenuPoint({ x, y });
+    };
+    useEffect(() => { if (!store.isOpen) setMenuPoint(null); }, [store.isOpen]);
+
     const urlInputFocusedRef = useRef(false);
 
     useEffect(() => { setUrlInput(store.url); }, [store.browserSessionId]);
@@ -78,6 +90,29 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
     }, [displayConfigOpen]);
 
     const sendKey = (keysym: number, pressed: boolean) => { void store.session?.key(keysym, pressed); };
+
+    // On-screen keyboard (touch devices only). The remote page does not report focus of an editable
+    // element, so the user opens it with the keyboard button; keys go over the normal key path.
+    const isTouch = isTouchDevice();
+    const [vkbVisible, setVkbVisible] = useState(false);
+    const vkbSpacerRef = useRef<HTMLDivElement>(null);
+    const [vkbHeight, setVkbHeight] = useState(0);
+    // The keyboard overlays the bottom of the screen; its spacer sits right above it in the layout.
+    const menuBottomLimit = () => (vkbSpacerRef.current && vkbHeight > 0 ? vkbSpacerRef.current.getBoundingClientRect().top : 0);
+    const handleVkbKey = (key: string) => {
+        const keysym = keyNameToKeysym(key);
+        if (!keysym) return;
+        sendKey(keysym, true);
+        sendKey(keysym, false);
+    };
+    const handleVkbHeight = (height: number) => {
+        if (vkbSpacerRef.current) vkbSpacerRef.current.style.height = `${height}px`;
+        setVkbHeight(height);
+    };
+    useEffect(() => { if (!store.isOpen) setVkbVisible(false); }, [store.isOpen]);
+    // The remote page reports whether an editable element is focused: show/hide with it.
+    const focusEditable = store.session?.focus_editable ?? false;
+    useEffect(() => { if (isTouch) setVkbVisible(focusEditable); }, [focusEditable, isTouch]);
 
     // DevTools resize drag
     const devtoolsResizeRef = useRef<{ startY: number; startH: number } | null>(null);
@@ -256,6 +291,14 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
                         }}
                     />
                 </div>
+                {isTouch && (
+                    <button
+                        className={"proxy_modal__btn" + (vkbVisible ? " active" : "")}
+                        title="Keyboard"
+                        data-testid="browser-vkb-toggle"
+                        onClick={() => setVkbVisible(v => !v)}
+                    ><Icon name="keyboard" /></button>
+                )}
                 <button
                     className={"proxy_modal__btn" + (store.devtoolsOpen ? " active" : "")}
                     title="DevTools"
@@ -271,9 +314,21 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
                     viewMode={store.proxyViewMode}
                     cursor={store.cssCurrentCursor}
                     controls={contentControls}
+                    onLongPress={onLongPress}
                 />
+                <EditMenu session={store.session} point={menuPoint} onClose={closeMenu} bottomLimit={menuBottomLimit} layoutKey={vkbHeight} />
                 {devtoolsPanel}
+                {isTouch && <div ref={vkbSpacerRef} />}
             </div>
+            {isTouch && (
+                <VirtualKeyboard
+                    visible={vkbVisible}
+                    disableAutoClose
+                    onKey={handleVkbKey}
+                    onHeightChange={handleVkbHeight}
+                    onVisibilityChange={setVkbVisible}
+                />
+            )}
         </div>
     );
 }, BrowserStreamModalStore);

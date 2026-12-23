@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { Clickable } from "@/components/toolkit/Clickable";
@@ -7,10 +7,13 @@ import { MemberState } from "@/components/AgentPane/team/c.MemberState";
 import { memberState } from "@/components/AgentPane/team/member";
 import { t } from "@/i18n";
 import { Dialog } from "@/components/toolkit/Dialog";
-import { TeamSectionStore, MemberCard, TaskNode, SearchableList, isParked, notePreview, partyName, taskTitle, taskTree } from "./store";
+import { TeamSectionStore, MemberCard, TaskNode, SearchableList, notePreview, partyName, taskTitle, taskTree } from "./store";
 import { TaskDetail } from "./c.TaskDetail";
 import { NewTask } from "./c.NewTask";
 import { TeamLayout } from "./c.TeamLayout";
+import { RowTags } from "./c.RowTags";
+import "@/components/AgentPane/s.agent_pane.css";
+import "@/components/toolkit/VirtualList/s.virtual_list.css";
 import "./s.team_section.css";
 import { TextInput } from "@/components/toolkit/TextInput";
 
@@ -27,6 +30,9 @@ export const TeamSection = container((props: { store: TeamSectionStore }) => {
                     {task ? <TaskDetail key={task.id} team={team} task={task} onBack={() => store.showTask(null)} /> : <Board store={store} />}
                 </div>
             </TeamLayout>
+            {store.collapseNotice && (
+                <div className="team_section__notice" role="alert" data-testid="board-collapse-notice" onClick={() => store.dismissCollapseNotice()}>{store.collapseNotice}</div>
+            )}
         </div>
     );
 }, TeamSectionStore);
@@ -34,33 +40,59 @@ export const TeamSection = container((props: { store: TeamSectionStore }) => {
 const Board = observer(function Board(props: { store: TeamSectionStore }) {
     const { store } = props;
     const anchor = useRef<HTMLDivElement>(null);
+    const scrollerRef = useRef<HTMLElement | null>(null);
+    const [away, setAway] = useState(false);
+    const [barH, setBarH] = useState(0);
     // The page scrolls in the layout's main pane, which outlives the board: put the saved offset back before the
     // first paint of the board, and keep tracking it while the board is shown (stops on unmount, so the
     // task page's shorter content doesn't overwrite it).
     useLayoutEffect(() => {
         const scroller = anchor.current?.closest<HTMLElement>(".team_section__main");
         if (!scroller) return;
+        scrollerRef.current = scroller;
         scroller.scrollTop = store.boardScroll;
-        const onScroll = () => store.setBoardScroll(scroller.scrollTop);
+        setAway(scroller.scrollTop > 0);
+        const onScroll = () => { store.setBoardScroll(scroller.scrollTop); setAway(scroller.scrollTop > 0); };
         scroller.addEventListener("scroll", onScroll, { passive: true });
         return () => scroller.removeEventListener("scroll", onScroll);
     }, [store]);
+    // The button hangs just below the sticky search bar: measure the bar's height when the button appears.
+    useLayoutEffect(() => {
+        if (away) setBarH(anchor.current?.parentElement?.querySelector<HTMLElement>(".team_section__search")?.getBoundingClientRect().height ?? 0);
+    }, [away]);
     return (
         <>
             <div ref={anchor} hidden />
+            {away && (
+                <div className="team_section__scroll_top" style={{ top: `calc(${barH}px + 0.75rem)` }}>
+                    {/* Blur first: a focused control that goes away mid-scroll aborts the smooth scroll. */}
+                    <Clickable onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); scrollerRef.current?.scrollTo({ top: 0, behavior: "smooth" }); }}>
+                        <button className="virtual_list__scroll_btn agent_pane__scroll_btn team_section__scroll_top_btn" title={t("team_board_to_top")} aria-label={t("team_board_to_top")}
+                                data-testid="board-to-top">↑</button>
+                    </Clickable>
+                </div>
+            )}
             <Part title={t("team_board_now")} testId="board-now" aside={<NowSwitch store={store} />}>
                 {store.nowMode === "tasks" ? (
-                    <TaskList store={store} tasks={store.active} place="now" />
+                    <>
+                        {/* The empty-state text only shows when there are no running and no queued/held rows. */}
+                        {(store.active.length > 0 || store.queued.length === 0) && <TaskList store={store} tasks={store.active} place="now" />}
+                        {store.queued.length > 0 && (
+                            <div className="team_section__list" style={store.active.length > 0 ? { marginTop: "0.25rem" } : undefined} data-testid="board-now-queued">
+                                {store.queued.map(q => <TaskRow key={q.id} store={store} task={q.task} by={q.member} itemHeld={q.held ?? "queued"} />)}
+                            </div>
+                        )}
+                    </>
                 ) : (
                     <div className="team_section__members">
                         {store.memberCards.map(card => <Member key={card.member.member_id} store={store} card={card} />)}
                     </div>
                 )}
             </Part>
-            {store.queued.length > 0 && (
+            {store.nowMode !== "tasks" && store.queued.length > 0 && (
                 <Part title={t("team_board_queue")} count={store.queued.length} testId="board-queue">
                     <div className="team_section__list">
-                        {store.queued.map(q => <TaskRow key={q.id} store={store} task={q.task} by={q.member} />)}
+                        {store.queued.map(q => <TaskRow key={q.id} store={store} task={q.task} by={q.member} itemHeld={q.held} />)}
                     </div>
                 </Part>
             )}
@@ -165,18 +197,20 @@ const TaskTreeNode = observer(function TaskTreeNode(props: { store: TeamSectionS
     const closedCount = store.closedOf(task.id).length;
     if (children.length === 0 && closedCount === 0) return <TaskRow store={store} task={task} list={list} holderFirst={place === "now"} />;
     // While searching, stories are open so the matches show.
-    const collapsed = !searching && store.isCollapsed(place, task.id);
+    const collapsed = !searching && store.isCollapsed(task.id);
     const showsClosed = store.showsClosed(place, task.id);
     return (
         <div className="team_section__story" data-testid={`task-story-${task.id}`}>
             <div className="team_section__story_head">
-                <Clickable onClick={() => store.toggleStory(place, task.id)}>
+                <Clickable onClick={() => store.toggleStory(task.id)}>
                     <button className="team_section__caret" aria-expanded={!collapsed}
                             title={t(collapsed ? "team_board_expand" : "team_board_collapse")}>
-                        {collapsed ? "▸" : "▾"}
+                        <svg className="team_section__caret_icon" viewBox="0 0 8 7" aria-hidden="true">
+                            <path d={collapsed ? "M0 0 L8 3.5 L0 7 Z" : "M0 0 L8 0 L4 7 Z"} />
+                        </svg>
                     </button>
                 </Clickable>
-                <TaskRow store={store} task={task} list={list} holderFirst={place === "now"} />
+                <TaskRow store={store} task={task} list={list} holderFirst={place === "now"} collapsed={collapsed} />
             </div>
             {!collapsed && (
                 <div className="team_section__list team_section__story_tasks">
@@ -195,19 +229,25 @@ const TaskTreeNode = observer(function TaskTreeNode(props: { store: TeamSectionS
     );
 });
 
-const TaskRow = observer(function TaskRow(props: { store: TeamSectionStore; task: TeamTaskData; list?: ListKind; holderFirst?: boolean; by?: string }) {
-    const { store, task, list, holderFirst, by } = props;
+const TaskRow = observer(function TaskRow(props: { store: TeamSectionStore; task: TeamTaskData; list?: ListKind; holderFirst?: boolean; by?: string; itemHeld?: "held" | "blocked" | "queued" | null; collapsed?: boolean }) {
+    const { store, task, list, holderFirst, by, itemHeld, collapsed } = props;
     // In Open, a holder's active task stands out: strongly while the holder works on it, weakly while idle.
     const active = list === "open" ? store.activeTaskStates.get(task.id) : undefined;
-    const mod = task.closed ? " team_section__row--closed" : isParked(task) ? " team_section__row--parked"
+    const mod = task.closed ? " team_section__row--closed" : collapsed ? " team_section__row--collapsed"
         : active ? ` team_section__row--${active}` : "";
     return (
         <Clickable onClick={() => store.showTask(task.id)}>
             <button className={`team_section__row${mod}`} data-testid={`task-row-${task.id}`}>
-                {holderFirst && task.holder && <span className="team_section__tag team_section__tag--muted" data-testid={`task-holder-${task.id}`}>{partyName(store.team!, task.holder)}</span>}
-                {by && <span className="team_section__tag team_section__tag--muted" data-testid={`task-holder-${task.id}`}>{partyName(store.team!, by)}</span>}
+                {task.unread_comments > 0 && (
+                    <span className="team_section__unread" title={t("team_board_unread").replace("{n}", String(task.unread_comments))}
+                          data-testid={`task-unread-${task.id}`}>{task.unread_comments > 99 ? "99+" : task.unread_comments}</span>
+                )}
+                {holderFirst && task.holder && <span className="team_section__tag team_section__tag--muted team_section__tag--holder" data-testid={`task-holder-${task.id}`}>{partyName(store.team!, task.holder)}</span>}
+                {by && <span className="team_section__tag team_section__tag--muted team_section__tag--holder" data-testid={`task-holder-${task.id}`}>{partyName(store.team!, by)}</span>}
                 <span className="team_section__row_title">{taskTitle(task)}</span>
-                {list === "open" && task.holder && !task.closed && <span className="team_section__tag team_section__tag--muted">{partyName(store.team!, task.holder)}</span>}
+                {!!task.tags?.length && <RowTags taskId={task.id} tags={task.tags} />}
+                {list === "open" && task.holder && !task.closed && <span className="team_section__tag team_section__tag--muted team_section__tag--holder">{partyName(store.team!, task.holder)}</span>}
+                {itemHeld && <span className="team_section__tag team_section__tag--muted" data-testid={`task-item-held-${task.id}`}>{t(`team_doer_state_${itemHeld}`)}</span>}
                 {task.paused && !task.closed && <span className="team_section__tag team_section__tag--paused" title={task.paused} data-testid={`task-paused-${task.id}`}>{t("team_board_paused_tag")}</span>}
                 {task.delivered && !task.closed && <span className="team_section__tag">{t("team_task_delivered")}</span>}
                 {list !== "closed" && task.closed && <span className="team_section__tag team_section__tag--muted">{t("team_task_closed")}</span>}

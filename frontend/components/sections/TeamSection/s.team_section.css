@@ -24,7 +24,7 @@
     padding: 1.25rem 1.5rem 2.5rem;
 }
 
-/* Parts of the board: Now, Open, Parked, Closed, New task */
+/* Parts of the board: Now, Open, Closed, New task */
 
 .team_section__part {
     display: flex;
@@ -61,6 +61,24 @@
     background-color: var(--color-bg);
 }
 
+/* Scroll-to-top button: the agent pane's scroll button (same class), mirrored to the top of the board. The wrapper is
+   a zero-height sticky strip (no flow space, cancels the page's gap) whose top is set inline: the sticky search
+   bar's height plus the gap the agent pane's button has from its edge, so the button floats below the bar. */
+.team_section__scroll_top {
+    position: sticky;
+    top: 0.75rem;  /* overridden inline: bar height + this gap */
+    z-index: 2;
+    height: 0;
+    margin-bottom: -1.5rem;
+    pointer-events: none;
+}
+
+.team_section__scroll_top_btn {
+    bottom: auto;
+    top: 0;
+    pointer-events: auto;
+}
+
 .team_section__search_input {
     flex: 1;
     min-width: 0;
@@ -95,8 +113,22 @@
 /* Team | Tasks switch at the end of the 'Now' title row */
 .team_section__switch {
     display: flex;
-    gap: 0.125rem;
     margin-left: auto;
+}
+
+/* Segmented: neighbours share one line (1px overlap), joined corners */
+.team_section__switch_btn + .team_section__switch_btn {
+    margin-left: -1px;
+}
+
+.team_section__switch_btn:not(:last-child) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.team_section__switch_btn:not(:first-child) {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
 }
 
 .team_section__switch_btn {
@@ -114,6 +146,7 @@
 }
 
 .team_section__switch_btn--active {
+    position: relative; /* accent line paints over the shared edge */
     border-color: var(--color-accent);
     background-color: var(--color-bg-3);
     color: var(--color-text);
@@ -137,6 +170,7 @@
 /* Task row: title as a sentence, id secondary */
 
 .team_section__row {
+    position: relative;
     box-sizing: border-box;
     display: flex;
     align-items: baseline;
@@ -162,7 +196,7 @@
     background-color: color-mix(in srgb, var(--color-accent) 7%, var(--color-bg-3));
 }
 
-.team_section__row--parked,
+.team_section__row--collapsed,
 .team_section__row--closed {
     opacity: 0.55;
 }
@@ -171,7 +205,7 @@
    At least half the row, so tags and a long id can't squeeze it to a few letters (narrow cards). */
 .team_section__row_title {
     flex: 1;
-    min-width: 50%;
+    min-width: 35%;
     overflow: hidden;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -181,16 +215,44 @@
 }
 
 .team_section__row_id {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
     font-size: 0.6875rem;
     color: var(--color-text-muted);
     white-space: nowrap;
 }
 
+/* A row with tags and no room left (c.RowTags) */
+.team_section__row_id--short {
+    flex: 0 1 auto;
+    min-width: 3.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Unread comments: a small pill overlaying the row's top-left corner; it takes no layout space,
+   so nothing in the row moves at 0 / 1 / 99+. The page padding keeps the overhang from being clipped. */
+.team_section__unread {
+    position: absolute;
+    top: -0.4375rem;
+    left: -0.375rem;
+    box-sizing: border-box;
+    min-width: 1rem;
+    padding: 0 0.25rem;
+    border: 1px solid var(--color-accent);
+    border-radius: 0.5rem;
+    background-color: var(--color-accent);
+    font-size: 0.625rem;
+    line-height: 0.875rem;
+    color: var(--color-on-accent);
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
 .team_section__tag {
-    padding: 0 0.375rem;
+    padding: 0 0.25rem;
     border: 1px solid var(--color-accent);
     border-radius: 0.1875rem;
     font-size: 0.6875rem;
@@ -209,6 +271,36 @@
     color: var(--color-warning, var(--color-accent));
 }
 
+/* A task's tags: round and filled, so they don't read as the holder / state tags */
+.team_section__tag--label {
+    border-color: transparent;
+    border-radius: 0.5rem;
+    background-color: color-mix(in srgb, var(--color-text) 14%, transparent);
+    color: var(--color-text);
+    padding: 0 0.375rem;
+}
+
+/* On a row: as many as fit, then "+N" (c.RowTags). The negative margin keeps the chips' borders out of the row's
+   height: a chip on the baseline would otherwise make a row without other tags 1px higher. */
+.team_section__row_tags {
+    margin: -0.1875rem 0;
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    gap: 0.25rem;
+}
+
+/* A shortened name ends with … */
+.team_section__row_tags > .team_section__tag {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.team_section__row_tags[hidden] {
+    display: none;
+}
+
 /* Story: its tasks nested under it; the caret sits in the gutter so rows stay aligned */
 
 .team_section__story {
@@ -225,15 +317,27 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    left: -1.25rem;
-    width: 1.125rem;
+    left: -1.5rem;
+    width: 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     padding: 0;
     background: none;
     border: none;
-    font: inherit;
-    font-size: 0.75rem;
     color: var(--color-text-muted);
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* The svg box is the triangle itself, 8 x 7 px like the ▾ / ▸ ink of the part titles (Closed, Open; measured); the button keeps the hit area and centres it on the row */
+.team_section__caret_icon {
+    display: block;
+    width: 8px;
+    height: 7px;
+    fill: currentColor;
+    pointer-events: none;
 }
 
 .team_section__story_tasks {
@@ -244,8 +348,8 @@
 
 /* On a member's card the gutter is the card's padding */
 .team_section__member .team_section__caret {
-    left: -0.75rem;
-    width: 0.75rem;
+    left: -1rem;
+    width: 1.25rem;
 }
 
 /* Now: one card per member */
@@ -445,6 +549,62 @@
     gap: 0.375rem 0.875rem;
     font-size: 0.75rem;
     color: var(--color-text-muted);
+}
+
+/* Tags of the task and the "add tag" picker, one line height for all of them */
+.task_detail__tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.task_detail__tag {
+    display: inline-flex;
+    align-items: center;
+    height: 1.375rem;
+    box-sizing: border-box;
+    padding-right: 0;
+}
+
+.task_detail__tag--pending {
+    opacity: 0.55;
+}
+
+.task_detail__tag_remove {
+    align-self: stretch;
+    padding: 0 0.375rem 0 0.25rem;
+    background: none;
+    border: none;
+    font: inherit;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+@media (pointer: fine) {
+    .task_detail__tag_remove:hover {
+        color: var(--color-text);
+    }
+}
+
+.task_detail__tags > .task_detail__tag_add {
+    flex: none;
+}
+
+.task_detail__tags .select_input_wrapper {
+    height: 1.375rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: 0.6875rem;
+}
+
+.task_detail__tags .select_input__value {
+    font-size: 0.6875rem;
+}
+
+.task_detail__tag_add .select_input__popup {
+    width: 14rem;
 }
 
 /* Description (the task's first comment), then the history a page at a time */
@@ -756,4 +916,21 @@
 
 .task_detail__created_at {
     font-variant-numeric: tabular-nums;
+}
+
+/* Floats over the page: showing it moves no row. */
+.team_section__notice {
+    position: fixed;
+    left: 50%;
+    bottom: 1rem;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 2rem);
+    padding: 0.5rem 0.875rem;
+    border-radius: 0.5rem;
+    background: var(--color-danger, #b3261e);
+    color: #fff;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+    z-index: 50;
 }

@@ -40,12 +40,13 @@ _KIND = "trace.kind"
 def _root_kind_processor() -> Any:
     """Span processor: every trace root has `trace.kind` (one Jaeger filter per kind of trace). Entry
     points set theirs (traced(kind=...): rpc, session, ws); the acp library's own spans get `acp`;
-    any other root (a background job, or a function that became a root on its own) gets `background`."""
+    any other root (a background job, or a function that became a root on its own) gets `background`.
+    A span whose parent is remote (another service's span, see remote_parent) is this service's root."""
     from opentelemetry.sdk.trace import SpanProcessor
 
     class _RootKind(SpanProcessor):
         def on_start(self, span: Any, parent_context: Any = None) -> None:
-            if span.parent is None and not (span.attributes or {}).get(_KIND):
+            if (span.parent is None or span.parent.is_remote) and not (span.attributes or {}).get(_KIND):
                 span.set_attribute(_KIND, "acp" if span.name.startswith("acp.") else "background")
 
     return _RootKind()
@@ -220,6 +221,34 @@ def _cap_sampler() -> Any:
     return _CapSampler()
 
 
+# ---- trace context across services: W3C traceparent in a request envelope --------------------------------
+def current_traceparent() -> Optional[str]:
+    """The W3C traceparent of the current span, for a request sent to another service (the envelope's
+    traceparent field), so the receiver's spans join this trace. None when tracing is off or there is no
+    sampled span: then nothing is sent."""
+    if not _enabled:
+        return None
+    ctx = trace.get_current_span().get_span_context()
+    if not ctx.is_valid or not ctx.trace_flags.sampled:
+        return None
+    return f"00-{ctx.trace_id:032x}-{ctx.span_id:016x}-{int(ctx.trace_flags):02x}"
+
+
+def remote_parent(traceparent: Optional[str]) -> Any:
+    """Context manager: run the block under the remote span named by a W3C `traceparent` (another
+    service's request), so the spans it starts join that trace; the first of them counts as this service's
+    root (it keeps its trace.kind). A no-op when tracing is off or the value is missing or invalid.
+    Only the block runs under it: tasks it starts still begin clean (install_task_factory)."""
+    if not _enabled or not traceparent:
+        return contextlib.nullcontext()
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+    ctx = TraceContextTextMapPropagator().extract({"traceparent": traceparent})
+    span = trace.get_current_span(ctx)
+    if not span.get_span_context().is_valid:
+        return contextlib.nullcontext()
+    return trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False)
+
+
 def install_task_factory(loop: Optional[asyncio.AbstractEventLoop] = None) -> bool:
     """A task never belongs to the trace of whoever created it: every task of `loop` (default: the running
     one) starts with a copy of the creator's context WITHOUT the current span (other context variables
@@ -273,7 +302,7 @@ def traced(func: Any = None, name: Optional[Union[str, Callable[..., str]]] = No
     attributes `arg.<name>` in brief (common.brief_args: no file contents or secrets);
     attrs(*args, **kwargs) adds or overrides attributes; args=False records no arguments;
     name may be a function of the call's arguments returning the span name; kind is the
-    `trace.kind` of the span when it is a trace root (entry points: rpc, session, ws, named background
+    `trace.kind` of the span when it is a trace root or its parent is remote (entry points: rpc, session, ws, named background
     jobs; any other root gets `background` from _RootKind); a function with a kind is a declared root: below
     a truncated span it starts its own trace. Spans are ended at their cap (see configure_span_caps).
     Generator functions are returned as they are (a span would end before the first item).
@@ -304,8 +333,10 @@ def traced(func: Any = None, name: Optional[Union[str, Callable[..., str]]] = No
         context = None
         if start_attrs is not None and _suppressed(parent):
             context = otel_context.Context()  # a declared root below a truncated span: its own trace
-        # The kind only on a root: Jaeger's attribute search matches any span of a trace.
-        root = start_attrs is not None and (context is not None or not parent.get_span_context().is_valid)
+        # The kind only on a root: Jaeger's attribute search matches any span of a trace. A span under a
+        # remote parent (another service's span) is this service's root, so it keeps its kind.
+        parent_ctx = parent.get_span_context()
+        root = start_attrs is not None and (context is not None or not parent_ctx.is_valid or parent_ctx.is_remote)
         span = _tracer.start_span(span_name, context=context, attributes=start_attrs if root else None,
                                   record_exception=False, set_status_on_exception=False)
         if not cap_cache:
@@ -435,7 +466,7 @@ def untraced(func: F = None, *, strict: bool = False) -> Any:
 
 def trace_http_routes(app: Any, untraced_routes: Any = ()) -> None:
     """One trace root per HTTP request of a FastAPI `app` (trace.kind=http), named 'HTTP <METHOD> <route
-    template>' - never the URL (a path can carry a token, e.g. /proxy/{token}/...). ASGI arguments are not
+    template>' - never the URL (a path can carry a token). ASGI arguments are not
     recorded. Routes whose template is in `untraced_routes` run with tracing off ("ws:*": every WebSocket
     route). Call after all routers are included, only when tracing is on (setup_tracing returned True)."""
     from fastapi.routing import APIRoute, APIWebSocketRoute

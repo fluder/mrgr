@@ -3,7 +3,7 @@ import re
 
 from api_interface.schemas.proto import ObservableRpcEnvelopeSchema, MsgType
 from common.router import Router
-from common.tracing import traced
+from common.tracing import current_traceparent, traced
 from infra.agent_relay_connection import AgentRelayConnection
 
 agent_client_router = Router()
@@ -54,6 +54,8 @@ async def handle_default_envelope(
     if agent_connection is None:
         await client_connection.send_error("Agent not connected", envelope.request_id, client_connection.session_id)
         return True
-    forwarded = envelope.model_copy(update={"session_id": client_connection.session_id})
+    # traceparent: always this relay span's (None when tracing is off), never one the browser sent.
+    forwarded = envelope.model_copy(update={"session_id": client_connection.session_id,
+                                            "traceparent": current_traceparent()})
     await agent_connection.send_envelope(forwarded)
     return True

@@ -10,11 +10,13 @@ import { AgentChangesControls } from "@/components/sections/ReviewSection";
 import { ReviewSectionStore } from "@/components/sections/ReviewSection/store";
 import { ReviewSplitLayout } from "@/components/sections/ReviewSection/c.ReviewSplitLayout";
 import { TeamChanges } from "./c.TeamChanges";
+import { VaultBrowser } from "@/components/VaultBrowser";
 import { TeamSectionStore } from "./store";
 
 // Same shape as the Review: the changes pane on the left, the board or task page on the right (desktop split);
 // on a phone an accordion with the page and a separate Changes section. The Review's own store (same name)
 // supplies the split sizes, the phone check and the changes state.
+// With the vault selected the changes give way to its file browser, as in the Review; a file opens in the Review.
 const WithReviewStore = container((props: { store: ReviewSectionStore; children: (store: ReviewSectionStore) => React.ReactNode }) => (
     <>{props.children(props.store)}</>
 ), ReviewSectionStore);
@@ -27,12 +29,23 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
                 const branchSelect = <BranchSelect enableTechDebt />;
                 const changes = <TeamChanges store={review} task={task?.id} worktree={task ? task.worktree || "" : undefined} />;
                 const main = <div className="team_section__main">{children}</div>;
+                const vaultMode = appStore.state.vaultMode;
+                const vaultBrowser = (
+                    <VaultBrowser
+                        activePath={review.vaultFilePath}
+                        onOpen={(path, isDir) => {
+                            if (isDir) return;
+                            review.openVaultFile(path);
+                            appStore.state.requestSection("review");
+                        }}
+                    />
+                );
                 if (!review.isMobile) {
                     // The pane keeps the Review's header look (always open, like the Review's Agent changes section).
                     const pane = (
                         <div className="review_section__pane review_section__pane--sidebar">
                             <div className="review_section__pane_header">{branchSelect}</div>
-                            <div className="review_section__mode_accordion">
+                            {vaultMode ? vaultBrowser : <div className="review_section__mode_accordion">
                             <Accordion
                                 items={[{
                                     header: t("review_mode_agent"),
@@ -42,7 +55,7 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
                                 }]}
                                 openIndex={0}
                             />
-                            </div>
+                            </div>}
                         </div>
                     );
                     return <ReviewSplitLayout store={review} leftPane={pane} rightPane={main} />;
@@ -54,7 +67,15 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
                     <Accordion
                         items={[
                             { header: t("team_section_page"), content: store.mobileIndex === 0 ? main : null },
-                            { header: t("team_task_changes"), headerClassName: "review_section__mode_header", controls: <AgentChangesControls store={review} />, content: store.mobileIndex === 1 ? changes : null, headerSlot: !review.isLandscape && store.mobileIndex === 1 ? branchSelect : null },
+                            {
+                                header: t(vaultMode ? "code_pane_explorer" : "team_task_changes"),
+                                headerClassName: vaultMode ? undefined : "review_section__mode_header",
+                                controls: vaultMode ? undefined : <AgentChangesControls store={review} onOpenSection={() => store.setMobileIndex(1)} />,
+                                content: store.mobileIndex !== 1 ? null : vaultMode
+                                    ? <div className="review_section__pane review_section__pane--sidebar">{vaultBrowser}</div>
+                                    : changes,
+                                headerSlot: !review.isLandscape && store.mobileIndex === 1 ? branchSelect : null,
+                            },
                         ]}
                         openIndex={store.mobileIndex}
                         onOpenChange={(i: number) => store.setMobileIndex(i)}

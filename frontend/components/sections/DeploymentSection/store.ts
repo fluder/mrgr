@@ -263,8 +263,8 @@ export class DeploymentSectionStore {
     }
 
     deployService(service: DeploymentServiceStore) {
-        const id = `deploy-${service.name}`;
-        this.openLogTab(id, `Deploy: ${service.name}`, "deploy");
+        const target = `${service.name} @ ${this.activeEnv}`;
+        this.openLogTab(`deploy-${target}`, `Deploy: ${target}`, "deploy");
         this.logActionCount++;
         return service.deploy();
     }
@@ -352,7 +352,7 @@ export class DeploymentSectionStore {
         this.activeSubTab = "terminal";
     }
 
-    // p.name is "Deploy: svc", "Deploy: svc (worktree abcd1234)" or "Logs: svc": same id scheme
+    // p.name is "Deploy: svc @ env", "Deploy: svc @ env (worktree abcd1234)" or "Logs: svc @ env": same id scheme
     // as deployService/showServiceLogs. Focus moves only when no tab is active, so a process an
     // agent starts doesn't pull the user away from the log they are reading.
     _showProcessTab(name: string) {
@@ -367,8 +367,8 @@ export class DeploymentSectionStore {
     }
 
     showServiceLogs(service: DeploymentServiceStore) {
-        const id = `logs-${service.name}`;
-        this.openLogTab(id, `Logs: ${service.name}`, "logs");
+        const target = `${service.name} @ ${this.activeEnv}`;
+        this.openLogTab(`logs-${target}`, `Logs: ${target}`, "logs");
         this.logActionCount++;
         return service.logs();
     }

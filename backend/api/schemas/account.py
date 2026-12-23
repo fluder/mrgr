@@ -42,10 +42,9 @@ class AccountSettingsSchema(BaseModel):
     agent_last_backend: str = ""
     agent_last_model: str = ""
     agent_last_effort: str = ""
-    # Agent pane team list (open / width in px) and Review submit mode ("uncommitted" | "commits").
+    # Agent pane team list (open / width in px).
     ui_team_list_open: bool = True
     ui_team_list_width: int = 220
-    review_submit_mode: str = "uncommitted"
     # User themes (see CustomTheme); a custom id may be stored in theme_desktop / theme_mobile.
     custom_themes: list[CustomTheme] = Field(default_factory=list, max_length=30)
 

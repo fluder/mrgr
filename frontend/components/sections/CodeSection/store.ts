@@ -84,7 +84,7 @@ export class CodeSectionStore {
 
     constructor() {
         initComponentStore(this, {
-            contextMenuStore: false, monacoEditorStore: false, techDebtDialogStore: false,
+            contextMenuStore: false, _recordedEditorStore: false, _blockedEditorStore: false, techDebtDialogStore: false,
             _vaultSessionSource: false, _containerSessionSource: false,
         });
         this._tabsLoaded = false;
@@ -174,6 +174,7 @@ export class CodeSectionStore {
                 runInAction(() => {
                     this.fileContents = new Map();
                     this.savedFileContents = new Map();
+                    this.vaultBufferPaths = new Set();
                     this.openTabs = savedPaths.map(encoded => {
                         const isVault = encoded.startsWith("vault:");
                         const path = isVault ? encoded.slice(6) : encoded;
@@ -201,7 +202,7 @@ export class CodeSectionStore {
             ({ path, line }) => {
                 if (!path) return;
                 this._syncToPath(path);
-                if (this.isMobile) this.mobileAccordionIndex = 1;
+                if (this.isMobile && appStore.state.activeFileReveal) this.mobileAccordionIndex = 1;
                 if (line !== null) {
                     runInAction(() => { this.pendingScrollToLine = line; });
                 }
@@ -259,6 +260,8 @@ export class CodeSectionStore {
                 const saved = untracked(() => this.savedFileContents.get(tab.path));
                 const current = untracked(() => this.fileContents.get(tab.path));
                 if (content === saved && current !== undefined && current !== saved) continue;
+                if (tab.isVault) this.vaultBufferPaths.add(tab.path);
+                else this.vaultBufferPaths.delete(tab.path);
                 this.fileContents.set(tab.path, content);
                 this.savedFileContents.set(tab.path, content);
             }
@@ -309,7 +312,24 @@ export class CodeSectionStore {
     get mobileAccordionIndex() { return appStore.state.mobileAccordionIndex; }
     editModes: Set<string> = new Set();
     contextMenuStore: ContextMenuStore = new ContextMenuStore();
-    monacoEditorStore: MonacoEditorStore = new MonacoEditorStore();
+    // One editor store per pane kind: the pane remounts when `isPaneBlocked` flips, and the editor
+    // being removed must never receive the content of the one replacing it.
+    _recordedEditorStore: MonacoEditorStore = new MonacoEditorStore();
+    _blockedEditorStore: MonacoEditorStore = new MonacoEditorStore();
+    get monacoEditorStore(): MonacoEditorStore {
+        return this.isPaneBlocked ? this._blockedEditorStore : this._recordedEditorStore;
+    }
+
+    /** Paths whose buffer was read from the vault: it outlives the tab, so a project tab of the
+     * same path shows it until its own content arrives. */
+    vaultBufferPaths: Set<string> = new Set();
+
+    /** The editor pane is left out of the session recording: it may show vault content. */
+    get isPaneBlocked(): boolean {
+        const path = this.activeTabPath;
+        return appStore.state.vaultMode
+            || (!!path && (this.vaultBufferPaths.has(path) || this.openTabs.some(t => t.isVault && t.path === path)));
+    }
     deleteConfirmPath: string | null = null;
     deleteFolderPath: string | null = null;
     deleteFolderItemCount: number | null = null;
@@ -767,7 +787,7 @@ export class CodeSectionStore {
             const newPath = old.slice(index + 1).find(t => !isGone(t))?.path
                 ?? old.slice(0, index).reverse().find(t => !isGone(t))?.path ?? null;
             this.activeTabPath = newPath;
-            appStore.state.setActiveFilePath(newPath);
+            appStore.state.setActiveFilePath(newPath, undefined, false);
         }
         if (next.length === 0 && this.isMobile) this.mobileAccordionIndex = 0;
         this._updateFileWatches();
@@ -1230,6 +1250,10 @@ export class CodeSectionStore {
         if (this.activeTabPath) this.activeTabPath = remap(this.activeTabPath) ?? this.activeTabPath;
         remapMap(this.fileContents);
         remapMap(this.savedFileContents);
+        for (const p of [...this.vaultBufferPaths]) {
+            const to = remap(p);
+            if (to !== null) { this.vaultBufferPaths.delete(p); this.vaultBufferPaths.add(to); }
+        }
         for (const p of [...this.editModes]) {
             const to = remap(p);
             if (to !== null) { this.editModes.delete(p); this.editModes.add(to); }

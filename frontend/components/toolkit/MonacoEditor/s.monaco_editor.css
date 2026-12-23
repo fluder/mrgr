@@ -159,3 +159,18 @@
     background: #2980b9;
     margin-left: 0.1875rem;
 }
+
+/* Gutter (line numbers, glyph margin, folding, diff markers) is UI chrome, not selectable text. */
+.monaco-editor .margin,
+.monaco-editor .margin-view-overlays,
+.monaco-editor .line-numbers,
+.monaco-editor .glyph-margin,
+.monaco-editor .margin-view-zones,
+.monaco-diff-editor .editor.original .margin,
+.monaco-diff-editor .editor.modified .margin,
+.monaco-diff-editor .gutter,
+.monaco-diff-editor .line-delete,
+.monaco-diff-editor .line-insert {
+    -webkit-user-select: none;
+    user-select: none;
+}

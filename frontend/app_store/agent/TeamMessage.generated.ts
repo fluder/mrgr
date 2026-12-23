@@ -4,6 +4,8 @@
 import { AttachmentData } from "./Attachment.generated";
 import { ContextRefData } from "./ContextRef.generated";
 import { ReactionData } from "./Reaction.generated";
+import { KbChangeData } from "./KbChange.generated";
+import { ReminderChangeData } from "./ReminderChange.generated";
 
 // Plain nested model, not @observable -- never stamped with _entity_class_name
 // at runtime, so wrapEntity() can't turn this into a Store. Data shape only.
@@ -24,4 +26,6 @@ export interface TeamMessageData {
     context_files: string[];
     context_refs: ContextRefData[];
     reactions: ReactionData[];
+    kb: KbChangeData | null;
+    reminder: ReminderChangeData | null;
 }

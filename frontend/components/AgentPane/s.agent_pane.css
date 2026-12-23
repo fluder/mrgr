@@ -32,7 +32,8 @@
     flex-direction: row;
     align-items: stretch;
     gap: 1px;
-    border-bottom: 1px solid var(--color-border);
+    /* The bar line is an inset shadow (not a border) so the active tab's 2px underline sits on it, not above it */
+    box-shadow: inset 0 -1px 0 var(--color-border);
     background-color: var(--color-bg);
     padding: 0; /* sticky start/end children must touch the edges */
     min-height: 2.375rem;
@@ -215,6 +216,7 @@
     z-index: 2;
     width: 0;
     box-shadow: 12px 0 14px 8px var(--color-bg);
+    clip-path: inset(0 -40px 1px 0); /* keep the bar's bottom line (inset shadow) unfaded */
 }
 
 .agent_pane__tabs--fade_end .agent_pane__tab_new::before {
@@ -326,6 +328,7 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
+    padding-bottom: var(--vkb-overlap, 0px);  /* the on-screen keyboard covers the bottom of the list */
 }
 
 .agent_pane__timeline_strip {
@@ -347,91 +350,13 @@
     flex-direction: column;
 }
 
-.agent_pane__scroll_btn {
-    position: absolute;
-    bottom: 0.75rem;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 0.1875rem 0.75rem;
-    background-color: var(--color-bg);
-    border: 1px solid var(--color-border);
-    border-radius: 0.75rem;
-    font-size: 0.8125rem;
-    color: var(--color-text-muted);
-    cursor: pointer;
-    opacity: 0.85;
-    transition: opacity 0.1s;
-    z-index: 1;
-    white-space: nowrap;
-    user-select: none;
-}
-
-@media (pointer: fine) {
-    .agent_pane__scroll_btn:hover {
-        opacity: 1;
-    }
-}
-
 .agent_pane__timeline_wrap:has(.agent_pane__prompt_banner--bottom) .agent_pane__scroll_btn {
     bottom: calc(0.75rem + 2.1875rem);
 }
 
-.agent_pane__timeline {
-    flex: 1;
-    min-height: 0;
-    overflow-x: hidden;
-    padding: 0.625rem 0;
-    scrollbar-width: none;  /* the thin bar is drawn by RowScrollbar (thumb by row position) */
-}
-.agent_pane__timeline::-webkit-scrollbar {
-    display: none;
-}
-.row_scrollbar {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 0.75rem;
-    z-index: 1;
-    touch-action: none;
-}
-.row_scrollbar__thumb {
-    --row_scrollbar_t: 0;
-    --row_scrollbar_size: 10%;
-    position: absolute;
-    right: 0.125rem;
-    width: 0.5rem;
-    height: max(1.75rem, var(--row_scrollbar_size));
-    top: calc((100% - max(1.75rem, var(--row_scrollbar_size))) * var(--row_scrollbar_t));
-    border-radius: 0.5rem;
-    background-color: var(--color-text-muted);
-    opacity: 0;
-    touch-action: none;
-    cursor: default;
-}
-/* like the native overlay bar: visible while the list is hovered, stronger on the thumb; on touch screens always faint */
-.agent_pane__timeline_wrap:hover .row_scrollbar__thumb,
-.agent_pane__timeline_host:hover .row_scrollbar__thumb {
+/* the chat's scrollbar also shows while the pointer is over what lies on top of the list (banners, waiting messages) */
+.agent_pane__timeline_wrap:hover .row_scrollbar__thumb {
     opacity: 0.35;
-}
-.row_scrollbar__thumb:hover,
-.row_scrollbar__thumb:active {
-    opacity: 0.7 !important;
-}
-@media (hover: none) {
-    .row_scrollbar__thumb {
-        opacity: 0.3;
-    }
-}
-
-.agent_pane__timeline_host {
-    flex: 1;
-    min-height: 0;
-    position: relative;
-}
-
-.agent_pane__timeline_row {
-    padding-bottom: 0.5625rem;
 }
 
 .agent_pane__item {

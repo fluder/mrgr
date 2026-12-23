@@ -6,7 +6,7 @@ working in the task's folder; its `mrgr` CLI acts as the member, `mrgr worktree`
 The member's queue says what its doer does: items run one at a time, in the order added; the
 doer ends an item with `mrgr submit`, the result reaches the talker as a task event.
 
-Continue or fresh (spec 1.3): see `_doer_session`. A paused doer has no process; its next item
+Continue or fresh: see `_doer_session`. A paused doer has no process; its next item
 resumes its ACP session in a new one (session/resume: the harness's transcripts stay in the
 agent's home, not hidden in the jail). Idle longer than the idle-restart setting, rotated, reset, or a failed
 resume: a fresh session with the doer seed."""
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 SYSTEM = "mrgr"
 SUBMIT_REMINDERS = 2    # turns that end without `mrgr submit` are reminded this many times
 KEEP_FINISHED = 200     # finished items kept in queue.json (the UI lists the latest ones)
-GENERIC = "generic"     # the member's builtin task (spec 3.5): not on the board, no hand-in, scratch folder
+GENERIC = "generic"     # the member's builtin task: not on the board, no hand-in, scratch folder
 
 
 def _entry(event: str, text: str) -> dict:
@@ -60,18 +60,18 @@ class QueueItem(BaseModel):
     session_id: str = ""           # the doer session it ran in
     fresh: bool = False            # it started a fresh doer session (seeded), else continued one
     result: str = ""               # the doer's submit text (or why it ended without one)
-    priority: int = 0              # higher runs first; equal ones in the order added (spec 2.2)
-    jump: bool = False             # added / moved with --break: runs next, before any priority (2.3)
-    interrupted_at: str = ""       # its turn was broken: the next start continues it (2.4.1)
+    priority: int = 0              # higher runs first; equal ones in the order added
+    jump: bool = False             # added / moved with --break: runs next, before any priority
+    interrupted_at: str = ""       # its turn was broken: the next start continues it
     breaks: int = 0                # how many times its turn was broken
-    # Hold (spec 2.6, 6.1): a held item doesn't start until the talker releases it.
+    # Hold: a held item doesn't start until the talker releases it.
     hold_reason: str = ""          # why it is held: the talker's reason, or the doer's question
     blocked: bool = False          # held by the doer's `submit --blocked` (else by the talker)
     question: str = ""             # the doer's last blocked text
     answer: str = ""               # the talker's release text, sent with the item's next start
     resume_blocked: bool = False   # released after a blocked submit: the answer goes into its session
     history: list[dict] = Field(default_factory=list)  # {at, event, text}: held / blocked / released
-    kb: list[str] = Field(default_factory=list)  # KB entry ids the talker attached (spec 5.7.2)
+    kb: list[str] = Field(default_factory=list)  # KB entry ids the talker attached
     # Files the talker gave with `queue add|release --file` (attachments.py store); the doer gets
     # read-only copies in its task folder's inbox/<item-id>/ (ignored there: never handed in).
     files: list[Attachment] = Field(default_factory=list)
@@ -87,7 +87,7 @@ class _DoerRuntime:
         self.fresh_next = False        # rotation due: the next item starts a fresh session
         self.reminders = 0             # submit reminders sent for the running item
         self.note_seen = ""            # note_at of the task note this session last got (or wrote)
-        self.kb_sent: set[str] = set() # KB entries this session already got (5.7.6: each once)
+        self.kb_sent: set[str] = set() # KB entries this session already got (each once)
         self.kb_pending: list[str] = []  # attached to its running item: go with its next prompt
         self.folder_clean = False      # generic: its folder was just reset, the next fresh start needn't do it again
         self.item = ""                 # the item its turns work for (usage), from the item's start until a turn
@@ -151,7 +151,7 @@ class DoerOps:
 
     @ui_exposed
     async def queue_priority(self, member_id: str, item_id: str, priority: int, brk: bool = False) -> str:
-        """`mrgr queue priority <item> <N> [--break]` (spec 2.2, 2.3)."""
+        """`mrgr queue priority <item> <N> [--break]`."""
         item = self._item(member_id, item_id)
         if item.state not in ("queued", "running"):
             raise ValueError(f"item {item.id} is already {item.state}")
@@ -173,7 +173,7 @@ class DoerOps:
 
     @ui_exposed
     async def queue_kb(self, member_id: str, item_id: str, ids: list[str], now: bool = False) -> str:
-        """`mrgr queue kb <item> <id>… [--now]` (5.7.2.1): more KB entries for an item. Not started:
+        """`mrgr queue kb <item> <id>… [--now]`: more KB entries for an item. Not started:
         they go with its start; running: with the doer's next prompt, or `--now` into the running
         turn."""
         item = self._item(member_id, item_id)
@@ -202,7 +202,7 @@ class DoerOps:
 
     @ui_exposed
     async def queue_hold(self, member_id: str, item_id: str, reason: str) -> str:
-        """`mrgr queue hold <item> "<reason>"`: the item doesn't start until released (6.1)."""
+        """`mrgr queue hold <item> "<reason>"`: the item doesn't start until released."""
         reason = (reason or "").strip()
         if not reason:
             raise ValueError("say why it is held: mrgr queue hold <item> \"<reason>\"")
@@ -220,7 +220,7 @@ class DoerOps:
     @ui_exposed
     async def queue_release(self, member_id: str, item_id: str, text: str, priority: Optional[int] = None,
                             brk: bool = False, files: Optional[list[str]] = None) -> str:
-        """`mrgr queue release <item> "<reason or answer>" [--priority=N] [--break]` (6.1, 2.6): the
+        """`mrgr queue release <item> "<reason or answer>" [--priority=N] [--break]`: the
         item may run again; the text goes to the doer with it."""
         text = (text or "").strip()
         item = self._item(member_id, item_id)
@@ -265,7 +265,7 @@ class DoerOps:
     async def submit(self, session_id: str, text: str, blocked: bool = False,
                      files: Optional[list[str]] = None) -> str:
         """`mrgr submit` from a doer: the running item is done, its result goes to the talker.
-        `--blocked`: it can't go on without an answer / access (2.6): the item is held with the
+        `--blocked`: it can't go on without an answer / access: the item is held with the
         doer's text, the talker gets the question, the doer takes the next item."""
         doer = self.doer_of_session(session_id)
         if doer is None:
@@ -383,7 +383,7 @@ class DoerOps:
 
     async def _doer_session(self, pm: "ProjectMember", task) -> tuple[AgentSession, bool]:
         """The doer session of (member, task) and whether it is fresh (needs the seed) or continues
-        its context. The one place that decides continue vs fresh (spec 1.3, 5.5): its process if it
+        its context. The one place that decides continue vs fresh: its process if it
         still runs, else a new process that resumes the session (ACP session/resume of the harness's
         transcript in the agent's home). Fresh (a new ACP session) when
         idle over the limit, rotated, reset, moved, its agent changed, or the resume failed."""
@@ -440,7 +440,7 @@ class DoerOps:
         rt.fresh_next = False
         session._acp_session_id = None  # the next process starts a new ACP session
         if task.id == GENERIC:
-            # 3.5.2: every fresh generic doer starts on a clean folder at the current branch.
+            # Every fresh generic doer starts on a clean folder at the current branch.
             if rt.folder_clean and session.cwd == folder:
                 rt.folder_clean = False
             else:
@@ -598,7 +598,7 @@ class DoerOps:
 
     def _follow_up(self, member_id: str, task_id: str) -> bool:
         """A new item on a task right after its doer submitted, with the session still warm: the
-        talker asks that doer more about its work (5.7.4, counted)."""
+        talker asks that doer more about its work (counted)."""
         mine = [i for i in self.queue if i.member == member_id and i.task == task_id]
         if not mine or mine[-1].state != "done":
             return False
@@ -623,7 +623,7 @@ class DoerOps:
         return min(queued, key=lambda p: self._rank(p[1], p[0]))[1] if queued else None
 
     async def _break_running(self, member_id: str, by_item: str) -> bool:
-        """Stop the doer's running item (spec 2.3, 2.4): it goes back into the queue with its own
+        """Stop the doer's running item: it goes back into the queue with its own
         priority and continues later where it was; the --break item is taken first."""
         running = next((i for i in self.queue if i.member == member_id and i.state == "running"), None)
         if running is None:
@@ -670,7 +670,7 @@ class DoerOps:
         self.create_task(self._run_doer(member_id))
 
     async def _run_doer(self, member_id: str) -> None:
-        """Start the member's next item, unless its doer works (one doer at a time, spec 1.4)."""
+        """Start the member's next item, unless its doer works (one doer at a time)."""
         if member_id in self._doer_starting:
             return
         try:
@@ -701,8 +701,8 @@ class DoerOps:
             rt.reminders = 0
             rt.item = item.id
             task = self._generic_task(member_id) if task.id == GENERIC else self._task(task.id)  # its note now
-            # The task note (3.3.1): in every seed; on a continued session only when it changed
-            # since this session last got (or wrote) it (5.5). The latest comments: seed only (5.6).
+            # The task note: in every seed; on a continued session only when it changed
+            # since this session last got (or wrote) it. The latest comments: seed only.
             note_changed = bool(task.note_at) and task.note_at != rt.note_seen
             comments, older = self._last_comments(task, member_id) if fresh and task.id != GENERIC else ([], 0)
             ctx = {"member": self._ctx(pm)["member"], "task": {"id": task.id, "title": task.title,
@@ -717,8 +717,8 @@ class DoerOps:
                                          if e.allows_worktree_deploy)}
             used: list[str] = []
             # Fresh: the seed with the item's own instruction (also for a broken item whose session
-            # went cold, 2.4.1); a continued broken item gets the short "interrupted" prompt.
-            # A released item (2.6): its answer goes with it. Blocked before and its session still
+            # went cold); a continued broken item gets the short "interrupted" prompt.
+            # A released item: its answer goes with it. Blocked before and its session still
             # warm: only the answer goes in (doer_released); cold: the seed with instruction,
             # question and answer; held by the talker before it ran: with the instruction.
             if fresh:
@@ -808,7 +808,7 @@ class DoerOps:
         self._log(member_id, "doer_turn_end", task=task_id, session_id=session.id, stop_reason=stop_reason or "",
                   interrupted=bool(interrupted), **size)
         if size["context_tokens"] > size["rotate_at"]:
-            rt.fresh_next = True  # rotation (1.8.3): its next item starts a fresh session with the seed
+            rt.fresh_next = True  # rotation: its next item starts a fresh session with the seed
             self._log(member_id, "doer_rotate_due", task=task_id, session_id=session.id)
         item = self._running_item(session.id)
         if item is not None:
@@ -856,7 +856,7 @@ class DoerOps:
         except Exception:
             logger.warning("team: doer usage record for %s failed", member_id, exc_info=True)
 
-    # -- the generic task (spec 3.5) --------------------------------------------------------
+    # -- the generic task ------------ -----------------------------------------------------
 
     def _generic_task(self, member_id: str):
         """The member's generic task: a task object of its own (not in `tasks`, so not on the board)."""

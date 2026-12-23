@@ -28,6 +28,8 @@ export interface BrowserSessionData {
     network_log: Record<string, unknown>[];
     console_log: Record<string, unknown>[];
     css_cursor: string;
+    focus_editable: boolean;
+    has_selection: boolean;
     name: string | null;
     attached_session_id: string | null;
     attached_label: string | null;
@@ -53,6 +55,8 @@ export class BrowserSessionStore {
     network_log: Record<string, unknown>[];
     console_log: Record<string, unknown>[];
     css_cursor: string;
+    focus_editable: boolean;
+    has_selection: boolean;
     name: string | null;
     attached_session_id: string | null;
     attached_label: string | null;
@@ -80,6 +84,8 @@ export class BrowserSessionStore {
         this.network_log = wrapEntity(data.network_log, transport, [...chainPath, "network_log"]);
         this.console_log = wrapEntity(data.console_log, transport, [...chainPath, "console_log"]);
         this.css_cursor = wrapEntity(data.css_cursor, transport, [...chainPath, "css_cursor"]);
+        this.focus_editable = wrapEntity(data.focus_editable, transport, [...chainPath, "focus_editable"]);
+        this.has_selection = wrapEntity(data.has_selection, transport, [...chainPath, "has_selection"]);
         this.name = wrapEntity(data.name, transport, [...chainPath, "name"]) ?? null;
         this.attached_session_id = wrapEntity(data.attached_session_id, transport, [...chainPath, "attached_session_id"]) ?? null;
         this.attached_label = wrapEntity(data.attached_label, transport, [...chainPath, "attached_label"]) ?? null;
@@ -102,6 +108,8 @@ export class BrowserSessionStore {
             network_log: observable,
             console_log: observable,
             css_cursor: observable,
+            focus_editable: observable,
+            has_selection: observable,
             name: observable,
             attached_session_id: observable,
             attached_label: observable,
@@ -180,6 +188,10 @@ export class BrowserSessionStore {
 
     async insert_text(text: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "insert_text", [text], {});
+    }
+
+    async get_clipboard(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "get_clipboard", [], {});
     }
 
     async screenshot(): Promise<any> {

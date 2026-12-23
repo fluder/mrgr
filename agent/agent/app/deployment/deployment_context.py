@@ -172,20 +172,20 @@ class DeploymentContext(Observable):
             cmd = jail_run.enter_command(jail_id, label)
             display_name = f"jail: {label}"
             shell = display_name
-        elif service_name and env_name:
+        elif service_name:
             env = next((e for e in self.envs.values() if e.name == env_name), None)
-            if env:
-                env._sync_engine_path()
-            if env and env._engine is not None:
-                try:
-                    vault = self._get_vault(env.vault_id)
-                    vault_data = await vault.resolve(env._engine.get_vault_requirements()) if vault else {"keys": {}, "files": {}}
-                    attach_info = await env._engine.get_attach_command(service_name, vault_data, env=env.engine_settings.get("env") or None)
-                    cmd = attach_info["cmd"]
-                    cwd = attach_info.get("cwd")
-                    shell = " ".join(cmd)
-                except Exception as e:
-                    logger.warning("get_attach_command failed for %s: %s", service_name, e)
+            if env is None:
+                raise ValueError(f"deployment environment {env_name!r} not found")
+            env._sync_engine_path()
+            if env._engine is None:
+                raise RuntimeError("Project files are not available yet (repository not opened)")
+            # An error goes to the caller: never a shell on the agent machine instead of the service's.
+            vault = self._get_vault(env.vault_id)
+            vault_data = await vault.resolve(env._engine.get_vault_requirements()) if vault else {"keys": {}, "files": {}}
+            attach_info = await env._engine.get_attach_command(service_name, vault_data, env=env.engine_settings.get("env") or None)
+            cmd = attach_info["cmd"]
+            cwd = attach_info.get("cwd")
+            shell = " ".join(cmd)
 
         terminal_session = TerminalSession(
             id=session_id, shell=shell, rows=24, cols=220,

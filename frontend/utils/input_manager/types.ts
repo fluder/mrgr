@@ -85,4 +85,6 @@ export interface BindingCondition {
 export interface Binding {
     condition: BindingCondition;
     actionId: string;          // 'componentName:actionName'
+    // Key bindings only: handled in the capture phase, before any element (e.g. the code editor) sees the key; the key is then consumed.
+    capture?: boolean;
 }

@@ -77,6 +77,7 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
                 content: leftPane,
                 controls: collapseToggle,
                 headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? <BranchSelect enableTechDebt /> : null,
+                headerClassName: !store.isLandscape && store.mobileAccordionIndex === 0 ? "branch_select_header" : undefined,
             },
             {
                 header: t("code_pane_editor"),

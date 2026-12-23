@@ -21,8 +21,8 @@ from agent.shared.types import Attachment, ContextRef, ContextRefType, IncomingI
 from agent.app import attachments as attachments_store
 from . import message_log, note_sections, settings_decl, storage
 from .catalog import TeamCatalog
-from .knowledge import KbEntry, KnowledgeOps
-from .reminders import Reminder, ReminderOps, item_event
+from .knowledge import KbChange, KbEntry, KnowledgeOps
+from .reminders import Reminder, ReminderChange, ReminderOps, item_event
 from .tasks import TaskOps, TeamTask
 from .doers import DoerOps, QueueItem
 from .timers import TimerOps
@@ -51,8 +51,9 @@ _TAIL = 50
 
 def in_member_chat(m: "TeamMessage", member_id: str) -> bool:
     """Whether the message shows in the user's chat with this member (direct messages both ways,
-    system messages about it, Telegram people talking to it)."""
-    return ((m.sender == USER and m.recipient == member_id) or (m.sender == member_id and m.recipient == USER)
+    system messages about it, Telegram people talking to it). Task events the user caused go to
+    the member only, not back to the user."""
+    return ((m.sender == USER and m.recipient == member_id and m.kind != "task_event") or (m.sender == member_id and m.recipient == USER)
             or (m.sender == SYSTEM and member_id in m.about)
             or (m.sender.startswith("tg:") and m.recipient == member_id)
             or (m.sender == member_id and m.recipient.startswith("tg:")))
@@ -117,7 +118,7 @@ class TeamMessage(BaseModel):
     state: str = "queued"         # queued | delivered | held | paused (a daily token limit is reached)
     read: bool = True             # messages to the user: seen in its chat
     about: list[str] = Field(default_factory=list)  # system messages: the members they concern
-    kind: str = "message"         # message | task_event | review | knowledge
+    kind: str = "message"         # message | task_event | review | knowledge | reminder
     task: Optional[str] = None
     event: Optional[str] = None   # task events: assigned, done, delivered, …
     urgent: bool = False          # sent with `mrgr msg send --urgent`: interrupts a running turn
@@ -125,6 +126,8 @@ class TeamMessage(BaseModel):
     context_files: list[str] = Field(default_factory=list)  # paths the user shared (references, no copies)
     context_refs: list[ContextRef] = Field(default_factory=list)  # terminals, browsers, services the user shared
     reactions: list[Reaction] = Field(default_factory=list)  # one per (by, emoji); `mrgr msg react` or the UI
+    kb: Optional[KbChange] = None               # knowledge lines: the change they show
+    reminder: Optional[ReminderChange] = None   # reminder lines: the same
 
 
 class ProjectMember(Observable):
@@ -139,13 +142,14 @@ class ProjectMember(Observable):
     next_reminder_at: str = ""    # UTC ISO of its next timed reminder ("" = none), see timers.py
     next_reminder_text: str = ""  # its first characters
     unread: int = 0               # its messages to the user, not seen yet
+    chat: list[str] = Field(default_factory=list)  # ids of the messages its chat shows, oldest first
     last_rotation: Optional[str] = None
     active_task: Optional[str] = None
     doer_task: Optional[str] = None  # the task of its doer's running item (set in DoerOps._put_item), None if none
     # Its agent's own memory: hidden (in its jail) | unknown (agent not in memory_paths.json) |
     # no_jail (sessions run without a sandbox); see AgentSession._member_memory.
     memory_isolation: str = ""
-    doer_sessions_listed: int = 5  # finished doer sessions in its Doer view (setting, spec 8.3)
+    doer_sessions_listed: int = 5  # finished doer sessions in its Doer view (setting)
     # What its jail hides (home-relative, "~/..."; folders end with "/").
     memory_hidden: list[str] = Field(default_factory=list)
     # Its Telegram bot here (telegram.py): the token only as a mask, and who may use it.
@@ -211,7 +215,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
     branch: Optional[str] = None
     settings: TeamSettings = Field(default_factory=TeamSettings)
     members: list[ProjectMember] = Field(default_factory=list)
-    # Sent to the UI: the last CHAT_SHOWN messages of each member chat (see in_member_chat) and the
+    # Sent to the UI: the messages of each member chat (ProjectMember.chat has their ids) and the
     # paused ones (counted per member). The server reads all_messages (the in-memory tail) and
     # changes them through _add / _update_messages (then _persist_messages).
     messages: list[TeamMessage] = Field(default_factory=list)
@@ -222,7 +226,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
     budget: BudgetStatus = Field(default_factory=BudgetStatus)        # today's limited budgets (budget.py)
     telegram_people: dict[str, str] = Field(default_factory=dict)   # "tg:<id>" -> their Telegram name
     queue: list[QueueItem] = Field(default_factory=list)              # members' doer items (doers.py)
-    # Per member: is learning happening (spec 5.7.6)? items done / blocked, follow-up items asked
+    # Per member: is learning happening? items done / blocked, follow-up items asked
     # of a doer after its submit, KB entries saved by the talker, KB entries sent to doers.
     doer_stats: dict[str, dict[str, int]] = Field(default_factory=dict)
 
@@ -252,6 +256,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
     _timers: dict = PrivateAttr(default_factory=dict)         # member_id -> [Timer] (timers.py)
     _timer_task: Any = PrivateAttr(default=None)
     _timer_wake: Any = PrivateAttr(default=None)
+    _task_index: Any = PrivateAttr(default=None)              # (tasks' id/title/description, Bm25) for task search
     _doers: dict = PrivateAttr(default_factory=dict)          # member_id -> {task id: doer session id}
     _doer_runtime: dict = PrivateAttr(default_factory=dict)   # doer session id -> _DoerRuntime
     _doer_starting: set = PrivateAttr(default_factory=set)    # members whose next item is being started
@@ -311,7 +316,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 team.create_task(team._stop_and_forget(member_id))
                 continue
             if session.member_kind != "talker":
-                # Sessions from before the talker's jail (spec 1.7.1): run it in its own folder now.
+                # Sessions from before the talker's jail: run it in its own folder now.
                 session.member_kind = "talker"
                 team.create_task(team._make_talker(session))
             team._attach(member_id, session)
@@ -884,7 +889,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         """Refresh the UI's share: the last CHAT_SHOWN of each member chat and the paused ones."""
         keep: set[str] = {i for i in self._open if self._msgs[i].state == "paused"}
         for pm in self.members:
-            keep.update(list(self._tails.get(("chat", pm.member_id), ()))[-CHAT_SHOWN:])
+            chat = list(self._tails.get(("chat", pm.member_id), ()))[-CHAT_SHOWN:]
+            if pm.chat != chat:
+                pm.chat = chat
+            keep.update(chat)
         self.messages = [m for m in self._msgs.values() if m.id in keep]
 
     def _member(self, member_id: str) -> ProjectMember:
@@ -970,7 +978,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         session._self_turn_hook = self._on_self_turn
         session._self_turns_allowed = True  # a talker works in no worktree: its own turns are fine
         session._member_context = lambda mid=member_id: self._member_context(mid)
-        session._worktree_getter = _no_worktree  # a talker works in no worktree (spec 6.3): doers do
+        session._worktree_getter = _no_worktree  # a talker works in no worktree: doers do
         session._member_memory_hook = lambda info, mid=member_id: self._on_member_memory(mid, info)
         if session._member_memory_info:  # its engine started before the team was restored
             self._on_member_memory(member_id, session._member_memory_info)
@@ -1227,7 +1235,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                    read: bool = True, about: Optional[list[str]] = None, kind: str = "message",
                    task: Optional[str] = None, event: Optional[str] = None, urgent: bool = False,
                    files: Optional[list[str]] = None, at: str = "", context_files: Optional[list[str]] = None,
-                   context_refs: Optional[list[ContextRef]] = None) -> TeamMessage:
+                   context_refs: Optional[list[ContextRef]] = None, kb: Optional[KbChange] = None,
+                   reminder: Optional[ReminderChange] = None) -> TeamMessage:
         """`at`: the stamp to record (a task event's message carries its history entry's stamp);
         default now."""
         if state is None:
@@ -1239,7 +1248,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         msg = TeamMessage(id=msg_id, sender=sender, recipient=recipient, text=text, at=at or _now(),
                           state=state, read=read, about=about or [], kind=kind, task=task, event=event, urgent=urgent,
                           attachments=attached, context_files=[f for f in (context_files or []) if f],
-                          context_refs=context_refs or [])
+                          context_refs=context_refs or [], kb=kb, reminder=reminder)
         self._remember(msg)
         self._msg_records.append({"m": msg.model_dump()})
         self._ui_messages()
@@ -1873,7 +1882,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         return convo[-n:]
 
     def _seed_work(self, member_id: str) -> dict:
-        """Talker seed (spec 5.2): its queue in run order and the tasks it holds."""
+        """Talker seed: its queue in run order and the tasks it holds."""
         queue = [{"id": i.id, "task": i.task, "priority": i.priority,
                   "state": "blocked" if i.state == "held" and i.blocked else i.state,
                   "instruction": _cap(i.instruction, 200), "reason": _cap(i.hold_reason, 200)}

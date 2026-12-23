@@ -236,7 +236,7 @@ class AgentSession(Observable):
     @property
     def run_cwd(self) -> str:
         """The folder the agent process runs in. A talker's is its own empty folder inside the
-        member's folder: its jail holds nothing of the project (no task folders, spec 1.7.1); the
+        member's folder: its jail holds nothing of the project (no task folders); the
         files of messages it gets land there (inbox/)."""
         if self.member_kind == "talker" and self.cwd:
             return os.path.join(self.cwd, TALKER_DIR)

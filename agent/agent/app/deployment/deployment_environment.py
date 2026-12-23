@@ -245,6 +245,7 @@ class DeploymentEnvironment(Observable):
             source_path=recorded.get("path") if str(recorded.get("source", "")).startswith(WORKTREE_SOURCE_PREFIX) else None,
             build_worktree_engine=self._worktree_engine,
             get_branch_source=self._branch_source,
+            get_environment_name=lambda: self.name,
             on_source_changed=self._record_source,
             finish_notifier=self._finish_notifier,
         )

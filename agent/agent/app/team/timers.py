@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 from . import storage
+from .reminders import ReminderChange
 from agent.shared.exposure import ui_exposed
 
 NEXT_TEXT = 60          # characters of the next reminder shown in the UI
@@ -199,11 +200,14 @@ class TimerOps:
         await self._save_timers(member_id)
         self._log(member_id, "timer_set", timer=t.id, kind=kind, spec=spec, chars=len(text), by=t.created_by)
         self._arm_timers()
+        if t.created_by == member_id:
+            await self._timer_confirm(t, "added")
         return t
 
     @ui_exposed
     async def timer_switch(self, member_id: str, timer_id: str, on: bool) -> Timer:
         t = self._timer(member_id, timer_id)
+        changed = t.on != on
         if on:
             when = self._timer_next(t, _utcnow())
             if when is None:
@@ -214,6 +218,8 @@ class TimerOps:
         await self._save_timers(member_id)
         self._log(member_id, "timer_switch", timer=t.id, on=on)
         self._arm_timers()
+        if changed:
+            await self._timer_confirm(t, "turned on" if on else "turned off")
         return t
 
     @ui_exposed
@@ -222,6 +228,12 @@ class TimerOps:
         self._timers = {**self._timers, member_id: [x for x in self._timers.get(member_id, []) if x is not t]}
         await self._save_timers(member_id)
         self._log(member_id, "timer_removed", timer=t.id)
+        await self._timer_confirm(t, "removed")
+
+    async def _timer_confirm(self, t: Timer, action: str) -> None:
+        await self._reminder_confirm(t.member, ReminderChange(
+            action=action, by=t.member, type="timed", id=t.id, schedule=t.label(), on=t.on,
+            next_at="" if action == "removed" else t.next_at, text=t.text))
 
     @ui_exposed
     def timer_info(self, t: Timer) -> dict:

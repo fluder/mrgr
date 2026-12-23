@@ -5,8 +5,9 @@
     z-index: 1000;
     flex-direction: column;
     background: #0d0d0d;
-    /* Override VKB's activity-bar bottom offset — no activity bar in fullscreen modal */
-    --vkb-bottom: 0;
+    /* Override VKB's activity-bar bottom offset — no activity bar in fullscreen modal.
+       Keep the unit: the value goes into calc(), where a unitless 0 voids the whole `bottom`. */
+    --vkb-bottom: 0px;
     --accordion-bottom-headers: 0px;
     /* Contain the absolute-positioned mobile screens */
     overflow: hidden;

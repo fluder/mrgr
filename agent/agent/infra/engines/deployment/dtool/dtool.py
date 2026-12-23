@@ -46,9 +46,9 @@ class DToolDeploymentEngine(IDeploymentEngine):
         return {"returncode": code, "stdout": out, "stderr": err}
 
     async def get_attach_command(self, service: str, vault_data: dict, env: str | None = None) -> dict:
+        args = self._env_args(env) + ["attach", service]
         await self._sync(vault_data, env)
         d_bin = shutil.which("d") or "d"
-        args = self._env_args(env) + ["attach", service]
         return {"cmd": [d_bin] + args, "cwd": self.work_dir_for(self._project_dir, env)}
 
     def service_folders(self, service: str) -> list[str] | None:
@@ -65,15 +65,7 @@ class DToolDeploymentEngine(IDeploymentEngine):
         return [str(f) for f in folders]
 
     async def list_envs(self) -> list[str]:
-        # Envs are the stack's instance names (see deploy.stack.Stack.known_envs).
-        try:
-            stack = self._load_stack()
-        except (OSError, yaml.YAMLError):
-            return []
-        instances = stack.get("instances")
-        if not isinstance(instances, dict):
-            return []
-        return list(instances.keys())
+        return self._known_envs()
 
     async def list_services(self, vault_data: dict, env: str | None = None) -> list[tuple[str, str]]:
         code, out, err = await self._run(self._env_args(env) + ["list"], vault_data, env)
@@ -110,10 +102,11 @@ class DToolDeploymentEngine(IDeploymentEngine):
         return {"returncode": code, "stdout": out, "stderr": err}
 
     async def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None):
+        args = self._env_args(env) + ["deploy", *services, "--no-follow"]
         await self._sync(vault_data, env)
         d_bin = shutil.which("d") or "d"
         proc = await asyncio.create_subprocess_exec(
-            d_bin, *self._env_args(env), "deploy", *services, "--no-follow",
+            d_bin, *args,
             cwd=self.work_dir_for(self._project_dir, env),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -138,13 +131,13 @@ class DToolDeploymentEngine(IDeploymentEngine):
                 raise RuntimeError(f"deploy failed: exit code {proc.returncode}")
 
     async def stream_logs(self, services: list[str], vault_data: dict, lines: int = 100, follow: bool = False, env: str | None = None):
-        await self._sync(vault_data, env)
-        d_bin = shutil.which("d") or "d"
-        args = [d_bin, *self._env_args(env), "logs", *services, f"--tail={lines}"]
+        args = self._env_args(env) + ["logs", *services, f"--tail={lines}"]
         if not follow:
             args.append("--no-follow")
+        await self._sync(vault_data, env)
+        d_bin = shutil.which("d") or "d"
         proc = await asyncio.create_subprocess_exec(
-            *args,
+            d_bin, *args,
             cwd=self.work_dir_for(self._project_dir, env),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -166,7 +159,25 @@ class DToolDeploymentEngine(IDeploymentEngine):
                     await proc.wait()
 
     def _env_args(self, env: str | None) -> list[str]:
-        return [env] if env else []
+        # d without an env would pick one itself.
+        if not env:
+            raise ValueError("no env set in this environment settings")
+        # No list (unreadable or empty): d decides. d itself always knows "dev".
+        known = self._known_envs()
+        if known and env not in [*known, "dev"]:
+            raise ValueError(f"unknown environment {env!r} (known: {', '.join(map(str, known))})")
+        return [env]
+
+    def _known_envs(self) -> list[str]:
+        # Envs are the stack's instance names (see deploy.stack.Stack.known_envs).
+        try:
+            stack = self._load_stack()
+        except (OSError, ValueError, yaml.YAMLError):
+            return []
+        instances = stack.get("instances") if isinstance(stack, dict) else None
+        if not isinstance(instances, dict):
+            return []
+        return list(instances.keys())
 
     async def _sync(self, vault_data: dict, env: str | None) -> None:
         """Sync project_dir into env's work dir, then write vault files."""

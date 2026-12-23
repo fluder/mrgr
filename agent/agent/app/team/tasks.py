@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from common.tracing import traced
 import asyncio
+import difflib
 import logging
 import os
 import re
@@ -18,17 +19,29 @@ from agent.shared.types import Attachment
 from agent.shared.types.repository import chain_conflict_note
 
 from . import storage
+from .bm25 import Bm25, tokens
 from agent.shared.exposure import ui_exposed
 
 logger = logging.getLogger(__name__)
 
 USER = "user"
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_TAG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+_TAG_MAX = 24  # characters
 _FILE_REF = re.compile(r"\battachment:(\d+)\b")  # `attachment:N` in a text posted with files
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _tags(tags: list[str]) -> list[str]:
+    """The tags as typed, each once; a bad one is refused."""
+    bad = [x for x in tags if len(x) > _TAG_MAX or not _TAG.fullmatch(x)]
+    if bad:
+        raise ValueError(f"bad tag {bad[0]!r}: a tag has lower case letters, digits and '-' between them, "
+                         f"up to {_TAG_MAX} characters")
+    return list(dict.fromkeys(tags))
 
 
 def _age_text(seconds: float) -> str:
@@ -39,13 +52,18 @@ def _age_text(seconds: float) -> str:
     return f"{hours} h" if hours < 48 else f"{hours // 24} days"
 
 
+# Every task event kind (history entries, plus the comment edits that only notify). Each one but
+# the QUIET_EVENTS reaches the people involved and can carry a reminder (task.<event>).
+TASK_EVENTS = ("created", "assigned", "started", "comment", "comment_edited", "comment_removed", "transferred",
+               "done", "delivered", "withdrawn", "returned", "landed", "dropped", "restored", "rewritten", "merged",
+               "closed", "reopened", "paused", "resumed", "owner", "parent", "renamed", "described", "edited", "tagged")
+QUIET_EVENTS = ("rewritten", "tagged")
+
+
 class TaskEntry(BaseModel):
     at: str
     actor: str                    # member id, "user" or "mrgr"
-    event: str                    # created | assigned | started | comment | transferred | done |
-                                  # delivered | withdrawn | returned | landed | dropped | restored |
-                                  # rewritten | merged | closed | owner | described | edited |
-                                  # paused | resumed
+    event: str                    # one of TASK_EVENTS
     text: str = ""
     commits: list[str] = Field(default_factory=list)  # dropped: the commits, so they can be restored
     attachments: list[Attachment] = Field(default_factory=list)  # comment: its files (attachments.py store)
@@ -71,7 +89,7 @@ class TeamTask(BaseModel):
     # the history (the versions). The note below is the latest state of the work.
     description: str = ""
     attachments: list[Attachment] = Field(default_factory=list)  # the description's files (attachments.py store)
-    # Task note (spec 3.3.1): the important information about the work (state, findings, what is
+    # Task note: the important information about the work (state, findings, what is
     # left), written by whoever works on the task; a fresh doer of the task is seeded with it.
     note: str = ""
     note_at: str = ""
@@ -81,12 +99,20 @@ class TeamTask(BaseModel):
     paused: str = ""
     paused_at: str = ""
     paused_by: str = ""           # member id or "user"
+    # Comments by members the user has not seen yet (board badge); 0 once the user opens the task.
+    unread_comments: int = 0
+    # A story shown without its tasks on the board (view state shared by everyone in the project).
+    collapsed: bool = False
+    # Free labels (`phone`, `perf`), in the order added; open and closed tasks.
+    tags: list[str] = Field(default_factory=list)
 
 
 # Who gets each event (besides watchers).
 def _recipients(task: TeamTask, event: str, extra: Optional[str] = None) -> list[str]:
     who: list[Optional[str]] = []
-    if event == "assigned":
+    if event == "created":
+        who = [task.owner]
+    elif event == "assigned":
         who = [task.assignee, task.holder if task.holder != task.assignee else None]
     elif event == "started":
         who = [task.owner]
@@ -169,6 +195,15 @@ class TaskOps:
         await self._task_event(task, "assigned", actor, note)
 
     @ui_exposed
+    async def task_collapse(self, task_id: str, collapsed: bool) -> None:
+        """Show or hide a story's tasks on the board. View state: no history entry, no event."""
+        task = self._task(task_id)
+        if task.collapsed == collapsed:
+            return
+        self._put_task(task.model_copy(update={"collapsed": collapsed}))
+        await self._save_tasks()
+
+    @ui_exposed
     async def task_done(self, member_id: str, task_id: str, note: str = "", hand_back: bool = False) -> str:
         task = self._task(task_id)
         if member_id not in (task.holder, task.assignee):
@@ -246,7 +281,11 @@ class TaskOps:
         else:
             kept = [a for a in entry.attachments if f"attachment:{a.id}" in text]
             history[i] = entry.model_copy(update={"text": text, "attachments": kept, "edited_at": at})
-        task = task.model_copy(update={"history": history})
+        update: dict = {"history": history}
+        if remove and actor != USER and task.unread_comments:
+            # the removed comment is the latest one: unread when any member comment is
+            update["unread_comments"] = task.unread_comments - 1
+        task = task.model_copy(update=update)
         self._put_task(task)
         await self._save_tasks()
         event = "comment_removed" if remove else "comment_edited"
@@ -286,7 +325,7 @@ class TaskOps:
 
     @ui_exposed
     async def task_note_write(self, actor: str, task_id: str, text: str, doer_session: str = "") -> str:
-        """`mrgr task note <task> "<text>"`: replaces the task's note (spec 3.3.1). The member that
+        """`mrgr task note <task> "<text>"`: replaces the task's note. The member that
         holds the task (talker or doer), its owner or the user write it; the generic task's note is
         its member's own."""
         task = self._note_task(actor, task_id)
@@ -321,6 +360,22 @@ class TaskOps:
         self._put_task(task)
         await self._save_tasks()
         await self._task_event(task, "renamed", actor, f"{old!r} -> {title!r}")
+
+    @ui_exposed
+    async def task_tag(self, actor: str, task_id: str, tags: list[str], remove: bool = False) -> None:
+        """`mrgr task tag <task> <tag>...` / `--remove` (and the UI, as "user"): adds or removes tags of an
+        open or closed task; whoever may rename a task may. One quiet history entry, none when nothing changes."""
+        task = self._task(task_id)
+        tags = _tags(tags)
+        if not tags:
+            raise ValueError("no tags given")
+        changed = [x for x in tags if (x in task.tags) == remove]
+        if not changed:
+            return
+        kept = [x for x in task.tags if x not in changed]
+        task = task.model_copy(update={"tags": kept if remove else kept + changed})
+        self._put_task(task)
+        await self._task_event(task, "tagged", actor, f"{'removed' if remove else 'added'} {', '.join(changed)}", quiet=True)
 
     async def task_set_description(self, actor: str, task_id: str, text: str, files: Optional[list[str]] = None) -> None:
         """`mrgr task description <task> "<text>"` (and the UI): sets or replaces the description of an
@@ -629,7 +684,7 @@ class TaskOps:
             "holder": self._party_name(task.holder) if task.holder else "", "delivered": task.delivered,
             "closed": task.closed, "watchers": [self._party_name(w) for w in task.watchers],
             "folder": self._worktree_path(task) if task.holder else "",
-            "description": task.description, "created_at": task.created_at,
+            "description": task.description, "created_at": task.created_at, "tags": task.tags,
             "note": task.note, "note_at": task.note_at, "note_by": self._party_name(task.note_by) if task.note_by else "",
             "paused": task.paused, "paused_at": task.paused_at,
             "paused_by": self._party_name(task.paused_by) if task.paused_by else "",
@@ -689,6 +744,14 @@ class TaskOps:
         """`attachments`: images uploaded via Project.begin_attachment, referenced in the text as
         attachment:N (N = 1-based place)."""
         await self._task_comment(USER, task_id, text, attachments)
+
+    @ui_exposed
+    async def ui_mark_task_seen(self, task_id: str) -> None:
+        """The user opened the task: its comments are seen (the board badge goes)."""
+        task = self._task(task_id)
+        if task.unread_comments:
+            self._put_task(task.model_copy(update={"unread_comments": 0}))
+            await self._save_tasks()
 
     @ui_exposed
     async def ui_close_task(self, task_id: str, note: str = "") -> None:
@@ -771,15 +834,48 @@ class TaskOps:
     def _task_of_worktree(self, wt_id: str) -> Optional[TeamTask]:
         return next((t for t in self.tasks if t.worktree == wt_id), None)
 
+    def _task_similar(self, query: str) -> list[tuple[float, TeamTask]]:
+        """All tasks (open and closed) that share words with `query`, most similar first (BM25 over
+        id, title and description; about 1.0 = the same words). The index lives in memory and is rebuilt
+        on the first search after a task's id, title or description changed."""
+        key = tuple((t.id, t.title, t.description) for t in self.tasks)
+        if self._task_index is None or self._task_index[0] != key:
+            self._task_index = (key, Bm25({t.id: f"{t.id} {t.title} {t.description}" for t in self.tasks}))
+        by_id = {t.id: t for t in self.tasks}
+        found = self._task_index[1].similarity(query)
+        return sorted(((s, by_id[i]) for i, s in found.items()), key=lambda x: -x[0])
+
+    def _task_search(self, query: str) -> list[tuple[float, TeamTask]]:
+        """`mrgr task search`: tasks whose tags have every word of `query` first (all of them), then
+        those that share words with it, most similar first (15 at most). A tag's parts count as words."""
+        words = set((query or "").lower().split())
+        score = {t.id: s for s, t in self._task_similar(query)}
+        found = [(len(words & {w for x in t.tags for w in (x, *x.split("-"))}), score.get(t.id, 0.0), t)
+                 for t in self.tasks]
+        found = sorted((f for f in found if f[0] or f[1]), key=lambda f: (f[0] < len(words), -f[1]))
+        tagged = sum(f[0] == len(words) for f in found)
+        return [(s, t) for _, s, t in found[:max(15, tagged)]]
+
+    def _similar_tags(self, tag: str) -> list[str]:
+        """Tags in use that look like `tag` (a common word or close spelling); [] when `tag` itself is in use."""
+        used = sorted({x for t in self.tasks for x in t.tags})
+        if tag in used:
+            return []
+        close = difflib.get_close_matches(tag, used, n=5)
+        return (close + [x for x in used if x not in close and set(tokens(x)) & set(tokens(tag))])[:5]
+
     async def _task_event(self, task: TeamTask, event: str, actor: str, text: str = "",
                           extra: Optional[str] = None, commits: Optional[list[str]] = None,
                           quiet: bool = False, attachments: Optional[list[Attachment]] = None) -> TeamTask:
         """Record an event in the task's history and (unless quiet) put it into the inboxes of the
         people involved."""
         at = _now()  # the history entry and its inbox messages carry the same stamp
-        task = task.model_copy(update={"history": [*task.history, TaskEntry(at=at, actor=actor, event=event, text=text,
-                                                                             commits=list(commits or []),
-                                                                             attachments=list(attachments or []))]})
+        update: dict = {"history": [*task.history, TaskEntry(at=at, actor=actor, event=event, text=text,
+                                                             commits=list(commits or []),
+                                                             attachments=list(attachments or []))]}
+        if event == "comment" and actor != USER:
+            update["unread_comments"] = task.unread_comments + 1
+        task = task.model_copy(update=update)
         self._put_task(task)
         await self._save_tasks()
         if quiet:
@@ -814,9 +910,11 @@ class TaskOps:
 
     async def _task_new(self, actor: str, task_id: str, title: str = "", ref: str = "",
                         parent: Optional[str] = None, description: str = "",
-                        files: Optional[list[str]] = None, note: str = "") -> TeamTask:
+                        files: Optional[list[str]] = None, note: str = "",
+                        tags: Optional[list[str]] = None) -> TeamTask:
         """`files`: attachment ids of the description (`mrgr task new --file`); `note`: kept in the
         task's history."""
+        tags = _tags(tags or [])
         task_id = (task_id or "").strip()
         if not task_id:
             task_id = str(1 + max([int(t.id) for t in self.tasks if t.id.isdigit()] or [0]))
@@ -833,7 +931,7 @@ class TaskOps:
             raise ValueError("files go with the description: give --description too")
         description, attached = await self._post_files(actor, (description or "").strip(), files)
         task = TeamTask(id=task_id, title=title or "", ref=ref or "", parent=parent or None, owner=actor,
-                        created_at=_now(), description=description, attachments=attached)
+                        created_at=_now(), description=description, attachments=attached, tags=tags)
         self.tasks = [*self.tasks, task]
         return await self._task_event(task, "created", actor, (note or "").strip())
 
@@ -843,7 +941,7 @@ class TaskOps:
         if not text:
             raise ValueError("empty comment")
         if (task_id or "").strip() == "generic":
-            raise ValueError("comments are disabled on the generic task (spec 3.5): "
+            raise ValueError("comments are disabled on the generic task: "
                              "keep what matters in its note (`mrgr task note generic \"…\"`)")
         task = self._task(task_id)
         text, attached = await self._post_files(actor, text, files, task)
@@ -949,7 +1047,7 @@ class TaskOps:
         self._active[member_id] = task.id if task else None
 
     async def _apply_active(self, member_id: str) -> None:
-        """The talker never has an active task (spec 6.3: no `task start` / `switch`, and its jail
+        """The talker never has an active task (no `task start` / `switch`, and its jail
         holds no task folder): only doers work in task worktrees (doers.py)."""
         pm = self._member(member_id)
         if not pm.session_id:

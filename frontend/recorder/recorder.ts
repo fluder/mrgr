@@ -35,7 +35,9 @@ interface Batch {
 
 // Elements whose subtree is replaced by an empty placeholder (never recorded): terminals
 // and the vault (its tree, its editor panes, its modal). Components add the
-// `rr-block` class for the vault editor panes; the selectors cover the rest.
+// `rr-block` class for the editor panes that may show vault content (on a new node only,
+// never toggled: rrweb keeps recording changes of nodes it already has); the selectors
+// cover the rest.
 const BLOCK_SELECTOR = ".xterm, .terminal_modal, .vault_browser, [class*=\"configure_vault_modal\"]";
 // Text of these is recorded as asterisks.
 const MASK_TEXT_SELECTOR = ".rr-mask";
@@ -48,7 +50,7 @@ let sessionToken: string | null = null;
 let recordingInstanceId = "";
 let startedAt = 0;
 let seq = 0;
-// Token the server answered 401 to: nothing is recorded or sent until the token changes.
+// Token the server answered 401 or 403 to: nothing is recorded or sent until the token changes.
 let rejectedToken: string | null = null;
 let buffer: eventWithTime[] = [];
 let bufferBytes = 0;
@@ -125,14 +127,15 @@ async function pump(url: string): Promise<void> {
                 status = 0;
             }
             if (status === 507 || (status === 413 && errorCode === "session_too_large")) { stopSending(); return; }
-            if (status === 401) {
-                // The token is not accepted: drop everything, no retries until it changes.
+            if (status === 401 || status === 403) {
+                // The token is not accepted (401) or its account doesn't record (403): drop everything, no retries
+                // until it changes.
                 rejectedToken = token;
                 queue.length = 0;
                 buffer = [];
                 bufferBytes = 0;
                 pendingMark = undefined;
-                recorderStore.setSendFailed(true);
+                recorderStore.setSendFailed(status === 401);
                 return;
             }
             const retry = status === 0 || status === 500 || status === 429 || status === 502 || status === 503 || status === 504;
@@ -241,11 +244,24 @@ function errorInfo(value: unknown): { message: string; stack?: string } {
     return { message: String(value) };
 }
 
-/** Starts recording when the deployment config enables it; otherwise does nothing. */
+/** Whether the server records this account (it may record only some accounts); false when it can't be asked. */
+async function accountRecords(url: string): Promise<boolean> {
+    const token = localStorage.getItem("token");
+    try {
+        const res = await fetch(url, { headers: token ? { Authorization: "Bearer " + token } : {} });
+        return res.ok && (await res.json())?.record === true;
+    } catch {
+        return false;
+    }
+}
+
+/** Starts recording when the deployment config enables it and the server records this account; otherwise does
+ * nothing. */
 export async function startRecorder(): Promise<void> {
     const config = readRecorderConfig();
     if (!config || started) return;
     started = true;
+    if (!(await accountRecords(config.url))) return;
     const { record, EventType, IncrementalSource } = await import("rrweb");
     const getNode = (id: number) => record.mirror.getNode(id);
     newSession(localStorage.getItem("token"));
@@ -275,11 +291,35 @@ export async function startRecorder(): Promise<void> {
     window.addEventListener("error", e => addCustomEvent?.("tinyreplay/error", { ...errorInfo(e.error ?? e.message), source: e.filename ? `${e.filename}:${e.lineno}` : undefined }));
     window.addEventListener("unhandledrejection", e => addCustomEvent?.("tinyreplay/error", { ...errorInfo(e.reason), source: "unhandledrejection" }));
     // Test tools name a moment (`window.__replayMark("before save")`); replay cuts can be anchored on it.
-    (window as Window & { __replayMark?: (name: string) => void }).__replayMark =
-        name => addCustomEvent?.("mrgr/qa-mark", { name: String(name).slice(0, 200) });
+    (window as Window & { __replayMark?: (name: string) => void }).__replayMark = replayMark;
     window.addEventListener("pagehide", () => flush(config.url, true));
     setInterval(() => flush(config.url), FLUSH_INTERVAL_MS);
     recorderStore.setRecording(true);
+}
+
+/** Names this moment of the recording (`mark=<name>` anchors a share cut on it). */
+export function replayMark(name: string): void {
+    addCustomEvent?.("mrgr/qa-mark", { name: String(name).slice(0, 200) });
+}
+
+/** A share link (`/replay/k/s/<key>/`, no login) of this tab's whole recording, sent up to now; null on failure.
+ * With `around` the link is a cut anchored on the named mark (`from` / `to` are offsets from it, e.g. "-5s", "+5s"). */
+export async function createShare(title: string, around?: { mark: string; nth?: number; from?: string; to?: string }): Promise<string | null> {
+    const config = readRecorderConfig();
+    const token = localStorage.getItem("token");
+    if (!config || !token || !sessionId) return null;
+    flush(config.url);
+    await pump(config.url);
+    try {
+        const res = await fetch(config.url + "share/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify({ title: title.slice(0, 200), cuts: [around ? { recordingId: sessionId, ...around, mark: around.mark.slice(0, 200) } : { recordingId: sessionId }] }),
+        });
+        return res.ok ? String((await res.json()).url) : null;
+    } catch {
+        return null;
+    }
 }
 
 /** Adds a user mark (title + optional task id): sent with the next batch, which goes out now. */

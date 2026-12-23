@@ -13,6 +13,7 @@ from api_interface.schemas.proto import ObservableRpcEnvelopeSchema, MsgType
 from api_interface.ws_chunking import ChunkReassembler, PayloadTooLargeError, build_frames
 from common import log_preview as _log_preview
 from common.router import Router, missing_required_deps, resolve_deps
+from common.tracing import current_traceparent, remote_parent
 
 logger = logging.getLogger("services")
 
@@ -88,8 +89,10 @@ class ObservableRpcConnection:
         *,
         request_id: str | None = None,
         session_id: str | None = None,
+        traceparent: str | None = None,
     ) -> None:
-        for frame in build_frames(payload, msg_type, request_id=request_id, session_id=session_id):
+        for frame in build_frames(payload, msg_type, request_id=request_id, session_id=session_id,
+                                  traceparent=traceparent):
             await self.send_envelope(frame)
 
     async def send_change_event(self, data: dict | BaseModel, session_id: str | None = None) -> None:
@@ -119,7 +122,9 @@ class ObservableRpcConnection:
         self._pending[request_id] = queue
         data = payload.model_dump() if isinstance(payload, BaseModel) else payload
         try:
-            await self.send_frames(data, MsgType.request, request_id=request_id, session_id=session_id)
+            # The receiver's spans join the caller's trace (None, nothing sent, when tracing is off).
+            await self.send_frames(data, MsgType.request, request_id=request_id, session_id=session_id,
+                                   traceparent=current_traceparent())
             while True:
                 msg_type, item_payload = await queue.get()
                 yield msg_type, item_payload
@@ -251,6 +256,14 @@ class ObservableRpcConnection:
         return handled
 
     async def _dispatch_and_reply(self, envelope: ObservableRpcEnvelopeSchema, payload: dict) -> None:
+        if not envelope.traceparent:
+            await self._handle_request(envelope, payload)
+            return
+        # The sender's span (the last frame's traceparent) is the parent of the handler's spans.
+        with remote_parent(envelope.traceparent):
+            await self._handle_request(envelope, payload)
+
+    async def _handle_request(self, envelope: ObservableRpcEnvelopeSchema, payload: dict) -> None:
         req_type = envelope.req_type
         request_id = envelope.request_id
         session_id = envelope.session_id or self.session_id

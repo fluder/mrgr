@@ -41,10 +41,9 @@ export interface AccountSettings {
     agent_last_backend: string;
     agent_last_model: string;
     agent_last_effort: string;
-    // Agent pane team list (open / width in px) and Review submit mode; may be missing in older records.
+    // Agent pane team list (open / width in px); may be missing in older records.
     ui_team_list_open?: boolean;
     ui_team_list_width?: number;
-    review_submit_mode?: "uncommitted" | "commits";
     // User themes (built-in base + changed colours); theme_desktop / theme_mobile may hold a custom id. May be missing in older records.
     custom_themes?: CustomTheme[];
 }

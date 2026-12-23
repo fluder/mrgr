@@ -33,6 +33,10 @@ export const defaultBindings: Binding[] = [
     { condition: { eventType: 'key', chord: 'ctrl+3'        }, actionId: 'app:toggle-agent' },
     { condition: { eventType: 'key', chord: 'meta+3'        }, actionId: 'app:toggle-agent' },
 
+    // ── Replay debug (recorded accounts only; the action checks it) ──────────
+    { condition: { eventType: 'key', chord: 'ctrl+]'        }, actionId: 'replay-debug:add-mark', capture: true },
+    { condition: { eventType: 'key', chord: 'meta+]'        }, actionId: 'replay-debug:add-mark', capture: true },
+
     // ── BranchSelect ─────────────────────────────────────────────────────────
     { condition: { eventType: 'key', chord: 'escape', focusedComponent: 'branch-select' }, actionId: 'branch-select:close-dropdown' },
 

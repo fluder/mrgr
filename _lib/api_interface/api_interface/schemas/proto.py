@@ -21,3 +21,4 @@ class ObservableRpcEnvelopeSchema(BaseModel):
     chunk_id: str | None = None  # uuid, same across all frames of one logical message
     chunk_end: bool | None = None  # True on the last (or only) frame; False on intermediate frames
     data: str | None = None  # JSON-serialized payload (Any), or a 512 KB slice of it
+    traceparent: str | None = None  # W3C trace context of the sender's span, on request frames only; omitted when tracing is off

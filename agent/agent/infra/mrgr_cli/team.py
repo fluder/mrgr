@@ -257,7 +257,15 @@ def cmd_task(action: str, args: dict) -> None:
     if action in ("new", "start") and args.get("--description"):
         kw["description"] = args["--description"]
     if action == "new":
-        kw["no_story"] = bool(args.get("--no-story"))
+        kw["no_story"], kw["force"] = bool(args.get("--no-story")), bool(args.get("--force"))
+        if args.get("--tag"):
+            kw["tags"] = list(args["--tag"])
+    if action == "tag":
+        kw["tags"], kw["remove"] = list(args.get("<tags>") or []), bool(args.get("--remove"))
+    if action == "list":
+        kw["closed"] = bool(args.get("--closed"))
+    if action == "search":
+        kw["text"] = " ".join(args.get("<words>") or [])
     if action == "comment" and (args.get("--edit") or args.get("--remove")):
         kw["edit"], kw["remove"] = bool(args.get("--edit")), bool(args.get("--remove"))
     files = list(args.get("--file") or []) if action in ("new", "comment", "description") else []
@@ -280,19 +288,23 @@ def cmd_task(action: str, args: dict) -> None:
         print(f"Task note of {result['task']} (by {result.get('by') or '?'}, {result.get('at') or '?'}):")
         print(result["note"])
         return
-    if action == "list":
+    if action in ("list", "search"):
         if not result:
-            print("No open tasks.")
+            print("Nothing found." if action == "search" else "No tasks." if args.get("--closed") else "No open tasks.")
             return
         # The id is never cut (the column is as wide as the longest id); on a terminal the title is
-        # cut to the rest of the line instead.
+        # cut to the rest of the line instead. `search`: most similar first, with the score (about 1.0 = the same words).
         id_width = max(len("TASK"), *(len(t["id"]) + (2 if t.get("you_hold") else 0) for t in result))
-        print(f"  {'TASK':<{id_width}}  {'HOLDER':<12}  {'OWNER':<10}  {'STATE':<10}  TITLE")
+        score = "SCORE  " if action == "search" else ""
+        print(f"  {score}{'TASK':<{id_width}}  {'HOLDER':<12}  {'OWNER':<10}  {'STATE':<10}  TITLE")
         for t in result:
-            state = "paused" if t.get("paused") else "delivered" if t.get("delivered") else ("held" if t.get("holder") else "open")
+            state = "closed" if t.get("closed") else "paused" if t.get("paused") else "delivered" if t.get("delivered") \
+                else ("held" if t.get("holder") else "open")
             mark = " *" if t.get("you_hold") else ""
-            line = f"  {t['id'] + mark:<{id_width}}  {col(t.get('holder') or '-', 12)}  {col(t.get('owner') or '', 10)}  {col(state, 10)}  "
-            print(line + _fit(t.get("title") or "", len(line)))
+            line = (f"  {t['score']:<5.2f}  " if action == "search" else "  ") \
+                + f"{t['id'] + mark:<{id_width}}  {col(t.get('holder') or '-', 12)}  {col(t.get('owner') or '', 10)}  {col(state, 10)}  "
+            tags = f"[{', '.join(t['tags'])}] " if t.get("tags") else ""
+            print(line + _fit(tags + (t.get("title") or ""), len(line)))
         return
     if action == "dropped":
         if not result:
@@ -333,6 +345,8 @@ def cmd_task(action: str, args: dict) -> None:
             print(f"Ref:       {result['ref']}")
         if result.get("parent"):
             print(f"Parent:    {result['parent']}")
+        if result.get("tags"):
+            print(f"Tags:      {', '.join(result['tags'])}")
         if result.get("folder"):
             print(f"Folder:    {result['folder']}")
         print(f"State:     {'closed' if result.get('closed') else 'delivered' if result.get('delivered') else 'open'}")

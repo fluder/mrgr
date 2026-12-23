@@ -58,7 +58,7 @@ def ffmpeg_argv(display: str, width: int, height: int, framerate: int, bitrate: 
     return [
         "ffmpeg", "-loglevel", "warning",
         "-f", "x11grab",
-        "-video_size", f"{width}x{height}",
+        "-video_size", f"{width & ~1}x{height & ~1}",  # libx264 refuses odd sizes (375x667)
         "-framerate", str(framerate),
         "-draw_mouse", "0",
         "-i", display,

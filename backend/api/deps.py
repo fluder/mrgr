@@ -4,6 +4,7 @@ from fastapi import Header, Query, Depends, HTTPException
 
 from api.exceptions import UnauthorizedException
 from app.entities import Account
+from app.exceptions import Forbidden
 from app.services import AccountsService, LoginService, ProjectsService, FileEntriesService, DeploymentServicesService
 from deps import login_service_dep, projects_repo_dep, file_entries_repo_dep, deployment_services_repo_dep
 from infra.repositories import ProjectsRepository, FileEntriesRepository, DeploymentServicesRepository
@@ -19,7 +20,10 @@ async def account_required_dep(
     raw_token = token or (authorization.replace("Bearer ", "").strip() if authorization else None)
     if not raw_token:
         raise UnauthorizedException(message="Token is not specified")
-    account = await login.authenticate(raw_token)
+    try:
+        account = await login.authenticate(raw_token)
+    except Forbidden:
+        account = None
     if not account:
         raise UnauthorizedException(message="Token is invalid")
     return account

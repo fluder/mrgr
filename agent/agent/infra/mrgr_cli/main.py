@@ -65,9 +65,10 @@ Usage:
   mrgr notes append <section> [--] <text>...
   mrgr notes [show]
   mrgr inbox list
-  mrgr task list
+  mrgr task list [--closed]
+  mrgr task search <words>...
   mrgr task show <id> [--versions | --version=<n>]
-  mrgr task new <id> [--title=<t>] [--ref=<r>] [--parent=<p>] [--no-story] [--description=<d>] [--note=<n>] [--file=<path>]...
+  mrgr task new <id> [--title=<t>] [--ref=<r>] [--parent=<p>] [--no-story] [--description=<d>] [--note=<n>] [--tag=<t>]... [--file=<path>]... [--force]
   mrgr task start <id> [--title=<t>] [--ref=<r>] [--parent=<p>] [--description=<d>] [--note=<n>]
   mrgr task switch <id>
   mrgr task assign <id> <member> [--note=<n>]
@@ -82,6 +83,7 @@ Usage:
   mrgr task note <id> [--] [<text>...]
   mrgr task description <id> [--file=<path>]... [--] <text>...
   mrgr task rename <id> <title>
+  mrgr task tag <id> [--remove] <tags>...
   mrgr task close <id> [--note=<n>]
   mrgr task reopen <id> [--note=<n>]
   mrgr task pause <id> --note=<n>
@@ -203,6 +205,16 @@ Team members:
   `parent <id> <story>` puts a task into a story (`--none` takes it out; loops are refused).
   `new <id>` needs `--parent=<story>` (the story the task belongs to) or `--no-story` (a task
   outside any story, e.g. a story itself); without either, or with both, it is refused.
+  `new` is refused while a similar task exists (open or closed; its id and title against their
+  id, title and description; its story does not count): it lists them; look at them
+  (`show <id>`), and add `--force` only if yours is new work.
+  `list` shows open tasks, `list --closed` closed (landed) ones too; `search <words>` looks
+  through all tasks (id, title, description, tags; closed ones too, marked), most similar first;
+  tasks with the searched tag come before the others.
+  `tag <id> <tag>...` adds tags to a task, `tag <id> --remove <tag>...` removes them (open or closed
+  tasks, stories too; any member); `new … --tag=<t>` (repeatable) sets them at once. A tag has lower case
+  letters, digits and `-` between them, up to 24 characters; use one that exists where it fits (for a new
+  tag the output names similar ones). It writes a history line and notifies nobody.
   `new <id> --description=<d>` sets the task description: what the task is about (steps to
   reproduce, acceptance). `description <id> <text>` sets it or replaces it while the task is
   open (whoever may rename the task may); every version stays in the history (notes don't touch it).
@@ -243,12 +255,14 @@ Team members:
   questions to doers and KB entries saved / sent.
   `kb …` is your own knowledge in this project, kept across sessions:
   `add` saves a rule, preference, fact or experience (`--kind`), `--from-user` when it comes
-  from what the user told you (the user sees it confirmed in your chat); `--tag=send.user` /
+  from what the user told you (every change of your knowledge shows in your chat with the user); `--tag=send.user` /
   `--tag=send.member` (repeatable; on `update` the tags given replace the old ones, `--tag=` clears them)
   marks your send rules: they are shown in full when your first message of a turn to the user (or a
   Telegram person) / to a teammate is held as a draft. `reminder …` is your note
-  per event (task.<event>, review, message.user, message.member, cmd.<command>, idle.alert; the text of
-  idle.reflection replaces the instructions of your idle reflection), shown with that event as `Reminder (<event>): …`: `show <event>` prints it (read it
+  per event (task.<event>: every task event kind, e.g. task.created, task.assigned, task.started, task.comment,
+  task.delivered, task.landed, task.closed, plus task.submitted / task.blocked from your doer; review, message.user, message.member, cmd.<command>, idle.alert; the text of
+  idle.reflection replaces the instructions of your idle reflection), shown with that event as `Reminder (<event>): …` (your own task events: in the output of the
+  command that caused them, only when a note is set): `show <event>` prints it (read it
   before `set`: a note you haven't read in this session, or one changed since, is refused);
   `set <event> <text>` replaces it (empty text deletes it; max 500 characters by default, see `mrgr team settings`). Timed reminders wake
   you with a message from mrgr: `in 2h <text>` / `at "2026-11-20 10:00" <text>` (once), `every 30m <text>` /
@@ -591,8 +605,8 @@ def main() -> None:
                 break
 
     elif args["task"]:
-        for action in ("list", "show", "new", "start", "switch", "assign", "done", "own", "parent", "watch",
-                       "unwatch", "comment", "note", "description", "rename", "close", "reopen", "pause", "resume", "transfer", "deliver", "withdraw", "drop",
+        for action in ("list", "search", "show", "new", "start", "switch", "assign", "done", "own", "parent", "watch",
+                       "unwatch", "comment", "note", "description", "rename", "tag", "close", "reopen", "pause", "resume", "transfer", "deliver", "withdraw", "drop",
                        "describe", "squash", "split", "move", "dropped", "restore", "reset", "resolve"):
             if args[action]:
                 cmd_task(action, args)

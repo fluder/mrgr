@@ -229,7 +229,9 @@ export const CodeSection = container((props: {
     );
 
     const rightPane = (
-        <div className={"code_section__pane" + (appStore.state.vaultMode ? " rr-block" : "")}>
+        // Keyed: the recorder keeps following nodes it has already recorded, so `rr-block` only holds
+        // on a pane created with it; and a new pane without it is recorded whole right away.
+        <div key={store.isPaneBlocked ? "blocked" : "recorded"} className={"code_section__pane" + (store.isPaneBlocked ? " rr-block" : "")}>
             <Tabs
                 leftSlot={!store.isMobile ? <NavigationBar /> : undefined}
                 tabs={store.openTabs}

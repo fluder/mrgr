@@ -14,7 +14,7 @@ import type { QueueItemData } from "@/app_store/agent/QueueItem.generated";
 import type { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
 import { AttachmentDraft } from "./attachments/store";
 import type { AttachmentData } from "@/app_store/agent/Attachment.generated";
-import type { ListMemo } from "./c.TimelineList";
+import type { ListMemo } from "@/components/toolkit/VirtualList";
 import { appendQuote } from "./quote";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 
@@ -592,6 +592,7 @@ export class AgentPaneStore {
     }
 
     // Text may be empty when files are attached. Upload errors show on the draft and keep it.
+    // True once the message is sent; the member's chat then follows its end again.
     async sendMemberMessage(memberId: string) {
         const team = this.team;
         if (!team || !this.canSendMember(memberId)) return;
@@ -612,6 +613,8 @@ export class AgentPaneStore {
             runInAction(() => { this.changeMemberDraft(memberId, text); });
             throw e;
         }
+        this.listMemos.set(`${memberId}:chat`, { stuck: true, anchor: null });  // for a chat that is not open now
+        return true;
     }
 
     async sendPrompt() {

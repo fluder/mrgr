@@ -90,6 +90,7 @@ export class InputManager {
     // Attach all listeners to the document. Returns a cleanup function.
     attach(): () => void {
         document.addEventListener('keydown', this.onKeyDown);
+        document.addEventListener('keydown', this.onKeyDownCapture, { capture: true });
         // capture: true to see wheel events before Monaco's internal stopPropagation
         document.addEventListener('wheel', this.onWheel, { capture: true, passive: false });
         document.addEventListener('touchstart', this.onTouchStart, { passive: true });
@@ -121,6 +122,7 @@ export class InputManager {
 
         return () => {
             document.removeEventListener('keydown', this.onKeyDown);
+            document.removeEventListener('keydown', this.onKeyDownCapture, { capture: true });
             document.removeEventListener('wheel', this.onWheel, { capture: true });
             document.removeEventListener('touchstart', this.onTouchStart);
             document.removeEventListener('touchmove', this.onTouchMove);
@@ -167,11 +169,13 @@ export class InputManager {
         return true;
     }
 
-    private dispatchToBindings(event: AnyInputEvent, stack: string[]): boolean {
+    private dispatchToBindings(event: AnyInputEvent, stack: string[], capture = false): boolean {
+        // A capture binding counts only while its action is registered, so the key stays with the page otherwise.
+        const bindings = this.bindings.filter(b => !!b.capture === capture && (!capture || this.actions.has(b.actionId)));
         // Walk top (innermost) to bottom (outermost) — first level with a match wins,
         // but all bindings at that level fire (supports multiple actions per key).
         for (let i = stack.length - 1; i >= 0; i--) {
-            const matched = this.bindings.filter(
+            const matched = bindings.filter(
                 b => b.condition.focusedComponent === stack[i] && this.matchesCondition(b.condition, event)
             );
             if (matched.length > 0) {
@@ -180,7 +184,7 @@ export class InputManager {
             }
         }
         // Fall back to global bindings — all matching globals fire.
-        const globals = this.bindings.filter(b => !b.condition.focusedComponent && this.matchesCondition(b.condition, event));
+        const globals = bindings.filter(b => !b.condition.focusedComponent && this.matchesCondition(b.condition, event));
         if (globals.length > 0) {
             globals.forEach(b => this.actions.get(b.actionId)?.());
             return true;
@@ -378,6 +382,17 @@ export class InputManager {
         };
         this.emit(event);
         if (this.dispatchToBindings(event, this.focusStack)) e.preventDefault();
+    };
+
+    // Capture-phase bindings run before the focused element (a code editor binds some of the same keys) and consume the key.
+    private onKeyDownCapture = (e: KeyboardEvent) => {
+        if (['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) return;
+        if (!this.bindings.some(b => b.capture)) return;
+        const event: AnyInputEvent = { type: 'key', chord: this.buildChord(e), modifiers: this.modifiers(e), originalEvent: e };
+        if (this.dispatchToBindings(event, this.focusStack, true)) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
     };
 
     private onWheel = (e: WheelEvent) => {

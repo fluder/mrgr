@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { container } from "@/utils/mobx";
 import { VirtualKeyboardStore } from "./store";
 import { CursorDisplay } from "@/components/toolkit/CursorDisplay";
+import { setKeyboardTop } from "./overlay";
 import "./s.virtual_keyboard.css";
 
 
@@ -43,21 +44,24 @@ export const VirtualKeyboard = container((props: {
 
     // Notify parent of keyboard height so the editor can resize to avoid overlap.
     useEffect(() => {
-        if (!store.visible || !rootRef.current) {
-            store.onHeightChange?.(0);
-            return;
-        }
-        if (store.collapsed) {
+        if (!store.visible || !rootRef.current || store.collapsed) {
             store.onHeightChange?.(0);
             return;
         }
         const el = rootRef.current;
-        store.onHeightChange?.(el.offsetHeight);
-        const obs = new ResizeObserver(() => store.onHeightChange?.(el.offsetHeight));
+        const report = () => {
+            store.onHeightChange?.(el.offsetHeight);
+            setKeyboardTop(el.getBoundingClientRect().top);
+        };
+        report();
+        const obs = new ResizeObserver(report);
         obs.observe(el);
+        window.addEventListener("resize", report);
         return () => {
             obs.disconnect();
+            window.removeEventListener("resize", report);
             store.onHeightChange?.(0);
+            setKeyboardTop(null);
         };
     }, [store.visible, store.collapsed]);
 

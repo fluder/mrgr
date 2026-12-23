@@ -21,7 +21,7 @@ export const DashboardSection = container((props: {
             <div className="dashboard_section__inner">
                 <div className="dashboard_section__title">{t("dashboard_title")}</div>
                 {store.error && (
-                    <div className="dashboard_section__error" onClick={store.dismissError}>{store.error}</div>
+                    <div className="dashboard_section__error" onClick={() => { if (window.getSelection()?.isCollapsed ?? true) store.dismissError(); }}>{store.error}</div>
                 )}
                 <div className="dashboard_section__modes">
                     {([

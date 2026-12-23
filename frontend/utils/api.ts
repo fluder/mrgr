@@ -35,7 +35,9 @@ export async function performApiRequest(url: string, method: string, body?: any,
         throw new ApiError("Error reading json response");
     }
     if (response.status != 200) {
-        throw new ApiServerError(responseData?.message || "Server error", response.status);
+        // FastAPI puts the error text into "detail" (a list of objects for a request validation error).
+        const detail = responseData?.detail;
+        throw new ApiServerError(typeof detail === "string" ? detail : "Server error", response.status);
     }
     return responseData;
 }

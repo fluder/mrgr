@@ -1,6 +1,7 @@
 import { Icon } from "@/components/toolkit/Icon";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VList, VListHandle } from "virtua";
+import { useKeyboardOverlap } from "@/components/toolkit/VirtualKeyboard/overlay";
 import { container } from "@/utils/mobx";
 import { useSwipe } from "@/utils/swipe";
 import { TextInput } from "@/components/toolkit/TextInput";
@@ -9,12 +10,11 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { TabList, TAB_ACTIVE_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
 import { Split, SplitPane } from "@/components/toolkit/Split";
 import { AgentPaneStore, TEAM_LIST_MIN_PX } from "./store";
-import { TimelineItem, useFollowLastItem } from "./c.TimelineItem";
+import { TimelineItem } from "./c.TimelineItem";
 import { forgetItemOpen } from "./c.ItemOpen";
-import { RowScrollbar } from "./c.RowScrollbar";
+import { RowScrollbar, pinToBottom, useFollowLastItem, useHeldFront, useShiftOnTrim } from "@/components/toolkit/VirtualList";
 import { SelectionMenu } from "./c.SelectionMenu";
 import { PromptBanners } from "./c.PromptBanners";
-import { pinToBottom, useHeldFront, useShiftOnTrim } from "./c.TimelineList";
 import { SessionControls } from "./c.SessionControls";
 import { ActivityRing } from "./c.ActivityRing";
 import { MemberTabMark } from "./team/c.MemberState";
@@ -72,6 +72,7 @@ export const AgentPane = container((props: {
     const virtuosoRefs = useRef<Map<string, VListHandle>>(new Map());
     const inputAreaRef = useRef<HTMLDivElement>(null);
     const timelineStripRef = useRef<HTMLDivElement>(null);
+    useKeyboardOverlap(timelineStripRef);  // the list ends above the on-screen keyboard
     const [expandedItems, setExpandedItems] = useState<Map<string, Set<string>>>(new Map());  // event ids: rows shift when the oldest drops out
 
     // Rows dropped from the front of a capped history: virtua keeps the scroll position (`shift`) and the saved
@@ -205,7 +206,7 @@ export const AgentPane = container((props: {
         store.sendPrompt();
     };
 
-    useFollowLastItem(store.lastEventId, () => { if (store.isAtBottom) scrollToBottom(); });
+    useFollowLastItem(store.activeTabId ?? undefined, store.lastEventId, shownRows.get(store.activeTabId ?? "")?.length ?? 0, () => { if (store.isAtBottom) scrollToBottom(); });
 
     // Scroll a tab to its saved position (or the bottom).
     // virtua ignores scroll commands until it has measured something and sizes keep changing while it measures.
@@ -555,19 +556,19 @@ export const AgentPane = container((props: {
                                                 if (!handle) { virtuosoRefs.current.delete(tab.id); return; }
                                                 virtuosoRefs.current.set(tab.id, handle);
                                             }}
-                                            className="agent_pane__timeline"
+                                            className="virtual_list__scroller agent_pane__timeline"
                                             data={shifted.held.has(tab.id) ? sessionItems.slice(0, sessionItems.length - shifted.held.get(tab.id)!) : sessionItems}
                                             shift={shifted.has(tab.id)}
                                             bufferSize={TIMELINE_OVERSCAN_PX}
                                             onScroll={() => onTimelineScroll(tab.id)}
                                         >
-                                            {(item, index) => <div key={item.event_id} data-key={item.event_id} className="agent_pane__timeline_row">{renderItem(index, item)}</div>}
+                                            {(item, index) => <div key={item.event_id} data-key={item.event_id} className="virtual_list__row agent_pane__timeline_row">{renderItem(index, item)}</div>}
                                         </VList>
                                         <RowScrollbar getList={() => virtuosoRefs.current.get(tab.id) ?? null} count={sessionItems.length} onEnd={scrollToBottom} onDrag={(on) => { if (on) draggingTabs.current.add(tab.id); else draggingTabs.current.delete(tab.id); }} />
                                         {isActive && <WaitingMessages session={store.activeSession} />}
                                         {isActive && !store.isAtBottom && (
                                             <Clickable onClick={scrollToBottom}>
-                                                <button className="agent_pane__scroll_btn">↓</button>
+                                                <button className="virtual_list__scroll_btn agent_pane__scroll_btn">↓</button>
                                             </Clickable>
                                         )}
                                     </div>
@@ -577,7 +578,7 @@ export const AgentPane = container((props: {
                     </div>
                     <div className={`agent_pane__input_area${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`}
                          ref={inputAreaRef} {...fileDrop.handlers}>
-                        <div className="agent_pane__controls">
+                        <div className="agent_pane__controls" data-testid="agent-controls" data-streaming={store.isStreaming ? "true" : "false"}>
                             <SessionControls store={store} />
                             <Clickable onClick={() => store.toggleReadonlyMode()}>
                                 <button

@@ -43,7 +43,7 @@ class LoginService:
         try:
             account = await self.accounts.get_by_credentials(email, password)
         except NotFound:
-            raise Forbidden("Wrong credentials")
+            raise Forbidden("Wrong email or password")
         id_token = account.generate_token()
         await self.accounts.save_token(id_token)
         return account, id_token

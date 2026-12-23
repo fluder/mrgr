@@ -1,5 +1,5 @@
 {
-  "_about": "Where each ACP agent keeps its own memory, relative to its home: what a team member's jail hides (team PoC). A path ending in / is a folder (replaced by an empty folder that lives as long as the jail), any other path is a file (replaced by an empty, read-only file). Logins and settings are never listed: members share their agent's login. Agents that are not listed keep their memory (shown as such in the member's Knowledge view). Session transcripts are NOT hidden: doers continue their sessions by ACP session/resume, which reads them from the home (known gap: a member's shell can read the other sessions' transcripts; task harness-memory-registry). 'env': set for every member session (the harness's own memory switches, e.g. auto memory kept next to the transcripts). Add an agent when its memory locations are known; the files a member's agent writes in its home are the hint.",
+  "_about": "Where each ACP agent keeps its own memory, relative to its home: these paths are hidden in a team member's jail. A path ending in / is a folder (replaced by an empty folder that lives as long as the jail), any other path is a file (replaced by an empty, read-only file). Don't list logins or settings: members share their agent's login. Agents that are not listed keep their memory (shown as such in the member's Knowledge view). 'env': set for every member session (the agent's own memory switches). To add an agent, list the files and folders where it keeps its memory.",
   "agents": {
     "claude-acp": {
       "paths": [
@@ -8,7 +8,7 @@
         ".claude/CLAUDE.md"
       ],
       "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
-      "notes": "projects/ (not hidden): session transcripts (session/resume) and auto memory (projects/<cwd>/memory, switched off by env); agent-memory/: subagents' memory; CLAUDE.md: the user-level memory file. Account-level memory kept by the service itself can't be hidden this way."
+      "notes": "agent-memory/: subagents' memory; CLAUDE.md: the user-level memory file. projects/ is needed to resume a session, so don't list it; the auto memory in it (projects/<cwd>/memory) is switched off by env."
     },
     "codex-acp": {
       "paths": [
@@ -16,7 +16,7 @@
         ".codex/AGENTS.md",
         ".codex/history.jsonl"
       ],
-      "notes": "memories/: the memory feature; AGENTS.md: the user-level instructions file; history.jsonl: the prompt history. sessions/ (not hidden): resumable rollouts (session/resume; not checked on test, no Codex member there)."
+      "notes": "memories/: the memory feature; AGENTS.md: the user-level instructions file; history.jsonl: the prompt history. sessions/ is needed to resume a session, so don't list it."
     },
     "gemini": {
       "paths": [

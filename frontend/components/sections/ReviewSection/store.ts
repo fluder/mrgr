@@ -120,6 +120,7 @@ interface SubmitOpts { mode?: SubmitMode; squash?: boolean; description?: string
 export interface SubmitModalState {
     sessionId: string;
     option: SubmitOption;
+    mode: SubmitMode;
     squash: boolean;
     squashDescription: string | null;
     message: string;
@@ -145,6 +146,8 @@ export type ChangeStatus = "approved" | "rejected" | "conflict";
 
 export interface ReviewSessionGroup {
     id: string;
+    // The team task this delivery belongs to (its page opens from the header); none for a plain agent session.
+    taskId: string | null;
     title: string;
     closed: boolean;
     busy: boolean;
@@ -158,6 +161,7 @@ export interface ReviewSessionGroup {
     changes: ManagedRepositoryCommitStore[];
     // The delivery's combined diff (its base .. last handed-in change): each file once.
     files: RepositoryChangeStore[];
+    paths: string[];
     // Returned at the last submit; the agent is reworking them (section locked until it hands in).
     returned: ReturnedChangeStore[];
     // The user's decisions in the combined view (each file's final diff), kept apart from the per-change ones.
@@ -178,7 +182,12 @@ export interface RejectTarget {
 // Asking for changes without rejecting a file: a comment for the agent, the delivery goes back as it is.
 export class ReviewSectionStore {
     contextMenuStore = new ContextMenuStore();
-    monacoEditorStore = new MonacoEditorStore();
+    // One editor store per pane kind, as in the Code section (see CodeSectionStore).
+    _recordedEditorStore = new MonacoEditorStore();
+    _blockedEditorStore = new MonacoEditorStore();
+    get monacoEditorStore(): MonacoEditorStore {
+        return appStore.state.vaultMode ? this._blockedEditorStore : this._recordedEditorStore;
+    }
     techDebtDialogStore = new TechDebtDialogStore();
     openTabs: Tab[] = [];
     // Tabs were just restored from the project: the stale ones are closed once the changes are known.
@@ -218,6 +227,10 @@ export class ReviewSectionStore {
     reviewMode: ReviewMode | null = null;
     // "Show all" in the Agent changes header: also the deliveries that are not delivered (withdrawn).
     showAllSets: boolean = false;
+    // The search box under the Agent changes header: shown, its text, and focus due (once, on opening).
+    changeSearchOpen: boolean = false;
+    changeQuery: string = "";
+    changeSearchFocus: boolean = false;
     expandedChangeIds: Set<string> = new Set();
     // Deliveries start collapsed; holds the ones the user opened (kept while the page lives).
     expandedSessions: Set<string> = new Set();
@@ -253,7 +266,7 @@ export class ReviewSectionStore {
     isSavingVault: boolean = false;
 
     constructor() {
-        initComponentStore(this, { monacoEditorStore: false, techDebtDialogStore: false });
+        initComponentStore(this, { _recordedEditorStore: false, _blockedEditorStore: false, techDebtDialogStore: false });
         this._tabsLoaded = false;
 
         // Every expanded delivery has its full data loaded: also one published anew (a new set
@@ -475,7 +488,7 @@ export class ReviewSectionStore {
             (relativePath) => {
                 if (!relativePath) return;
                 if (appStore.state.vaultMode) this._showVaultFile(relativePath);
-                else this._showPath(relativePath);
+                else this._showPath(relativePath, appStore.state.activeFileReveal);
             }
         );
 
@@ -563,8 +576,7 @@ export class ReviewSectionStore {
     }
 
     setSubmitMode(mode: SubmitMode) {
-        if (mode === this.submitMode) return;
-        appStore.account.saveSettings({ review_submit_mode: mode });
+        if (this.submitModal) this.submitModal.mode = mode;
     }
 
     // Without a saved width the sidebar gets a fixed 340px (long branch, session and file names stay readable);
@@ -613,11 +625,17 @@ export class ReviewSectionStore {
     openSubmitModal(sessionId: string) {
         const g = this.reviewSessions.find(x => x.id === sessionId);
         const returning = !!g && this.sessionCounts(g).ret > 0;
-        this.submitModal = { sessionId, option: returning ? "request" : "land", squash: false, squashDescription: null, message: "" };
+        this.submitModal = { sessionId, option: returning ? "request" : "land", mode: "commits", squash: false, squashDescription: null, message: "" };
     }
+
+    // The end of the last land / return. Landing reflows the list under the finger: a tap meant for the
+    // modal's button must not open a file of another delivery (it would switch the explorer's version).
+    private _submitEndedAt = 0;
+    private _justSubmitted(): boolean { return Date.now() - this._submitEndedAt < 1000; }
 
     // One file of a handed-in change: the change becomes the current overlay.
     openChangeFile(changeId: string, file: string) {
+        if (this._justSubmitted()) return;
         const sessionId = this._setOf(changeId)?.session_id;
         if (sessionId === undefined) return;
         appStore.overlay.set(sessionId, changeId);
@@ -627,6 +645,7 @@ export class ReviewSectionStore {
 
     // One file of a section's combined diff: the delivery becomes the current overlay.
     openTaskFile(sessionId: string, file: string) {
+        if (this._justSubmitted()) return;
         appStore.overlay.set(sessionId, "");
         appStore.state.setActiveFilePath(file);
         this._showPath(file);
@@ -665,7 +684,9 @@ export class ReviewSectionStore {
     }
 
     // Closes several tabs at once; when the active one is among them the nearest remaining tab
-    // takes over (same pick as closeTab), so the selection moves once, not tab by tab.
+    // takes over (same pick as closeTab), so the selection moves once, not tab by tab. Only for tabs
+    // that close on their own (their file is gone): on a phone the diff pane is never opened for the
+    // tab that takes over, and losing the shown diff goes back to the list of remaining changes.
     closeTabs(paths: string[]) {
         const gone = new Set(paths);
         if (!this.openTabs.some(t => gone.has(t.path))) return;
@@ -678,9 +699,11 @@ export class ReviewSectionStore {
             const newPath = old.slice(index + 1).find(t => !gone.has(t.path))?.path
                 ?? old.slice(0, index).reverse().find(t => !gone.has(t.path))?.path ?? null;
             this.activeTabPath = newPath;
-            appStore.state.setActiveFilePath(newPath);
+            appStore.state.setActiveFilePath(newPath, undefined, false);
         }
-        if (this.isMobile && next.length === 0) this.mobileAccordionIndex = 0;
+        // The pane index is shared with the Code section: only move it while the Review is shown.
+        const lostShown = !!active && gone.has(active) && appStore.state.currentSection === "review";
+        if (this.isMobile && (next.length === 0 || lostShown)) this.mobileAccordionIndex = 0;
     }
 
     closeAllTabs() {
@@ -762,14 +785,15 @@ export class ReviewSectionStore {
     // setActiveTab: the reaction only fires when activeFilePath *changes*, so clicking
     // the file that is already globally active (e.g. CodeSection restored it after a
     // refresh, or its review tab was closed) would otherwise do nothing.
-    _showPath(relativePath: string) {
+    // reveal: on a phone, also switch to the diff pane.
+    _showPath(relativePath: string, reveal: boolean = true) {
         if (appStore.state.vaultMode) return;
         // A click on a file whose diff failed retries it (the self-healing reaction reloads it).
         if (this.diffErrors.has(relativePath)) runInAction(() => { this.diffErrors.delete(relativePath); });
         if (relativePath === this.activeTabPath) {
             // Already shown: on mobile the editor may be collapsed (user went back to
             // the list), so re-clicking the same file must bring the editor back.
-            if (this.isMobile) this.mobileAccordionIndex = 1;
+            if (this.isMobile && reveal) this.mobileAccordionIndex = 1;
             return;
         }
         // In an overlay any file can be shown (it has no entry in the branch's git status).
@@ -777,19 +801,19 @@ export class ReviewSectionStore {
             this.syncedFileWithNoChanges = null;
             this._addTab(relativePath);
             this.activeTabPath = relativePath;
-            if (this.isMobile) this.mobileAccordionIndex = 1;
+            if (this.isMobile && reveal) this.mobileAccordionIndex = 1;
             return;
         }
         if (!this._inBranchStatus(relativePath)) {
             this.syncedFileWithNoChanges = relativePath;
             this.activeTabPath = null;
-            if (this.isMobile) this.mobileAccordionIndex = 1;
+            if (this.isMobile && reveal) this.mobileAccordionIndex = 1;
             return;
         }
         this.syncedFileWithNoChanges = null;
         this._addTab(relativePath);
         this.activeTabPath = relativePath;
-        if (this.isMobile) this.mobileAccordionIndex = 1;
+        if (this.isMobile && reveal) this.mobileAccordionIndex = 1;
     }
 
     get loadState(): ReviewLoadState {
@@ -1021,6 +1045,21 @@ export class ReviewSectionStore {
 
     toggleShowAllSets() {
         this.showAllSets = !this.showAllSets;
+    }
+
+    // Closing drops the query, so the list is whole again.
+    toggleChangeSearch() {
+        this.changeSearchOpen = !this.changeSearchOpen;
+        this.changeSearchFocus = this.changeSearchOpen;
+        this.changeQuery = "";
+    }
+
+    setChangeQuery(query: string) {
+        this.changeQuery = query;
+    }
+
+    changeSearchFocused() {
+        this.changeSearchFocus = false;
     }
 
     toggleSessionCollapsed(id: string) {
@@ -1526,6 +1565,18 @@ export class ReviewSectionStore {
         return this.visibleChangeSets.map(s => this._sessionGroup(s));
     }
 
+    // The sections of the Agent changes left by the search.
+    get foundSessions(): ReviewSessionGroup[] {
+        return this.searchSessions(this.reviewSessions);
+    }
+
+    // Matches the section's name, its task id and the paths of the files it changes, ignoring case.
+    searchSessions(groups: ReviewSessionGroup[]): ReviewSessionGroup[] {
+        const query = this.changeQuery.trim().toLowerCase();
+        if (!query) return groups;
+        return groups.filter(g => [g.title, g.taskId ?? "", ...g.paths].some(x => x.toLowerCase().includes(query)));
+    }
+
     // The section of one delivery, delivered or not (the Team's task pane); none when it has no changes.
     reviewSessionOf(id: string): ReviewSessionGroup[] {
         const s = this.allChangeSets.find(x => x.session_id === id);
@@ -1538,6 +1589,7 @@ export class ReviewSectionStore {
         const task = session ? null : this._teamTask(sid);
         return {
             id: sid,
+            taskId: appStore.agent.session.project?.team?.tasks.find(x => x.worktree === sid)?.id ?? null,
             title: task?.title || session?.name || `${t("review_agent_session")} ${sid.slice(0, 8)}`,
             // Its agent session is gone (a return opens a new one). A delivered team task is
             // not a session, and its holder may keep working on other tasks: submitting
@@ -1550,6 +1602,7 @@ export class ReviewSectionStore {
             loaded: s.loaded,
             changes: deliveryCommits(s),
             files: s.files,
+            paths: s.paths,
             returned: s.returned,
             combined: s.combined_review,
             resetApprovals: s.reset_approvals,
@@ -1695,9 +1748,9 @@ export class ReviewSectionStore {
         return null;
     }
 
-    // Kept in the account (all browsers of the user); default "uncommitted".
+    // Chosen in the open modal only; every opening starts with "commits".
     get submitMode(): SubmitMode {
-        return appStore.account.settings?.review_submit_mode === "commits" ? "commits" : "uncommitted";
+        return this.submitModal?.mode ?? "commits";
     }
 
     submitSession(sessionId: string) {
@@ -2004,6 +2057,7 @@ export class ReviewSectionStore {
             }
         } finally {
             runInAction(() => { this.submittingSession = null; });
+            this._submitEndedAt = Date.now();
         }
         return done;
     }

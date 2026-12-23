@@ -6,11 +6,8 @@ import type { ProjectTeamStore, ProjectMemberStore } from "@/app_store/agent";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
 import { t } from "@/i18n";
 
-// Parking is a title convention for now ("[PARKED by user, don't start] ...").
-export const isParked = (task: TeamTaskData) => task.title.startsWith("[PARKED");
-
-// Title as shown on the board: without the parking prefix (the row is dimmed instead); id if untitled.
-export const taskTitle = (task: TeamTaskData) => task.title.replace(/^\[PARKED[^\]]*\]\s*/, "") || task.id;
+// Title as shown on the board; id if untitled.
+export const taskTitle = (task: TeamTaskData) => task.title || task.id;
 
 // Board preview of a member's state note: the first 200 characters.
 const NOTE_PREVIEW = 200;
@@ -56,13 +53,16 @@ export interface MemberCard {
 // Team board: the project's tasks grouped by what they wait for; or one task opened from it.
 export class TeamSectionStore {
     expandedMembers: Set<string> = new Set();
-    // A story can show in several places (a list, a member card), each with its own state; keys are
-    // `${place}:${storyId}` (see storyKey).
-    // Stories shown without their tasks (expanded by default).
-    collapsedStories: Set<string> = new Set();
+    // A story's collapsed state is saved in the project (TeamTask.collapsed): the same in every place and on every device.
+    // Places (a list, a member card) only key the "show closed" state below; keys are `${place}:${storyId}` (see storyKey).
     // Live stories that also show their closed tasks (hidden by default).
     storiesShowingClosed: Set<string> = new Set();
     closedOpen: boolean = false;
+    // Short notice when saving a story's collapsed state failed (the state was reverted).
+    collapseNotice: string | null = null;
+    // Collapsed states still being saved, and the number of saves in flight, by story id.
+    pendingCollapsed: Map<string, boolean> = new Map();
+    collapseSaves: Map<string, number> = new Map();
     // Search text per searchable list (Open, Closed).
     listQueries: Record<SearchableList, string> = { open: "", closed: "" };
     // 'Now' shows the members (team) or just the tasks they work on (tasks).
@@ -84,12 +84,27 @@ export class TeamSectionStore {
             () => this.loadNotes(),
             { fireImmediately: true },
         );
+        // Opening a task (board, search, agent pane link...) shows it: its collapsed ancestor stories open (saved like a click on the caret).
+        reaction(
+            () => this.team && appStore.state.teamTaskId && this.tasks.some(x => x.id === appStore.state.teamTaskId) ? appStore.state.teamTaskId : null,
+            (id) => this.expandAncestors(id),
+            { fireImmediately: true },
+        );
         // The opened task is the agent context's task (needs backend support, see isShareableKind).
         reaction(
             () => this.openedTask ? { id: this.openedTask.id, label: taskTitle(this.openedTask) } : null,
             (task) => { if (task) appStore.state.setActiveContext("task", task); },
             { fireImmediately: true },
         );
+    }
+
+    expandAncestors(id: string | null) {
+        const team = this.team;
+        if (!id || !team) return;
+        const byId = new Map(team.tasks.map(x => [x.id, x]));
+        for (let p = byId.get(id)?.parent; p; p = byId.get(p)?.parent) {
+            this.setCollapsed(p, false);
+        }
     }
 
     dispose() {
@@ -177,17 +192,20 @@ export class TeamSectionStore {
         return this.liveTasks.filter(x => ids.has(x.id));
     }
 
-    // Tasks queued on members but not running now (the queue's own order), each with the member it is queued on.
-    // One row per task (first queue item wins), and no task that is already in Now (some member's active task).
-    get queued(): { id: string; task: TeamTaskData; member: string }[] {
-        const out: { id: string; task: TeamTaskData; member: string }[] = [];
+    // Tasks queued on members but not running now (the queue's own order, queued before held ones), each with the
+    // member it is queued on and whether that item is held / blocked. One row per task (first item wins), and no
+    // task that is already in Now (some member's active task).
+    get queued(): { id: string; task: TeamTaskData; member: string; held: "held" | "blocked" | null }[] {
+        const out: { id: string; task: TeamTaskData; member: string; held: "held" | "blocked" | null }[] = [];
         const seen = new Set((this.team?.members ?? []).map(m => this.activeTaskId(m)).filter(Boolean));
-        for (const i of this.team?.queue ?? []) {
-            if (i.state !== "queued" || seen.has(i.task)) continue;
-            const task = this.liveTasks.find(x => x.id === i.task);
-            if (!task) continue;
-            seen.add(i.task);
-            out.push({ id: i.id, task, member: i.member });
+        for (const state of ["queued", "held"]) {
+            for (const i of this.team?.queue ?? []) {
+                if (i.state !== state || seen.has(i.task)) continue;
+                const task = this.liveTasks.find(x => x.id === i.task);
+                if (!task) continue;
+                seen.add(i.task);
+                out.push({ id: i.id, task, member: i.member, held: state === "held" ? (i.blocked ? "blocked" : "held") : null });
+            }
         }
         return out;
     }
@@ -201,7 +219,7 @@ export class TeamSectionStore {
     }
 
     // Live tasks: delivered ones included (tagged as delivered), held ones included (their holder shown);
-    // parked ones included (shown inactive). Stories show all their live tasks.
+    // paused ones included. Stories show all their live tasks.
     get open(): TeamTaskData[] {
         return this.liveTasks;
     }
@@ -248,8 +266,8 @@ export class TeamSectionStore {
         return this.expandedMembers.has(memberId);
     }
 
-    isCollapsed(place: string, storyId: string): boolean {
-        return this.collapsedStories.has(storyKey(place, storyId));
+    isCollapsed(storyId: string): boolean {
+        return this.pendingCollapsed.get(storyId) ?? this.tasks.find(x => x.id === storyId)?.collapsed ?? false;
     }
 
     toggleMember(memberId: string) {
@@ -257,10 +275,41 @@ export class TeamSectionStore {
         else this.expandedMembers.add(memberId);
     }
 
-    toggleStory(place: string, storyId: string) {
-        const key = storyKey(place, storyId);
-        if (this.collapsedStories.has(key)) this.collapsedStories.delete(key);
-        else this.collapsedStories.add(key);
+    toggleStory(storyId: string) {
+        this.setCollapsed(storyId, !this.isCollapsed(storyId));
+    }
+
+    // Optimistic: pendingCollapsed wins over TeamTask.collapsed (the row renders in the same frame) while the save goes on.
+    // The streamed task is never edited: the server streams each save's value back, so after fast clicks the older values
+    // would replay. A call's patches arrive before its response, so once the last save for a story returns, the streamed
+    // value is current and the pending one is dropped -- after an error this is the revert.
+    setCollapsed(storyId: string, collapsed: boolean) {
+        const team = this.team;
+        if (!team || this.isCollapsed(storyId) === collapsed) return;
+        this.collapseNotice = null;
+        this.pendingCollapsed.set(storyId, collapsed);
+        this.collapseSaves.set(storyId, (this.collapseSaves.get(storyId) ?? 0) + 1);
+        team.task_collapse(storyId, collapsed)
+            .catch(() => this.showCollapseNotice())
+            .finally(() => this.collapseSaved(storyId));
+    }
+
+    showCollapseNotice() {
+        this.collapseNotice = t("team_collapse_failed");
+    }
+
+    collapseSaved(storyId: string) {
+        const left = (this.collapseSaves.get(storyId) ?? 1) - 1;
+        if (left > 0) {
+            this.collapseSaves.set(storyId, left);
+            return;
+        }
+        this.collapseSaves.delete(storyId);
+        this.pendingCollapsed.delete(storyId);
+    }
+
+    dismissCollapseNotice() {
+        this.collapseNotice = null;
     }
 
     toggleShowClosed(place: string, storyId: string) {
@@ -285,13 +334,13 @@ export class TeamSectionStore {
         this.listQueries = { ...this.listQueries, [list]: query };
     }
 
-    // A list filtered by its search (id, title, holder; case-insensitive). Matching tasks keep their
+    // A list filtered by its search (id, title, tags, holder; case-insensitive). Matching tasks keep their
     // story (ancestors in the list) and, when a story matches, its tasks. matches = tasks that matched.
     searchList(list: SearchableList, tasks: TeamTaskData[]): { tasks: TeamTaskData[]; matches: number } {
         const q = this.listQueries[list].trim().toLowerCase();
         if (!q) return { tasks, matches: tasks.length };
         const team = this.team;
-        const hit = (x: TeamTaskData) => [x.id, `#${x.id}`, x.title, x.holder && team ? partyName(team, x.holder) : ""]
+        const hit = (x: TeamTaskData) => [x.id, `#${x.id}`, x.title, ...(x.tags ?? []), x.holder && team ? partyName(team, x.holder) : ""]
             .some(s => (s ?? "").toLowerCase().includes(q));
         const byId = new Map(tasks.map(x => [x.id, x]));
         const matched = tasks.filter(hit);

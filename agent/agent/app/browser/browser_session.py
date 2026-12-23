@@ -32,6 +32,20 @@ _NETWORK_LOG_LIMIT = 500
 _CONSOLE_LOG_LIMIT = 200
 
 
+# Clipboard text; where the clipboard API is missing or refuses (non-secure pages),
+# the selected text of the focused input/textarea or of the page.
+_CLIPBOARD_JS = """(async () => {
+  try { return await navigator.clipboard.readText(); } catch (e) {}
+  const el = document.activeElement;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+    try {
+      if (el.selectionStart !== el.selectionEnd) return el.value.slice(el.selectionStart, el.selectionEnd);
+    } catch (e) {}
+  }
+  return String(window.getSelection() || '');
+})()"""
+
+
 class BrowserSession(Observable):
     id: str
     cwd: Optional[str]
@@ -50,6 +64,10 @@ class BrowserSession(Observable):
     network_log: list[dict] = Field(default_factory=list)
     console_log: list[dict] = Field(default_factory=list)
     css_cursor: str = "default"
+    # The focused element takes text (input, textarea, contenteditable): the phone shows its keyboard.
+    focus_editable: bool = False
+    # Text is selected in the page or the focused field (Copy makes sense).
+    has_selection: bool = False
     name: Optional[str] = None
     # Whose localhost this browser sees (agent sessions run in jails, each with its own localhost).
     attached_session_id: Optional[str] = None
@@ -109,6 +127,7 @@ class BrowserSession(Observable):
             else:
                 from agent.infra.browser.input import InputInjector
                 self._injector = InputInjector(infra.display)
+            infra.on_focus = self._on_focus
         self.create_task(self._run(url))
 
     @classmethod
@@ -288,6 +307,29 @@ class BrowserSession(Observable):
         if infra is None or infra.cdp_session is None or not infra.cdp_session.connected:
             raise RuntimeError("browser is not connected")
         await infra.cdp_session.send_cmd("Input.insertText", {"text": text})
+
+    @ui_exposed
+    @cli_exposed
+    async def get_clipboard(self) -> str:
+        """Text on the browser's clipboard (send Ctrl+C first to copy the selection).
+
+        Pages without the clipboard API (non-secure pages) get the selected text instead.
+        """
+        infra = self._manager.get(self.id)
+        if infra is None or infra.cdp_session is None or not infra.cdp_session.connected:
+            raise RuntimeError("browser is not connected")
+        cdp = infra.cdp_session
+        await cdp.send_cmd("Browser.grantPermissions", {"permissions": ["clipboardReadWrite"]})
+        resp = await cdp.send_cmd("Runtime.evaluate", {
+            "expression": _CLIPBOARD_JS,
+            "awaitPromise": True,
+            "returnByValue": True,
+            "userGesture": True,
+        })
+        if "exceptionDetails" in resp:
+            d = resp["exceptionDetails"]
+            raise RuntimeError(d.get("exception", {}).get("description") or d.get("text") or "clipboard read failed")
+        return resp.get("result", {}).get("value") or ""
 
     @ui_exposed
     @cli_exposed
@@ -481,10 +523,14 @@ class BrowserSession(Observable):
         rtsp_url = f"{self._rtsp_base_url}/{self.id}"
         await self._manager.start_stream(self.id, rtsp_url)
         infra = self._manager.get(self.id)
-        if infra and infra.is_streaming:
-            self.is_streaming = True
-            if self._whep_base_url:
-                self.whep_url = f"{self._whep_base_url}/{self.id}/whep"
+        if infra:
+            self._sync_stream(infra)
+
+    def _sync_stream(self, infra) -> None:
+        """The stream's state and address follow what really runs: also after a restart (size, quality,
+        refresh rate), which stops and starts the stream without this session."""
+        self.is_streaming = infra.is_streaming
+        self.whep_url = f"{self._whep_base_url}/{self.id}/whep" if infra.is_streaming and self._whep_base_url else None
 
     async def _sync_loop(self) -> None:
         while True:
@@ -500,9 +546,7 @@ class BrowserSession(Observable):
             if infra.is_alive and not infra.is_streaming and infra.last_prolonged_at > 0:
                 await self._do_start_streaming()
                 continue
-            if self.is_streaming and not infra.is_streaming:
-                self.whep_url = None
-            self.is_streaming = infra.is_streaming
+            self._sync_stream(infra)
             self.css_cursor = infra.css_cursor
 
             # Network: always buffer privately, expose publicly only when devtools open
@@ -530,6 +574,12 @@ class BrowserSession(Observable):
                     self.console_log.extend(new_entries)
                     if len(self.console_log) > _CONSOLE_LOG_LIMIT:
                         self.console_log = self.console_log[-_CONSOLE_LOG_LIMIT:]
+
+    def _on_focus(self, editable: bool, selection: bool) -> None:
+        if self.focus_editable != editable:
+            self.focus_editable = editable
+        if self.has_selection != selection:
+            self.has_selection = selection
 
     def _files(self):
         infra = self._manager.get(self.id)

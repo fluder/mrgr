@@ -32,3 +32,13 @@ export function keyToKeysym(e: KeyboardEvent): number {
     }
     return 0;
 }
+
+// Keysym for a key name produced by the on-screen keyboard ("a", "Enter", "Backspace", " ").
+export function keyNameToKeysym(key: string): number {
+    if (SPECIAL[key] !== undefined) return SPECIAL[key];
+    if (key.length === 1) {
+        const cp = key.codePointAt(0)!;
+        return cp > 0xFFFF ? 0x01000000 | cp : cp;
+    }
+    return 0;
+}

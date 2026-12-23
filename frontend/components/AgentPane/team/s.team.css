@@ -277,7 +277,7 @@
     text-overflow: ellipsis;
 }
 
-.member_view__label > :not(.member_view__sender) {
+.member_view__label > :not(.member_view__sender, .member_view__notice) {
     flex: none;
 }
 
@@ -977,5 +977,81 @@
 @media (pointer: fine) {
     .reaction_picker__emoji:hover {
         background: var(--color-bg);
+    }
+}
+
+/* Knowledge change notice: one collapsed line (header + time), full text on click */
+
+.member_view__notice {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: none;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* "N more" under the first of several lines in a row: placed as the next line would be. The folded lines' rows stay
+   in the list and take no room. */
+.member_view__more {
+    margin-top: 0.5625rem;
+}
+
+.agent_pane__item .member_view__more_strut {
+    visibility: hidden;
+}
+
+.agent_pane__timeline_row:empty {
+    padding-bottom: 0;
+}
+
+.member_view__notice_chevron {
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    transition: transform 0.15s;
+}
+
+.member_view__notice_chevron--open {
+    transform: rotate(90deg);
+}
+
+/* What opens under a notice line starts where its title does (chevron + gap); the field table one step more */
+.agent_pane__item_label:has(.member_view__notice) ~ * {
+    margin-left: 1rem;
+}
+
+/* Everything recorded about the change, under the "Details" row of an expanded notice */
+.member_view__details_head {
+    margin-top: 0.375rem;
+}
+
+.member_view__details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 0.75rem;
+    margin: 0 0 0 1rem;
+    font-size: 0.75rem;
+}
+
+.member_view__details dt {
+    color: var(--color-text-muted);
+}
+
+.member_view__details dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (pointer: fine) {
+    .member_view__notice:hover {
+        color: var(--color-text);
     }
 }

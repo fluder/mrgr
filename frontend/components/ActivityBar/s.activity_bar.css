@@ -400,7 +400,8 @@
         width: auto;
         padding-right: 0;
         border-right: none;
-        border-bottom: 1px solid var(--color-border);
+        border-bottom: none;
+        box-shadow: inset 0 -1px 0 var(--color-border);
         overflow-x: auto;
         overflow-y: hidden;
         scrollbar-width: none;
@@ -413,7 +414,6 @@
         padding: 0.4375rem 0.8125rem;
         border-radius: 0;
         border-bottom: 2px solid transparent;
-        margin-bottom: -1px;
     }
 
     .activity_bar__settings_tab.active {
@@ -1210,6 +1210,28 @@
     line-height: 1.6;
 }
 
+/* The command with its copy button beside it, so the button never covers the text. */
+.activity_bar__setup_command {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.3125rem;
+    flex-shrink: 0;
+}
+
+.activity_bar__setup_command .activity_bar__setup_code {
+    flex: 1;
+    min-width: 0;
+}
+
+.activity_bar__setup_command .copy_button {
+    flex-shrink: 0;
+}
+
+.activity_bar__setup_error {
+    font-size: 0.75rem;
+    color: var(--color-error);
+}
+
 .activity_bar__setup_note {
     font-size: 0.75rem;
     color: var(--color-text-muted);
@@ -1247,6 +1269,9 @@
         padding-right: 0.125rem;
         border-left: none;
         border-top: 2px solid transparent;
+        /* the accent sits ON the bar's top line, not under it */
+        margin-top: -1px;
+        height: calc(100% + 1px);
     }
 
     .activity_bar__item.active {
@@ -1461,4 +1486,47 @@
 .activity_bar__settings_slider_value {
     min-width: 2.75rem;
     text-align: right;
+}
+
+/* Short landscape screens (phones turned sideways): tighter items so all of them fit, the sections
+   scroll when they still do not, and the account button stays at the bottom. The same query is in store.ts. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .activity_bar__nav {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: 20.625rem; /* the items' height on tall screens: no extra stretching above it */
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+    }
+
+    .activity_bar__item {
+        flex: 1 0 auto;
+        min-height: 0;
+        padding: 0.3125rem 0;
+    }
+
+    .activity_bar__item_label {
+        font-size: 0.6875rem;
+    }
+
+    .activity_bar__bottom {
+        flex-shrink: 0;
+        padding-bottom: 0.4375rem;
+    }
+
+    .activity_bar__nav + .activity_bar__bottom {
+        padding-top: 0.4375rem;
+    }
+
+    .activity_bar__bottom .notifications {
+        margin-bottom: 0.25rem;
+    }
+
+    .activity_bar__account_menu {
+        max-height: calc(var(--app-height, 100dvh) - 0.5rem);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none; /* a scrollbar gutter would stop the dividers short of the border */
+    }
 }

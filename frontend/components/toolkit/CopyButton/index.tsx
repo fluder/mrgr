@@ -4,18 +4,20 @@ import "./s.copy_button.css";
 
 // Small quiet icon button: copies `text` (the full content, resolved at click time) to the clipboard
 // and shows a check mark for a moment. className positions it inside the block it belongs to.
-export function CopyButton(props: { text: string | (() => string); className?: string }) {
+export function CopyButton(props: { text: string | (() => string); className?: string; onResult?: (ok: boolean) => void }) {
     const [copied, setCopied] = React.useState(false);
     const timer = React.useRef<number>();
     React.useEffect(() => () => window.clearTimeout(timer.current), []);
     const copy = (e: React.MouseEvent) => {
         e.stopPropagation();
         const text = typeof props.text === "function" ? props.text() : props.text;
-        navigator.clipboard.writeText(text).then(() => {
+        // Without a secure context there is no navigator.clipboard: that is a failed copy too.
+        new Promise<void>(resolve => resolve(navigator.clipboard.writeText(text))).then(() => {
+            props.onResult?.(true);
             setCopied(true);
             window.clearTimeout(timer.current);
             timer.current = window.setTimeout(() => setCopied(false), 1500);
-        }).catch(() => {});
+        }).catch(() => props.onResult?.(false));
     };
     const label = t(copied ? "agents_auth_copied" : "agents_auth_copy");
     return (

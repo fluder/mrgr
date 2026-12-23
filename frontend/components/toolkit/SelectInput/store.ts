@@ -101,7 +101,11 @@ export class SelectInputStore {
 
     setQuery(query: string) {
         this.query = query;
-        this.focusedIndex = this.submenuRows.length;
+        // Mark the option typed in full, else the first match.
+        // (The custom row also carries the typed text: only a listed option counts.)
+        const typed = this.options?.some(o => o.value === query.trim()) ? query.trim() : null;
+        const exact = this.rows.findIndex(r => r.kind === "option" && r.option.value === typed);
+        this.focusedIndex = exact >= 0 ? exact : this.submenuRows.length;
     }
 
     get activeSubmenu(): SelectInputSubmenu | null {

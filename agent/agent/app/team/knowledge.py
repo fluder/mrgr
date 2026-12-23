@@ -38,8 +38,15 @@ class KbEntry(BaseModel):
     source_message: Optional[str] = None  # the user's message it came from
     created_at: str = ""
     updated_at: str = ""
-    pinned: bool = False              # goes into every doer seed of the member (spec 5.7.3)
+    pinned: bool = False              # goes into every doer seed of the member
     tags: list[str] = Field(default_factory=list)  # TAGS: send rules shown with a held message
+
+
+class KbChange(BaseModel):
+    """What a knowledge line in the chat is about, kept with its message."""
+    action: str                       # added | updated | removed | pinned | unpinned
+    by: str                           # "user" or a member id: who made this change
+    entry: KbEntry                    # as it was then (a removed entry: its last state)
 
 
 def _tags(tags: list[str]) -> list[str]:
@@ -84,8 +91,7 @@ class KnowledgeOps:
         self._log(member_id, "kb_add", id=entry.id, kind=entry.kind, source=source, by_user=by_user)
         if not by_user:
             self._count(member_id, "kb_saved")
-        if source == USER and not by_user:
-            await self._kb_confirm(pm, entry, "saved")
+        await self._kb_confirm(pm, entry, "added", by_user)
         return entry
 
     @ui_exposed
@@ -109,21 +115,23 @@ class KnowledgeOps:
         self._log(member_id, "kb_update", id=entry.id, by_user=by_user)
         if not by_user:
             self._count(member_id, "kb_saved")
-        if entry.source == USER and not by_user:
-            await self._kb_confirm(pm, entry, "updated")
+        await self._kb_confirm(pm, entry, "updated", by_user)
         return entry
 
     @ui_exposed
     async def kb_remove(self, member_id: str, entry_id: str, by_user: bool = False) -> None:
+        pm = self._member(member_id)
         entry = self._kb_entry(member_id, entry_id)
         self.knowledge = [e for e in self.knowledge if not (e.id == entry.id and e.member == member_id)]
         await self._save_knowledge(member_id)
         self._log(member_id, "kb_remove", id=entry.id, by_user=by_user)
+        await self._kb_confirm(pm, entry, "removed", by_user)
 
     @ui_exposed
     async def kb_pin(self, member_id: str, entry_id: str, on: bool = True) -> str:
-        """`mrgr kb pin|unpin <id>` (talker): pinned entries go into every doer seed (5.7.3), within
+        """`mrgr kb pin|unpin <id>` (talker): pinned entries go into every doer seed, within
         the pinned budget; already seeded doers get a newly pinned one with their next item."""
+        pm = self._member(member_id)
         entry = self._kb_entry(member_id, entry_id)
         if on and not entry.pinned:
             used = sum(len(e.text) + len(e.why) for e in self._kb_of(member_id) if e.pinned) // 4
@@ -137,6 +145,8 @@ class KnowledgeOps:
                           else e for e in self.knowledge]
         await self._save_knowledge(member_id)
         self._log(member_id, "kb_pin" if on else "kb_unpin", id=entry.id)
+        entry = self._kb_entry(member_id, entry_id)
+        await self._kb_confirm(pm, entry, "pinned" if on else "unpinned")
         return f"#{entry.id} is pinned: it goes into every doer seed" if on else f"#{entry.id} is not pinned any more"
 
     @ui_exposed
@@ -188,10 +198,12 @@ class KnowledgeOps:
                 return e
         raise ValueError(f"no knowledge entry {entry_id!r}")
 
-    async def _kb_confirm(self, pm, entry: KbEntry, verb: str) -> None:
-        """A line in the user's chat with the member: what it kept from the user's words."""
-        await self._add(SYSTEM, USER, f"📌 {pm.name} {verb} ({entry.kind}): {entry.text}", read=True,
-                        about=[pm.member_id], kind="knowledge")
+    async def _kb_confirm(self, pm, entry: KbEntry, verb: str, by_user: bool = False) -> None:
+        """A line in the user's chat with the member: every change of its knowledge, by it or the user."""
+        actor = "You" if by_user else pm.name
+        await self._add(SYSTEM, USER, f"📌 {actor} {verb} ({entry.kind}): {entry.text}", read=True,
+                        about=[pm.member_id], kind="knowledge",
+                        kb=KbChange(action=verb, by=USER if by_user else pm.member_id, entry=entry.model_copy()))
 
     def _kb_context(self, member_id: str) -> dict:
         """Entries for templates: rules and preferences first; all up to kb_seed_chars characters,
