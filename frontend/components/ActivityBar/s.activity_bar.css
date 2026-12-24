@@ -1185,53 +1185,6 @@
     color: var(--color-text-muted);
 }
 
-.activity_bar__setup_code {
-    display: block;
-    background-color: var(--color-bg-3);
-    border: 1px solid var(--color-border);
-    border-radius: 0.3125rem;
-    padding: 0.5625rem 0.8125rem;
-    font-size: 0.8125rem;
-    font-family: monospace;
-    color: var(--color-text);
-    white-space: pre;
-    overflow-x: auto;
-    cursor: text;
-    outline: none;
-}
-
-.activity_bar__setup_code:focus {
-    border-color: var(--color-accent);
-}
-
-.activity_bar__setup_code--block {
-    margin: 0;
-    font-size: 0.75rem;
-    line-height: 1.6;
-}
-
-/* The command with its copy button beside it, so the button never covers the text. */
-.activity_bar__setup_command {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.3125rem;
-    flex-shrink: 0;
-}
-
-.activity_bar__setup_command .activity_bar__setup_code {
-    flex: 1;
-    min-width: 0;
-}
-
-.activity_bar__setup_command .copy_button {
-    flex-shrink: 0;
-}
-
-.activity_bar__setup_error {
-    font-size: 0.75rem;
-    color: var(--color-error);
-}
-
 .activity_bar__setup_note {
     font-size: 0.75rem;
     color: var(--color-text-muted);

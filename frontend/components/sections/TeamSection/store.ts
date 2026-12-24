@@ -1,4 +1,4 @@
-import { reaction } from "mobx";
+import { comparer, reaction } from "mobx";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
@@ -91,10 +91,14 @@ export class TeamSectionStore {
             { fireImmediately: true },
         );
         // The opened task is the agent context's task (needs backend support, see isShareableKind).
+        // Only opening another task changes the context; a later rename just refreshes an attached chip.
         reaction(
             () => this.openedTask ? { id: this.openedTask.id, label: taskTitle(this.openedTask) } : null,
-            (task) => { if (task) appStore.state.setActiveContext("task", task); },
-            { fireImmediately: true },
+            (task, prev) => {
+                if (!task) return;
+                if (task.id !== prev?.id || appStore.state.isContextRef({ type: "task", id: task.id })) appStore.state.setActiveContext("task", task);
+            },
+            { fireImmediately: true, equals: comparer.structural },
         );
     }
 

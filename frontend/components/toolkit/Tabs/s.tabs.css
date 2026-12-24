@@ -35,6 +35,52 @@
     flex-shrink: 0;
 }
 
+/* A child marked data-tab-sticky-end ('+') stays pinned at the end of the row. */
+.tab_scroll > [data-tab-sticky-end] {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    background-color: var(--tab-fade-bg, var(--color-bg));
+}
+
+/* Overflow hints: fade on the side that has more tabs */
+.tab_scroll--fades.tab_scroll--fade_start::before,
+.tab_scroll--fades.tab_scroll--fade_end:not(:has(> [data-tab-sticky-end]))::after,
+.tab_scroll--fades.tab_scroll--fade_end > [data-tab-sticky-end]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1.5rem;
+    pointer-events: none;
+}
+
+.tab_scroll--fades.tab_scroll--fade_start::before,
+.tab_scroll--fades.tab_scroll--fade_end:not(:has(> [data-tab-sticky-end]))::after {
+    position: sticky;
+    flex: 0 0 0;
+    width: 0;
+    z-index: 2;
+    clip-path: inset(0 -40px 1px -40px); /* keep the bar's bottom line unfaded */
+}
+
+.tab_scroll--fades.tab_scroll--fade_start::before {
+    left: 0;
+    margin-right: calc(-1 * var(--tab-gap, 0px));
+    box-shadow: 12px 0 14px 8px var(--tab-fade-bg, var(--color-bg));
+}
+
+.tab_scroll--fades.tab_scroll--fade_end:not(:has(> [data-tab-sticky-end]))::after {
+    right: 0;
+    margin-left: calc(-1 * var(--tab-gap, 0px));
+    box-shadow: -12px 0 14px 8px var(--tab-fade-bg, var(--color-bg));
+}
+
+.tab_scroll--fades.tab_scroll--fade_end > [data-tab-sticky-end]::before {
+    right: 100%;
+    background: linear-gradient(to right, transparent, var(--tab-fade-bg, var(--color-bg)));
+}
+
 .tabs__tab_list {
     flex: 1;
     min-width: 0;

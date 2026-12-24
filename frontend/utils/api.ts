@@ -6,10 +6,13 @@ const DRAIN_BUDGET_MS = 4;
 export class ApiError extends Error {}
 export class ApiServerError extends ApiError {
     code: number;
+    /** The server's "detail" as sent: a text, or a list of {loc, msg} for refused request fields. */
+    detail: unknown;
 
-    constructor(message: string, code: number) {
+    constructor(message: string, code: number, detail?: unknown) {
         super(message);
         this.code = code;
+        this.detail = detail;
     }
 }
 
@@ -37,7 +40,7 @@ export async function performApiRequest(url: string, method: string, body?: any,
     if (response.status != 200) {
         // FastAPI puts the error text into "detail" (a list of objects for a request validation error).
         const detail = responseData?.detail;
-        throw new ApiServerError(typeof detail === "string" ? detail : "Server error", response.status);
+        throw new ApiServerError(typeof detail === "string" ? detail : "Server error", response.status, detail);
     }
     return responseData;
 }
@@ -56,7 +59,7 @@ export interface WsHandle {
 export function consumeWS(
     url: string,
     onMessage: (data: any) => void,
-    callbacks?: { onOpen?: () => void },
+    callbacks?: { onOpen?: () => void; onClose?: (code: number, reason: string) => void },
 ): WsHandle {
     const ws = new WebSocket(url);
     let resolveConsume!: () => void;
@@ -107,7 +110,11 @@ export function consumeWS(
     };
 
     // A closed connection's queue is dropped: the reconnect resyncs state from a snapshot.
-    ws.onclose = () => { dropQueue(); resolveConsume(); };
+    ws.onclose = (event: CloseEvent) => {
+        dropQueue();
+        callbacks?.onClose?.(event.code, event.reason);
+        resolveConsume();
+    };
 
     return {
         send: (data: string) => { if (ws.readyState === WebSocket.OPEN) ws.send(data); },

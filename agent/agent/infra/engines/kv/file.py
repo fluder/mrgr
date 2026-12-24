@@ -1,8 +1,8 @@
 """FileKVStorageEngine: one JSON file per key in a sandbox (the project's local storage).
 
-Key "a/b" is the file "a/b.json" under the sandbox root. A save writes "<file>.tmp", removes
-the file and moves the temporary one in its place; a crash in between leaves the temporary
-file only, which a read then takes (the new value).
+Key "a/b" is the file "a/b.json" under the sandbox root. A save writes "<file>.new" and puts it in
+the place of the file in one step: a crash leaves the old value or the new one. Earlier versions
+wrote "<file>.tmp" and removed the file first: a "<file>.tmp" alone is the value (a read takes it).
 """
 from __future__ import annotations
 
@@ -16,15 +16,16 @@ from agent.shared.interfaces.kv_storage_engine import BusyError
 
 from agent.shared.interfaces.sandbox_engine import ISandboxEngine
 
-from .base import KVStorageEngine
+from .base import KVStorageEngine, run_write
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
 
 
 class FileKVStorageEngine(KVStorageEngine):
-    def __init__(self, sandbox: ISandboxEngine) -> None:
+    def __init__(self, sandbox: ISandboxEngine, private: bool = False) -> None:
         super().__init__()
         self._sandbox = sandbox
+        self._private = private  # files and folders it makes are for the owner only
         self._claims: dict[str, int] = {}  # held key -> fd of its "<file>.lock" (flock'ed)
 
     @property
@@ -56,23 +57,63 @@ class FileKVStorageEngine(KVStorageEngine):
                 continue
         return None
 
-    async def _store(self, key: str, raw: str) -> None:
-        name = self._file(key)
-        tmp = name + ".tmp"
-        await self._sandbox.write_file(tmp, raw)
-        try:
-            await self._sandbox.remove_file(name)
-        except FileNotFoundError:
-            pass
-        await self._sandbox.move_path(tmp, name)
+    async def keys(self, prefix: str = "") -> list[str]:
+        def scan() -> list[str]:
+            def failed(e: OSError) -> None:
+                if not isinstance(e, FileNotFoundError):
+                    raise e
+            found: set[str] = set()
+            for folder, _, names in os.walk(os.path.join(self.root, os.path.dirname(prefix)), onerror=failed):
+                for name in names:
+                    # A "<file>.tmp" alone is the value (see above), beside its file it is a leftover.
+                    path = os.path.relpath(os.path.join(folder, name), self.root).removesuffix(".tmp")
+                    key = path.removesuffix(".json")
+                    if key != path and key.startswith(prefix) and _KEY_RE.match(key):
+                        found.add(key)
+            return sorted(found)
+        return await asyncio.to_thread(scan)
 
-    async def _remove(self, key: str) -> None:
-        name = self._file(key)
-        for p in (name + ".tmp", name):
+    async def read(self, keys: list[str]) -> None:
+        def load() -> dict[str, Optional[str]]:
+            out: dict[str, Optional[str]] = {}
+            for key in keys:
+                try:
+                    out[key] = self._load_sync(key)
+                except (OSError, ValueError):
+                    pass
+            return out
+        for key, raw in (await asyncio.to_thread(load)).items():
+            self._cache.setdefault(key, raw)  # one saved meanwhile is newer
+
+    def _store(self, key: str, raw: str, sync: bool = False) -> None:
+        path = os.path.join(self.root, self._file(key))
+        self._make_folder(path)
+        with open(path + ".new", "w", encoding="utf-8", opener=self._open) as f:
+            f.write(raw)
+            if sync:
+                f.flush()
+                os.fsync(f.fileno())
+        os.replace(path + ".new", path)
+        if sync:
+            fd = os.open(os.path.dirname(path), os.O_RDONLY)
             try:
-                await self._sandbox.remove_file(p)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def _remove(self, key: str) -> None:
+        path = os.path.join(self.root, self._file(key))
+        for p in (path + ".tmp", path):
+            try:
+                os.remove(p)
             except FileNotFoundError:
                 pass
+
+    def _make_folder(self, path: str) -> None:
+        os.makedirs(os.path.dirname(path), mode=0o700 if self._private else 0o777, exist_ok=True)
+
+    def _open(self, path: str, flags: int) -> int:
+        return os.open(path, flags, 0o600 if self._private else 0o666)
 
     # A hold flocks "<file>.lock": another process (another mrgr agent on the same storage) can't
     # hold the key meanwhile. The lock goes with the process, so a crash leaves nothing behind.
@@ -80,16 +121,18 @@ class FileKVStorageEngine(KVStorageEngine):
     async def _claim(self, key: str) -> None:
         path = os.path.join(self.root, self._file(key) + ".lock")
 
-        def claim() -> int:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
+        claimed: list[int] = []
+
+        def claim() -> None:
+            self._make_folder(path)
             fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 os.close(fd)
                 raise BusyError(f"busy: {key} is held by another process") from None
-            return fd
-        self._claims[key] = await asyncio.to_thread(claim)
+            claimed.append(fd)
+        await run_write(claim, lambda: self._claims.update({key: claimed[0]}))
 
     async def _unclaim(self, key: str) -> None:
         fd = self._claims.pop(key, None)

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from agent.shared.types import Attachment
 from agent.shared.types.repository import chain_conflict_note
 
-from . import storage
+from . import task_store
 from .bm25 import Bm25, tokens
 from agent.shared.exposure import ui_exposed
 
@@ -33,6 +33,11 @@ _FILE_REF = re.compile(r"\battachment:(\d+)\b")  # `attachment:N` in a text post
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _log_failed_save(save: asyncio.Task) -> None:
+    if not save.cancelled() and save.exception():
+        logger.error("team: task not saved", exc_info=save.exception())
 
 
 def _tags(tags: list[str]) -> list[str]:
@@ -72,6 +77,7 @@ class TaskEntry(BaseModel):
 
 class TeamTask(BaseModel):
     id: str
+    n: int = 0                    # its place in the list of tasks: only grows, never changes
     title: str = ""
     ref: str = ""
     parent: Optional[str] = None
@@ -201,7 +207,7 @@ class TaskOps:
         if task.collapsed == collapsed:
             return
         self._put_task(task.model_copy(update={"collapsed": collapsed}))
-        await self._save_tasks()
+        await self._save_task(task.id)
 
     @ui_exposed
     async def task_done(self, member_id: str, task_id: str, note: str = "", hand_back: bool = False) -> str:
@@ -253,7 +259,7 @@ class TaskOps:
         task = self._task(task_id)
         watchers = [w for w in task.watchers if w != actor] + ([actor] if watch else [])
         self._put_task(task.model_copy(update={"watchers": watchers}))
-        await self._save_tasks()
+        await self._save_task(task.id)
 
     @ui_exposed
     async def task_comment(self, actor: str, task_id: str, text: str) -> None:
@@ -287,7 +293,7 @@ class TaskOps:
             update["unread_comments"] = task.unread_comments - 1
         task = task.model_copy(update=update)
         self._put_task(task)
-        await self._save_tasks()
+        await self._save_task(task.id)
         event = "comment_removed" if remove else "comment_edited"
         await self._notify_task_event(task, event, actor, self._event_text(task, event, actor, text, None),
                                       at, _recipients(task, "comment"))
@@ -343,7 +349,7 @@ class TaskOps:
             await self._persist()
         else:
             self._put_task(task.model_copy(update={"note": text, "note_at": now, "note_by": actor}))
-            await self._save_tasks()
+            await self._save_task(task.id)
         if doer_session:
             self._note_seen(doer_session, now)  # the doer that wrote it needn't get it back
         self._log(actor if actor != USER else (task.holder or ""), "task_note", task=task.id, chars=len(text))
@@ -357,8 +363,6 @@ class TaskOps:
         task = self._task(task_id)
         old = task.title
         task = task.model_copy(update={"title": title})
-        self._put_task(task)
-        await self._save_tasks()
         await self._task_event(task, "renamed", actor, f"{old!r} -> {title!r}")
 
     @ui_exposed
@@ -390,8 +394,6 @@ class TaskOps:
         text, attached = await self._post_files(actor, text, files, task)
         if not task.description:
             task = task.model_copy(update={"description": text, "attachments": attached})
-            self._put_task(task)
-            await self._save_tasks()
             await self._task_event(task, "described", actor, text)
             return
         kept = [a for a in task.attachments if f"attachment:{a.id}" in text and a.id not in {b.id for b in attached}]
@@ -401,8 +403,6 @@ class TaskOps:
             history = [h.model_copy(update={"text": task.description, "attachments": task.attachments})
                        if h.event == "created" and not h.text else h for h in history]
         task = task.model_copy(update={"description": text, "attachments": kept + attached, "history": history})
-        self._put_task(task)
-        await self._save_tasks()
         await self._task_event(task, "edited", actor, text, attachments=attached)
 
     @ui_exposed
@@ -751,7 +751,7 @@ class TaskOps:
         task = self._task(task_id)
         if task.unread_comments:
             self._put_task(task.model_copy(update={"unread_comments": 0}))
-            await self._save_tasks()
+            await self._save_task(task.id)
 
     @ui_exposed
     async def ui_close_task(self, task_id: str, note: str = "") -> None:
@@ -812,18 +812,42 @@ class TaskOps:
     # -- storage -------------------------------------------------------------------------
 
     async def _load_tasks(self) -> None:
-        data = await asyncio.to_thread(storage.read_json, os.path.join(self._root, "tasks.json"), [])
+        from agent.infra.engines.kv import get_file_kv_storage_engine
+        self._task_kv = get_file_kv_storage_engine(self._root, private=True)
         tasks = []
-        for t in data:
+        keys = await self._task_kv.keys(task_store.PREFIX)
+        task_store.check_moved(self._root, keys)
+        await self._task_kv.read(keys)
+        for i, key in enumerate(keys):
+            if i % 20 == 0:
+                await asyncio.sleep(0)  # not all in one piece on the event loop
             try:
-                tasks.append(TeamTask(**t))
+                task = self._task_kv.peek(key, TeamTask)
+                if task_store.task_key(task.id) != key:
+                    raise ValueError(f"it holds task {task.id!r}")
             except Exception:
+                logger.error("team: %s.json in %s is no readable task: left as it is, not shown", key, self._root,
+                             exc_info=True)
+                self._unread_tasks.add(key)
                 continue
-        self.tasks = tasks
+            tasks.append(task)
+        self.tasks = sorted(tasks, key=lambda t: t.n)
 
-    async def _save_tasks(self) -> None:
-        data = [t.model_dump() for t in self.tasks]
-        await asyncio.to_thread(storage.write_json, os.path.join(self._root, "tasks.json"), data)
+    async def _save_task(self, task_id: str) -> None:
+        """Store one task. A task of its own: the change is in memory already, so it is stored even when
+        the caller is cancelled."""
+        save = asyncio.create_task(self._write_task(task_id))
+        try:
+            await asyncio.shield(save)
+        except asyncio.CancelledError:
+            save.add_done_callback(_log_failed_save)  # nobody waits for its error any more
+            raise
+
+    async def _write_task(self, task_id: str) -> None:
+        # What is stored is the task as it is once the lock is there: an older state never lands last.
+        key = task_store.task_key(task_id)
+        async with self._task_kv.lock({key: TeamTask}, sync=True) as tx:
+            tx[key] = self._task(task_id)
 
     def _task(self, task_id: str) -> TeamTask:
         for t in self.tasks:
@@ -877,7 +901,7 @@ class TaskOps:
             update["unread_comments"] = task.unread_comments + 1
         task = task.model_copy(update=update)
         self._put_task(task)
-        await self._save_tasks()
+        await self._save_task(task.id)
         if quiet:
             return task
         await self._notify_task_event(task, event, actor, self._event_text(task, event, actor, text, extra), at,
@@ -925,14 +949,19 @@ class TaskOps:
                              "add work to it with `mrgr queue add generic \"…\"`")
         if any(t.id == task_id for t in self.tasks):
             raise ValueError(f"task {task_id!r} already exists")
+        key = task_store.task_key(task_id)
+        if key in self._unread_tasks:
+            raise ValueError(f"task {task_id!r} exists but its file can't be read ({key}.json in the team's folder): "
+                             "take another id")
         if parent:
             self._task(parent)
         if files and not (description or "").strip():
             raise ValueError("files go with the description: give --description too")
         description, attached = await self._post_files(actor, (description or "").strip(), files)
-        task = TeamTask(id=task_id, title=title or "", ref=ref or "", parent=parent or None, owner=actor,
-                        created_at=_now(), description=description, attachments=attached, tags=tags)
-        self.tasks = [*self.tasks, task]
+        task = TeamTask(id=task_id, n=1 + max((t.n for t in self.tasks), default=0), title=title or "",
+                        ref=ref or "", parent=parent or None, owner=actor, created_at=_now(),
+                        description=description, attachments=attached, tags=tags)
+        self.tasks.append(task)
         return await self._task_event(task, "created", actor, (note or "").strip())
 
     async def _task_comment(self, actor: str, task_id: str, text: str, files: Optional[list[str]] = None) -> None:
@@ -953,8 +982,11 @@ class TaskOps:
         return container, worktree
 
     def _put_task(self, task: TeamTask) -> None:
-        """Tasks are values: replace them so the change reaches the UI."""
-        self.tasks = [task if t.id == task.id else t for t in self.tasks]
+        """Tasks are values: replace the changed one in the list, so only it is sent to the UI."""
+        for i, t in enumerate(self.tasks):
+            if t.id == task.id:
+                self.tasks[i] = task
+                return
 
     def _party_name(self, party: Optional[str]) -> str:
         if not party:
@@ -1065,8 +1097,6 @@ class TaskOps:
             wt_id = f"t{uuid.uuid4().hex[:15]}"
             await container.repo.create_task_worktree(self.branch or container.workspace.name, wt_id)
         task = task.model_copy(update={"holder": member_id, "worktree": wt_id})
-        self._put_task(task)
-        await self._save_tasks()
         task = await self._task_event(task, "started", member_id, note)
         return task
 
@@ -1151,17 +1181,15 @@ class TaskOps:
                 await container.repo.remove_worktree(task.worktree, drop_task=True)
             except Exception:
                 logger.warning("team: removing worktree of task %s failed", task.id, exc_info=True)
-        task = task.model_copy(update={"closed": True, "delivered": False})
-        self._put_task(task)
-        task = await self._task_event(task, "closed", actor, note)
+        task = task.model_copy(update={"closed": True, "delivered": False, "holder": None})
+        task = await self._task_event(task, "closed", actor, note, quiet=True)
+        told = task.model_copy(update={"holder": holder})  # its last holder hears about it too
+        await self._notify_task_event(told, "closed", actor, self._event_text(told, "closed", actor, note, None),
+                                      task.history[-1].at, _recipients(told, "closed"))
         for member_id, active in list(self._active.items()):
             if active == task.id:
                 self._set_active(member_id, None)
                 await self._apply_active(member_id)
-        if holder:
-            task = task.model_copy(update={"holder": None})
-            self._put_task(task)
-            await self._save_tasks()
 
     def _active_task(self, member_id: str) -> Optional[TeamTask]:
         tid = self._active.get(member_id)
@@ -1252,7 +1280,7 @@ class TaskOps:
                 logger.warning("team: taking task %s out of the Review failed", task.id, exc_info=True)
             task = task.model_copy(update={"delivered": False})
             self._put_task(task)
-            await self._save_tasks()
+            await self._save_task(task.id)
 
 
 def _ignore_inbox(folder: str) -> bool:

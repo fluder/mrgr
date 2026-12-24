@@ -50,10 +50,10 @@ export function TimelineRow(props: { index: number; kind: string; label: React.R
     );
 }
 
-export const Markdown = React.memo(function Markdown(props: { text: string }) {
+export const Markdown = React.memo(function Markdown(props: { text: string; untrusted?: boolean }) {
     return (
         <div className="agent_pane__item_content">
-            <MarkdownView text={props.text} />
+            <MarkdownView text={props.text} untrusted={props.untrusted} />
         </div>
     );
 });

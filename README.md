@@ -53,9 +53,18 @@ You need a Linux machine (or a VPS) with Docker.
      ghcr.io/fluder/mrgr-agent:latest
    ```
 
+   **Ubuntu 23.10 and newer:** AppArmor blocks the sandbox of the coding agents there, so no agent can be set up until you change this setting on the host (not in the container):
+
+   ```bash
+   echo 'kernel.apparmor_restrict_unprivileged_userns = 0' | sudo tee /etc/sysctl.d/60-mrgr.conf
+   sudo sysctl -p /etc/sysctl.d/60-mrgr.conf
+   ```
+
+   This loosens a protection for the whole host, not only for mrgr. How to check the setting and undo it: [Ubuntu 23.10 and newer](docs/getting-started.md#ubuntu-2310-and-newer-allow-the-sandbox).
+
 3. Open [mrgr.io](https://mrgr.io). Your agent shows up as connected; create a project and pick a coding agent to start.
 
-`--privileged` is recommended: without it the agent runs, but each jail's memory limits are disabled (the kernel skips cgroup setup when cgroupfs is read-only). It is also required if you omit the Docker socket mount (DinD mode, see below).
+`--privileged` is required: without it the sandbox of the coding agents can't start, so no agent can be set up. It also enables each sandbox's memory limits.
 
 **Security note:** running with `--privileged` and the Docker socket mounted gives the container root access to the host's Docker daemon — treat the host machine as fully trusted by the agent. Run mrgr on a dedicated machine or VM, or omit the socket mount to keep deployments off the host's Docker (DinD mode, still `--privileged`). See [Security model](docs/security.md).
 
@@ -70,7 +79,7 @@ More details, including volumes, resource sizing and upgrading: [Running the age
 mrgr gives coding agents a lot of power. Read this before you run it:
 
 - **Agents act without asking.** Their tool calls are approved automatically: they edit files and run commands in their own workspace, and use the live browser, terminals and dev deployments through the `mrgr` command, which enforces its own rules (for example, no deploying a workspace to production). Each session runs in a sandbox, and nothing reaches your branch until you review it.
-- **The Docker socket is root access.** With the host Docker socket mounted, anything running in the agent container can control the host's Docker, which in practice means root on the host. Run mrgr on a machine or VM dedicated to it, or use the `--privileged` mode without the socket mount.
+- **The Docker socket is root access.** With the host Docker socket mounted, anything running in the agent container can control the host's Docker, which in practice means root on the host. Run mrgr on a machine or VM dedicated to it, or leave out the socket mount (`--privileged` is still required).
 - **Hybrid mode relays your session through mrgr.io.** Code, terminals and agents run and are stored on your machine, but traffic between your browser and your agent (including code, terminal output and agent chats) passes through mrgr.io. It is not end-to-end encrypted today.
 
 Details: [Security model](docs/security.md).

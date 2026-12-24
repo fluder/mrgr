@@ -3,11 +3,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from api.deps import account_required_dep
-from api.exceptions import UnauthorizedException
+from api.exceptions import InvalidFieldsException, UnauthorizedException
 from api.schemas.account import RegisterRequestSchema, SignInRequestSchema, AuthResponseSchema, StreamKeySchema
 from api_interface.schemas.auth import TokenIdentitySchema
 from app.entities import Account
-from app.exceptions import Forbidden
+from app.exceptions import Forbidden, InvalidFields
 from app.services import AccountsService, LoginService
 from deps import accounts_service_dep, login_service_dep
 
@@ -23,6 +23,8 @@ async def register_endpoint(
         account = await accounts.register(data.email, data.password, data.full_name)
     except Forbidden as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except InvalidFields as e:
+        raise InvalidFieldsException(e.reasons)
     id_token = account.generate_token()
     await accounts.save_token(id_token)
     return AuthResponseSchema(

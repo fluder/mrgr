@@ -90,8 +90,10 @@ class DeploymentContext(Observable):
         env = self.envs.get(env_id)
         self.envs = {k: v for k, v in self.envs.items() if k != env_id}
         if env is not None and env._storage_session is not None:
+            # Taken away first: a deploy that ends later must not save the removed env again.
+            storage_session, env._storage_session = env._storage_session, None
             try:
-                await env._storage_session.remove_file(f"{env_id}.json")
+                await storage_session.remove_file(f"{env_id}.json")
             except Exception:
                 logger.warning("Failed to delete deployment env %s", env_id, exc_info=True)
         if self._storage:

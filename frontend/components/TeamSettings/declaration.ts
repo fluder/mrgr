@@ -5,7 +5,7 @@ import { appStore } from "@/app_store";
 // restart hints are generated from this list, never from a list of their own.
 export interface SettingDecl {
     key: string;
-    level: "team" | "project";
+    level: "team" | "project" | "link";
     group: string;               // team: General | Talker | Doer; project: General | Budget
     name: string;
     desc: string;

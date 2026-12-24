@@ -1,8 +1,8 @@
 import React from "react";
-import { createPortal } from "react-dom";
 import { observer } from "mobx-react-lite";
 import { t } from "@/i18n";
-import "@/components/AgentPane/s.quote_bar.css";   // the .selection_menu pill, shared with the agent pane
+import { SelectionPill } from "@/components/toolkit/SelectionPill";
+import { writeClipboard } from "@/utils/clipboard";
 
 const MARGIN_PX = 8;
 const KEY_CTRL = 0xFFE3, KEY_A = 0x61, KEY_C = 0x63;
@@ -21,22 +21,6 @@ async function ctrlKey(session: EditMenuSession, keysym: number) {
     await session.key(keysym, true);
     await session.key(keysym, false);
     await session.key(KEY_CTRL, false);
-}
-
-// Writes to the phone clipboard; a hidden textarea + execCommand when the async API is missing or denied.
-async function writeClipboard(text: string) {
-    try {
-        await navigator.clipboard.writeText(text);
-        return;
-    } catch { /* fall through */ }
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try { document.execCommand("copy"); } catch { /* nothing more to try */ }
-    area.remove();
 }
 
 // Copy / Paste / Select all for the remote page, opened by a long touch at (x, y). Hides after a click and on any other tap.
@@ -92,19 +76,11 @@ export const EditMenu = observer(function EditMenu(props: {
         if (text) await session.insert_text(text);
     };
     const act = (run: () => unknown) => () => { onClose(); void run(); };
-    // The buttons must not take focus from the stream.
-    const keep = { onPointerDown: (e: React.SyntheticEvent) => e.preventDefault(), onMouseDown: (e: React.SyntheticEvent) => e.preventDefault() };
-
-    return createPortal(
-        <div className="selection_menu selection_menu--edit" ref={ref} data-testid="browser-edit-menu">
-            {session.has_selection && (
-                <button type="button" className="selection_menu__btn" {...keep} onClick={act(copy)}>{t("agent_selection_copy")}</button>
-            )}
-            {session.focus_editable && (
-                <button type="button" className="selection_menu__btn" {...keep} onClick={act(paste)}>{t("browser_edit_paste")}</button>
-            )}
-            <button type="button" className="selection_menu__btn" {...keep} onClick={act(selectAll)}>{t("browser_edit_select_all")}</button>
-        </div>,
-        document.body,
+    return (
+        <SelectionPill ref={ref} testId="browser-edit-menu" buttons={[
+            session.has_selection && { label: t("agent_selection_copy"), onClick: act(copy) },
+            session.focus_editable && { label: t("browser_edit_paste"), onClick: act(paste) },
+            { label: t("browser_edit_select_all"), onClick: act(selectAll) },
+        ]} />
     );
 });

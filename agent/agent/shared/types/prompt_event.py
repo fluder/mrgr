@@ -76,4 +76,7 @@ class PromptEvent(Observable):
     # so the timeline can show it under the message; empty on items stored before it existed.
     context_files: list[str] = Field(default_factory=list)
     context_refs: list[ContextRef] = Field(default_factory=list)
+    # The item's number in its session's history (AgentSession.older_items): it only grows and never
+    # changes; None on a notice outside a turn, which is not saved.
+    n: Optional[int] = None
     event_datetime: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())

@@ -62,7 +62,7 @@ class TeamUsage(BaseModel):
     day: str = ""  # UTC date the `today` meters are for
     by_member: dict[str, Meter] = Field(default_factory=dict)
     by_task: dict[str, Meter] = Field(default_factory=dict)        # "" = no active task
-    by_requester: dict[str, Meter] = Field(default_factory=dict)   # user | tg:<id> | member id | mrgr
+    by_requester: dict[str, Meter] = Field(default_factory=dict)   # user | tg:<id> | project:<key> | member id | mrgr
     by_member_kind: dict[str, Meter] = Field(default_factory=dict) # "<member id>:talker" | "<member id>:doer"
     # Per task, by part: a doer item id | "talker:<member id>" | "doer:<member id>" (a doer turn of no
     # item); totals only, never pruned (outlives the queue's finished items and the task's close).

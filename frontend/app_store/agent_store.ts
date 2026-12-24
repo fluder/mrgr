@@ -85,6 +85,16 @@ const VISIBLE_PONG_TIMEOUT_MS = 5_000;
 // (they then go out as before and are retried by their callers' error handling).
 const INITIAL_STATE_TIMEOUT_MS = 15_000;
 const _utf8 = new TextEncoder();
+// The backend closes the socket with this code and one of these reasons when there is no agent.
+// Any other close (network, backend restart) says nothing about the agent.
+const NO_AGENT_CLOSE_CODE = 1013;
+const NO_AGENT_REASONS: Record<string, AgentState> = {
+    "Agent never connected": "never",
+    "Agent not connected": "offline",
+};
+
+/** What is known about the account's agent: "never" had one, or has one that is "offline". */
+export type AgentState = "unknown" | "connected" | "offline" | "never";
 
 /** Split `payload` into envelope frames sharing one chunk_id, each at most
  * CHUNK_SIZE UTF-8 bytes on the wire (the agent closes the socket on larger
@@ -127,7 +137,12 @@ interface PendingRequest {
 }
 
 export class AgentStore {
+    // True once the agent has sent something on the current socket; an open socket alone says
+    // nothing, the backend also accepts it when there is no agent.
     isConnected: boolean = false;
+    // Kept across reconnects, until the next thing learned about the agent. After "never" or
+    // "offline" it turns "connected" only when the initial state is here (isConnected comes first).
+    agentState: AgentState = "unknown";
     isOperationPending: boolean = false;
     // True from a connection drop (and before the first connect) until the new connection's
     // initial state has brought /container: session.container is the OLD connection's until
@@ -206,6 +221,7 @@ export class AgentStore {
         this._connectGen?.cancel();
         this._token = token;
         this._apiUrl = apiUrl;
+        this.agentState = "unknown";
         this._connectGen = this._connectLoop();
         if (!this._visibilityListenerAttached) {
             this._visibilityListenerAttached = true;
@@ -223,6 +239,11 @@ export class AgentStore {
         this._token = null;
         this._connectGen?.cancel();
         this._connectGen = null;
+        this.agentState = "unknown";
+    }
+
+    get isAgentAway(): boolean {
+        return this.agentState === "never" || this.agentState === "offline";
     }
 
     async request<T = any>(data: object): Promise<T> {
@@ -346,7 +367,20 @@ export class AgentStore {
         if (this._initialStateTimer !== null) clearTimeout(this._initialStateTimer);
         this._initialStateTimer = null;
         this.awaitingInitialState = false;
+        if (this.isConnected) this.agentState = "connected";
         this._flushRpcQueue();
+    }
+
+    private _agentAnswered() {
+        if (this.isConnected) return;
+        this.isConnected = true;
+        if (this.agentState === "unknown" || !this.awaitingInitialState) this.agentState = "connected";
+    }
+
+    private _socketClosed(code: number, reason: string) {
+        if (code !== NO_AGENT_CLOSE_CODE) return;
+        const state = NO_AGENT_REASONS[reason];
+        if (state) this.agentState = state;
     }
 
     private _flushRpcQueue() {
@@ -413,15 +447,18 @@ export class AgentStore {
             const url = `${wsBase}/ws/agent/client/?token=${encodeURIComponent(this._token!)}`;
             LOG("connecting", wsBase);
 
-            this._wsConn = consumeWS(url, this._handleMessage.bind(this), {
+            const socket: WsHandle = consumeWS(url, (envelope: any) => {
+                if (this._wsConn === socket) runInAction(() => this._agentAnswered());
+                this._handleMessage(envelope);
+            }, {
+                onClose: (code, reason) => {
+                    if (this._wsConn === socket) runInAction(() => this._socketClosed(code, reason));
+                },
                 onOpen: () => {
                     LOG("connected");
-                    // Send snapshot BEFORE setting isConnected=true. Setting isConnected=true
-                    // fires MobX reactions synchronously (e.g. ProjectStore's isConnected
-                    // reaction calls selectProject → request() → _flushRpcQueue()), which
-                    // would send RPC messages before the snapshot and corrupt message ordering
-                    // — the backend reads the first message as the snapshot, so an RPC
-                    // arriving first causes it to start fresh (state=None) on every reconnect.
+                    // The snapshot must be the first message: the backend reads it as the snapshot,
+                    // and an RPC arriving first causes it to start fresh (state=None).
+                    // isConnected turns true only on the agent's answer (_agentAnswered).
                     LOG("sending snapshot", this._lastSessionSnapshot);
                     // RPCs stay held (awaitingInitialState, set on the drop) until /container arrives.
                     const conn = this._wsConn!;
@@ -447,21 +484,19 @@ export class AgentStore {
                     })) {
                         this._wsConn!.send(frame);
                     }
-                    runInAction(() => {
-                        this.isConnected = true;
-                        // Do NOT reset this.session here: keep existing observable state so
-                        // components see no empty-state flash. The agent will reconcile to
-                        // match our snapshot and then stream the initial state via
-                        // session_producer, whose `add` ops will overwrite each field in place.
-                    });
+                    // Do NOT reset this.session here: keep existing observable state so
+                    // components see no empty-state flash. The agent will reconcile to
+                    // match our snapshot and then stream the initial state via
+                    // session_producer, whose `add` ops will overwrite each field in place.
                     if (this._watchPayload) this.request(this._watchPayload);
                     if (this._gitWatchPayload) this.request(this._gitWatchPayload);
                     this._launchProducers();
                     this._flushRpcQueue();
                 },
             });
+            this._wsConn = socket;
             try {
-                await this._wsConn.consume();
+                await socket.consume();
             } finally {
                 this._cancelProducers();
                 this._wsConn?.close();

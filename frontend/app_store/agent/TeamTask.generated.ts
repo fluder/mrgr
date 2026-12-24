@@ -8,6 +8,7 @@ import { AttachmentData } from "./Attachment.generated";
 // at runtime, so wrapEntity() can't turn this into a Store. Data shape only.
 export interface TeamTaskData {
     id: string;
+    n: number;
     title: string;
     ref: string;
     parent: string | null;

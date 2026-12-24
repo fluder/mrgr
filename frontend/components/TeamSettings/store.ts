@@ -54,12 +54,13 @@ export class TeamSettingsStore {
         this.refreshRestart();
     }
     setBackend(m: TeamMemberStore, backend: string) { this.setMember(m, { backend, model: "", effort: "", doer_model: "", doer_effort: "" }); }
-    setValue(d: SettingDecl, v: number) {
+    // null = no number in the field: the edit of this key is dropped.
+    setValue(d: SettingDecl, v: number | null) {
         this.rowErrors.delete(this.draftKey(this.scope, d.key));
         this.error = null;
         const saved = this.scope === ALL ? this.storedTeam(d.key) ?? this.defaultOf(d) : this.storedOverride(this.scope, d.key);
         const k = this.draftKey(this.scope, d.key);
-        if (v === saved) this.drafts.delete(k); else this.drafts.set(k, v);
+        if (v === null || v === saved) this.drafts.delete(k); else this.drafts.set(k, v);
         this.refreshRestart();
     }
     setScope(scope: string) { this.scope = scope; }

@@ -5,12 +5,14 @@ reachable from an agent's sandbox (agents change it only through the `mrgr` CLI)
 
     <local_storage>/_global/teams/
         teams.json                                  teams and their members
+        project_links.json                          links between projects
         templates/                                  template overrides, all teams
         teams/<team-id>/templates/                  template overrides, one team
         teams/<team-id>/members/<member-id>/templates/   template overrides, one member
     <local_storage>/<project hash>/team/
-        project_team.json                           team, members off, branch, settings, sessions
+        project_team.json                           team, members off, contact, branch, settings, sessions
         inbox.jsonl                                 every message of the project's team
+        tasks/<task-id>.json                        one task each (task_store.py)
         notes/<member-id>.md                        state notes
         log/<member-id>.jsonl                       scheduler log
 """

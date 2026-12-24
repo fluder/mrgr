@@ -79,9 +79,9 @@ Omit the socket mount. The entrypoint starts its own `dockerd` inside the contai
 
 ## `--privileged`
 
-**Recommended** even in socket pass-through mode. Without it the agent runs, but the entrypoint skips cgroup setup when cgroupfs is read-only (source: `agent/docker/entrypoint.sh`, log line `"cgroupfs is read-only — skipping cgroup setup (agent jails get no cgroup)"`). With writable cgroupfs, the entrypoint creates per-jail cgroups under `mrgr/jails/` so each coding agent session has its own memory limits and OOM isolation.
+**Required** in both modes: without it the sandbox of the coding agents can't start, so no agent can be set up. In DinD mode `dockerd` needs it too.
 
-**Required** for DinD mode (dockerd needs it to start).
+It also makes cgroupfs writable: the entrypoint creates per-jail cgroups under `mrgr/jails/` so each coding agent session has its own memory limits and OOM isolation.
 
 **Security note:** with the Docker socket mounted, the container controls the host's Docker daemon, which is root on the host in practice; `--privileged` alone also gives the container broad access to the host. Run mrgr on a dedicated machine or VM. Omitting the socket mount (DinD) keeps your deployments off the host's Docker, but still needs `--privileged`. See [Security model](security.md).
 
@@ -95,12 +95,16 @@ CPU: no hard limit. Browser rendering and compilation benefit from multiple core
 
 ## Upgrading
 
-Data is in named volumes and survives container recreation.
+mrgr's data is in named volumes and survives container recreation. In DinD mode, the data of the inner Docker does not, see below.
 
 ```bash
 docker pull ghcr.io/fluder/mrgr-agent:latest
 docker rm -f mrgr-agent
 docker run -d --name mrgr-agent ...  # same command as before
 ```
+
+In DinD mode, the inner Docker's data (images, containers and the volumes of your deployments, such as databases) is not in the named volumes: the new container starts without it, so back up what you need first. `docker rm` without `-v` leaves it behind in an unnamed volume; `docker rm -f -v mrgr-agent` **deletes it for good** and keeps the named volumes.
+
+To keep it across upgrades, add a named volume to the `docker run` command from the start: `-v mrgr_docker:/var/lib/docker`.
 
 ACP adapters in `/home/mrgr/.npm` are re-used from the volume; they do not need to be re-downloaded.

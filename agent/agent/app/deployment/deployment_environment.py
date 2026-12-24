@@ -80,11 +80,17 @@ class DeploymentEnvironment(Observable):
     # Refreshes in flight for the current settings version; reset on version bump
     # so discarded stale refreshes don't keep is_refreshing on.
     _inflight_refreshes: int = PrivateAttr(default=0)
-    # Per service: one lock serialising its deploys, and the source of its last deploy
-    # ({"source": ..., "path": worktree path or None}). Kept here, not on the services,
+    # Per service: one lock serialising its deploys, and the source of its last good deploy
+    # ({"source": ..., "path": worktree path or None}, plus "failed" / "unfinished": the source of a
+    # later deploy that did not end well / whose end was not seen). Kept here, not on the services,
     # so both survive services being rebuilt on a settings change (and restarts, via _persist).
     _locks: dict[str, asyncio.Lock] = PrivateAttr(default_factory=dict)
     _sources: dict[str, dict] = PrivateAttr(default_factory=dict)
+    # Source of the deploy running per service. Saved as unfinished: after an agent restart its
+    # result is unknown (always so when the agent deployed itself).
+    _running: dict[str, str] = PrivateAttr(default_factory=dict)
+    # Keeps saves in order: a deploy's start must not overwrite its end.
+    _persist_lock: asyncio.Lock = PrivateAttr(default_factory=asyncio.Lock)
     _finish_notifier: object = PrivateAttr(default=None)
     # Serialises all deploys within this env so concurrent service deploys never race on the
     # shared remote host path and docker daemon (a per-work_dir lock wouldn't cover worktree
@@ -230,8 +236,24 @@ class DeploymentEnvironment(Observable):
             engine = engine.sharing_project_with(self._engine)
         return engine
 
-    def _record_source(self, service: str, source: str, path: str | None) -> None:
-        self._sources[service] = {"source": source, "path": path}
+    def _record_start(self, service: str, source: str) -> None:
+        self._running[service] = source
+        self.create_task(self._persist())
+
+    def _record_end(self, service: str, source: str, path: str | None, ok: bool) -> None:
+        self._running.pop(service, None)
+        if ok:
+            record = {"source": source, "path": path}
+        else:  # an unfinished one before it stays: that build may still be the running one
+            record = {"source": "", "path": None, **self._sources.get(service, {}), "failed": source}
+        self._sources[service] = record
+        # Not only the service that was deployed: a settings change may have rebuilt it meanwhile.
+        for svc in self.services:
+            if svc.name == service:
+                svc.source = record["source"]
+                svc._source_path = record["path"]
+                svc.failed_source = record.get("failed", "")
+                svc.unfinished_source = record.get("unfinished", "")
         self.create_task(self._persist())
 
     def _make_service(self, name: str, engine: IDeploymentEngine, vault, env_name: str | None) -> DeploymentService:
@@ -243,10 +265,13 @@ class DeploymentEnvironment(Observable):
             deploy_lock=self._deploy_lock,
             source=recorded.get("source") or "",
             source_path=recorded.get("path") if str(recorded.get("source", "")).startswith(WORKTREE_SOURCE_PREFIX) else None,
+            failed_source=recorded.get("failed") or "",
+            unfinished_source=recorded.get("unfinished") or "",
             build_worktree_engine=self._worktree_engine,
             get_branch_source=self._branch_source,
             get_environment_name=lambda: self.name,
-            on_source_changed=self._record_source,
+            on_deploy_started=self._record_start,
+            on_deploy_ended=self._record_end,
             finish_notifier=self._finish_notifier,
         )
 
@@ -257,19 +282,22 @@ class DeploymentEnvironment(Observable):
             self._rebuild_engine()
 
     async def _persist(self) -> None:
-        if self._storage_session is None:
-            return
-        try:
-            data = {
-                "id": self.id,
-                "name": self.name,
-                "engine_type": self.engine_type,
-                "vault_id": self.vault_id,
-                "engine_settings": self.engine_settings,
-                "service_sources": self._sources,
-            }
-            await self._storage_session.write_file(
-                f"{self.id}.json", json.dumps(data, ensure_ascii=False)
-            )
-        except Exception:
-            logger.warning("Failed to persist deployment env %s", self.id, exc_info=True)
+        async with self._persist_lock:
+            if self._storage_session is None:
+                return
+            try:
+                running = {name: {**self._sources.get(name, {}), "failed": "", "unfinished": source}
+                           for name, source in self._running.items()}
+                data = {
+                    "id": self.id,
+                    "name": self.name,
+                    "engine_type": self.engine_type,
+                    "vault_id": self.vault_id,
+                    "engine_settings": self.engine_settings,
+                    "service_sources": {**self._sources, **running},
+                }
+                await self._storage_session.write_file(
+                    f"{self.id}.json", json.dumps(data, ensure_ascii=False)
+                )
+            except Exception:
+                logger.warning("Failed to persist deployment env %s", self.id, exc_info=True)

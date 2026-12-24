@@ -83,10 +83,20 @@ class IKVStorageEngine(ABC):
         """Like peek(), reading the storage when not cached yet."""
 
     @abstractmethod
+    async def keys(self, prefix: str = "") -> list[str]:
+        """The stored keys that start with prefix, sorted, without a lock."""
+
+    @abstractmethod
+    async def read(self, keys: list[str]) -> None:
+        """Read keys that are not cached yet in one go, for a peek() of each. One that can't be read
+        is left out: its peek() raises."""
+
+    @abstractmethod
     def lock(self, keys: Mapping[str, type[BaseModel]],
              wait_for: Optional[Callable[[IKVTransaction], Optional[str]]] = None,
-             timeout: Optional[float] = None) -> AsyncContextManager[IKVTransaction]:
-        """Lock keys ({key: model}), materialize them; save the edited ones when the block ends."""
+             timeout: Optional[float] = None, sync: bool = False) -> AsyncContextManager[IKVTransaction]:
+        """Lock keys ({key: model}), materialize them; save the edited ones when the block ends.
+        sync: the saved values are forced to the disk before it returns (they survive a power loss)."""
 
     @abstractmethod
     async def hold(self, key: str, model: type[M]) -> IKVHold:

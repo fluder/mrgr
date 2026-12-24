@@ -3,6 +3,7 @@ scheduler that prompts members between their turns (team PoC)."""
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
@@ -14,19 +15,22 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr
 
-from common import Observable
+from common import Observable, mask_url_credentials
 from agent.app.agent import prompts
 from agent.app.agent.agent_session import AgentSession, PromptFile, TabSettings
+from agent.app.agent.history_store import WINDOW
 from agent.shared.types import Attachment, ContextRef, ContextRefType, IncomingItem, PromptEventType
 from agent.app import attachments as attachments_store
-from . import message_log, note_sections, settings_decl, storage
+from . import message_log, note_sections, project_links as project_links_module, settings_decl, storage
 from .catalog import TeamCatalog
+from .project_links import LinkableProject, ProjectLink, contact_of, linkable_project
 from .knowledge import KbChange, KbEntry, KnowledgeOps
 from .reminders import Reminder, ReminderChange, ReminderOps, item_event
 from .tasks import TaskOps, TeamTask
 from .doers import DoerOps, QueueItem
 from .timers import TimerOps
 from .telegram import TG, TelegramOps, is_human, tg_emoji
+from .project_messages import PROJECT, ProjectMessageOps, is_project, project_names, quoted
 from .budget import TEAM, TEAM_CACHED, TEAM_NON_CACHED, Budget, BudgetStatus, paused, status as budget_status
 from .usage import TeamUsage, turn_context, turn_record
 from agent.shared.exposure import ui_exposed
@@ -51,12 +55,16 @@ _TAIL = 50
 
 def in_member_chat(m: "TeamMessage", member_id: str) -> bool:
     """Whether the message shows in the user's chat with this member (direct messages both ways,
-    system messages about it, Telegram people talking to it). Task events the user caused go to
+    system messages about it, Telegram people and linked projects talking to it). Task events the user caused go to
     the member only, not back to the user."""
     return ((m.sender == USER and m.recipient == member_id and m.kind != "task_event") or (m.sender == member_id and m.recipient == USER)
             or (m.sender == SYSTEM and member_id in m.about)
-            or (m.sender.startswith("tg:") and m.recipient == member_id)
-            or (m.sender == member_id and m.recipient.startswith("tg:")))
+            or (m.sender.startswith((TG, PROJECT)) and m.recipient == member_id)
+            or (m.sender == member_id and m.recipient.startswith((TG, PROJECT))))
+
+
+def _is_member(party: str) -> bool:
+    return party != SYSTEM and not is_human(party) and not is_project(party)
 
 
 def _now() -> str:
@@ -65,6 +73,11 @@ def _now() -> str:
 
 def _cap(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + " …"
+
+
+def _log_failed_write(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception():
+        logger.error("team: messages not saved", exc_info=task.exception())
 
 
 def _emoji(text: str) -> str:
@@ -95,6 +108,10 @@ def _catalog() -> TeamCatalog:
     return catalog_module.team_catalog
 
 
+def _links() -> project_links_module.ProjectLinks:
+    return project_links_module.project_links
+
+
 class TeamSettings(BaseModel):
     """The team's settings in this project (level "project" in settings_decl.py). The Sessions
     settings live with the team (catalog); values saved here before are ignored (no migration)."""
@@ -111,11 +128,13 @@ class Reaction(BaseModel):
 
 class TeamMessage(BaseModel):
     id: str
-    sender: str                   # "user", "mrgr", "tg:<telegram id>" or a member id
-    recipient: str                # "user", "tg:<telegram id>" or a member id
+    sender: str                   # "user", "mrgr", "tg:<telegram id>", "project:<key>" or a member id
+    recipient: str                # "user", "tg:<telegram id>", "project:<key>" or a member id
+    party_name: str = ""          # to or from a linked project: the name of its member
     text: str
     at: str
-    state: str = "queued"         # queued | delivered | held | paused (a daily token limit is reached)
+    state: str = "queued"         # queued | delivered | held | paused (a daily token limit is reached) |
+                                  # dropped (never delivered: the link to the other project was switched off)
     read: bool = True             # messages to the user: seen in its chat
     about: list[str] = Field(default_factory=list)  # system messages: the members they concern
     kind: str = "message"         # message | task_event | review | knowledge | reminder
@@ -128,6 +147,7 @@ class TeamMessage(BaseModel):
     reactions: list[Reaction] = Field(default_factory=list)  # one per (by, emoji); `mrgr msg react` or the UI
     kb: Optional[KbChange] = None               # knowledge lines: the change they show
     reminder: Optional[ReminderChange] = None   # reminder lines: the same
+    n: int = 0                    # its number in the project's messages: only grows, never changes
 
 
 class ProjectMember(Observable):
@@ -190,6 +210,7 @@ class _Runtime:
         self.retries = 0                  # redeliveries after the agent's session was lost
         self.rotate_reason = "manual"
         self.previewed: set = set()       # queued messages already shown in its `mrgr` output
+        self.quiet: set = set()           # queued messages that don't wake it: they go with its next delivery
         self.interrupting = False         # its turn was interrupted for an urgent message
         self.interrupt_pending = False    # … or will be, once its running tool call finishes
         self.batch_requester = ""         # who the turn in flight works for (usage meter); "" = mrgr
@@ -209,12 +230,16 @@ async def _no_worktree(container) -> None:
     return None
 
 
-class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, TelegramOps, Observable):
+class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, TelegramOps, ProjectMessageOps, Observable):
     team_id: Optional[str] = None
     team_name: str = ""
     branch: Optional[str] = None
     settings: TeamSettings = Field(default_factory=TeamSettings)
     members: list[ProjectMember] = Field(default_factory=list)
+    contact: Optional[str] = None  # id of the member that writes to linked projects; None: no working member
+    picked_contact: Optional[str] = None  # the contact the user picked; None: automatic
+    links: list[ProjectLink] = Field(default_factory=list)  # links to other projects that are on (project_links.py)
+    project_names: dict[str, str] = Field(default_factory=dict)  # "project:<key>" -> its name, also of links that are off
     # Sent to the UI: the messages of each member chat (ProjectMember.chat has their ids) and the
     # paused ones (counted per member). The server reads all_messages (the in-memory tail) and
     # changes them through _add / _update_messages (then _persist_messages).
@@ -234,10 +259,12 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
     _open: set = PrivateAttr(default_factory=set)            # ids of open messages (message_log.is_open)
     _tails: dict = PrivateAttr(default_factory=dict)         # ("chat"|"convo", member id) -> deque of ids
     _refs: dict = PrivateAttr(default_factory=dict)          # id -> number of tails holding it
-    _seq: int = PrivateAttr(default=0)                       # messages added since start
-    _seq_of: dict = PrivateAttr(default_factory=dict)        # id -> its _seq (messages added since start)
+    _seq: int = PrivateAttr(default=0)                       # the newest message's number (TeamMessage.n)
+    _seq_of: dict = PrivateAttr(default_factory=dict)        # id -> its number, of the messages in memory
     _msg_records: list = PrivateAttr(default_factory=list)   # log records not written yet
     _msg_lock: Any = PrivateAttr(default=None)
+    _persist_lock: Any = PrivateAttr(default_factory=asyncio.Lock)
+    _project_lock: Any = PrivateAttr(default=None)           # one send to a linked project at a time: keeps their order
     _log_lines: int = PrivateAttr(default=0)
     _project: Any = PrivateAttr(default=None)
     _root: str = PrivateAttr(default="")
@@ -256,9 +283,12 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
     _timers: dict = PrivateAttr(default_factory=dict)         # member_id -> [Timer] (timers.py)
     _timer_task: Any = PrivateAttr(default=None)
     _timer_wake: Any = PrivateAttr(default=None)
+    _task_kv: Any = PrivateAttr(default=None)                 # the key-value engine with the tasks (task_store.py)
+    _unread_tasks: set = PrivateAttr(default_factory=set)     # keys whose file holds no readable task: never written
     _task_index: Any = PrivateAttr(default=None)              # (tasks' id/title/description, Bm25) for task search
     _doers: dict = PrivateAttr(default_factory=dict)          # member_id -> {task id: doer session id}
     _doer_runtime: dict = PrivateAttr(default_factory=dict)   # doer session id -> _DoerRuntime
+    _taskless_items: set = PrivateAttr(default_factory=set)   # queued items whose task is missing, once logged
     _doer_starting: set = PrivateAttr(default_factory=set)    # members whose next item is being started
     _generic: dict = PrivateAttr(default_factory=dict)        # member_id -> worktree id of its generic task
     _generic_notes: dict = PrivateAttr(default_factory=dict)  # member_id -> {note, at, by}: its generic task's note
@@ -275,6 +305,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         team.team_id = data.get("team_id")
         team.branch = data.get("branch")
         team._off = set(data.get("off") or [])
+        team.picked_contact = data.get("contact")
         team._sessions = dict(data.get("sessions") or {})
         team._active = dict(data.get("active") or {})
         team._doers = {m: dict(t or {}) for m, t in (data.get("doers") or {}).items()}
@@ -287,7 +318,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             team.settings = TeamSettings(**(data.get("settings") or {}))
         except Exception:
             team.settings = TeamSettings()
-        team._msg_lock = asyncio.Lock()
+        team._msg_lock, team._project_lock = asyncio.Lock(), asyncio.Lock()
         msgs, team._log_lines = await asyncio.to_thread(message_log.load, team._root)
         for m in msgs:
             try:
@@ -302,6 +333,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         team.usage = await asyncio.to_thread(team._load_usage)
         await team._budget_check()
         team._refresh_members()
+        team._refresh_links()
         _catalog_listeners.append(team._refresh_members)
         _live_teams.append(team)
         from agent.app.repository.managed import managed_repository_workspace as mrw
@@ -322,7 +354,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             team._attach(member_id, session)
         # Messages still queued (e.g. across an agent restart) are delivered now.
         for pm in team.members:
-            if pm.on and any(m.recipient == pm.member_id and m.state == "queued" for m in team._open_messages()):
+            if pm.on and team._queued(pm.member_id):
                 team._kick(pm.member_id)
         team._restore_doers()
         team._arm_timers()
@@ -333,6 +365,15 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         """The messages in memory, oldest first: each member's recent tail and every open message
         (older ones are only on disk, message_log.py); `messages` is what the UI gets."""
         return list(self._msgs.values())
+
+    @ui_exposed
+    async def older_items(self, member_id: str, before: int, limit: int = WINDOW) -> dict:
+        """Up to `limit` messages of the member's chat numbered under `before` (TeamMessage.n), oldest
+        first, as plain dicts, and whether there are older ones: {"items": [...], "more": bool}."""
+        self._member(member_id)
+        limit = min(max(limit, 1), WINDOW)
+        found = await asyncio.to_thread(self._read_older, member_id, before, limit + 1)
+        return {"items": [m.model_dump(mode="json") for m in found[:limit][::-1]], "more": len(found) > limit}
 
     @ui_exposed
     def messages_since(self, seq: int) -> list[TeamMessage]:
@@ -416,6 +457,45 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         await self._persist()
         await self._budget_check()  # a raised limit releases paused work
 
+    @ui_exposed
+    async def linkable_projects(self, repo_urls: list[str]) -> list[LinkableProject]:
+        """Those of the user's projects (repository URLs) this one can be linked to: the other cloned
+        ones with a team. None of them is loaded for it."""
+        found = [await linkable_project(url) for url in dict.fromkeys(repo_urls)
+                 if url != self._project.managed_repo_url]
+        return [p for p in found if p is not None]
+
+    @ui_exposed
+    async def set_link(self, repo_url: str, on: bool) -> None:
+        """Let the contacts of this project and another one write to each other, or stop it (one switch
+        for both directions). Off always works, also when the other project or its team is gone."""
+        if on:
+            await self._check_linkable(repo_url)
+            await _links().set_on(self._project.managed_repo_url, repo_url, True)
+            _refresh_all_links()
+            from agent.app.project_catalog import load_project
+            self._own_task(load_project(repo_url))  # messages go only to a loaded project
+        else:
+            await self._link_off(repo_url)
+
+    @ui_exposed
+    async def set_link_limit(self, repo_url: str, limit: int) -> None:
+        """How many messages the two projects may exchange without the user. Raises SettingError for
+        a value out of range."""
+        if not any(repo_url in link.projects for link in self.links):
+            await self._check_linkable(repo_url)
+        await _links().set_limit(self._project.managed_repo_url, repo_url, limit)
+
+    @ui_exposed
+    async def set_contact(self, member_id: Optional[str]) -> None:
+        """Pick the member that writes to linked projects (None = the one called Lead, else the first
+        working one)."""
+        if member_id and not self._member(member_id).on:
+            raise ValueError(f"{self._member(member_id).name} is switched off in this project")
+        self.picked_contact = member_id or None
+        self._refresh_members()
+        await self._persist()
+
     # -- messages (UI) -------------------------------------------------------------------
 
     @ui_exposed
@@ -441,6 +521,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         if not text and not files:
             raise ValueError("empty message")
         party = self._send_party(member_id, to)
+        if is_project(party):
+            self._check_project_message(member_id, to, text, urgent, files)
         await self._check_member_files(member_id, files)
         rt = self._rt(member_id)
         if party in rt.cleared:
@@ -476,16 +558,21 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         """Its held drafts go out as they are (a held message is never lost)."""
         rt = self._rt(member_id)
         drafts, rt.drafts = rt.drafts, {}
-        for draft in drafts.values():
+        for party, draft in drafts.items():
             try:
                 await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files)
                 self._log(member_id, "draft_autosent", draft=draft.id, why=why)
             except Exception as e:
-                logger.warning("team: draft %s of %s not sent", draft.id, member_id, exc_info=True)
+                logger.warning("team: draft %s of %s not sent", draft.id, member_id, exc_info=not is_project(party))
                 self._log(member_id, "draft_failed", draft=draft.id, why=why, error=str(e))
+                if is_project(party):  # it reads that in its next turn
+                    msg_id = uuid.uuid4().hex[:12]
+                    rt.quiet.add(msg_id)
+                    await self._add(SYSTEM, member_id, f"Your message to {draft.to.strip()} was not sent: "
+                                                       f"{str(e).removeprefix('not sent: ')}\n\n{draft.text}", msg_id=msg_id)
 
     def _send_party(self, member_id: str, to: str) -> str:
-        """The recipient's party (user, tg:<id>, member id); refused as `msg send` would be."""
+        """The recipient's party (user, tg:<id>, project:<key>, member id); refused as `msg send` would be."""
         to = (to or "").strip()
         if to.lower() == USER:
             return USER
@@ -493,6 +580,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             party = self._tg_party(to)
             self._tg_target(member_id, party)
             return party
+        if to.lower().startswith(PROJECT):
+            return self._project_party(member_id, to)
         target = self._member_by_name(to)
         if target.member_id == member_id:
             raise ValueError("that's you")
@@ -516,6 +605,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             self._rt(member_id).sent_to.add(party)
             await self._handled_by_reply(member_id, party)
             return f"sent to {self._name(party)} via Telegram"
+        if (to or "").strip().lower().startswith(PROJECT):
+            return await self._send_to_project(member_id, to, text, urgent, files)
         target = self._member_by_name(to)
         if target.member_id == member_id:
             raise ValueError("that's you")
@@ -530,7 +621,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             if count == limit + 1:
                 notice = self._render_for(member_id, "rounds_limit.md.j2", a=sender.name, b=target.name, count=count - 1, limit=limit)
                 await self._add(SYSTEM, USER, notice, read=False, about=[member_id, target.member_id])
-                self._notify_user(sender, notice)
+                self._notify_user(sender, notice, separate=True)
             held = f"held: you and {target.name} exchanged {limit} messages without the user; it is delivered when the user writes to one of you"
             self._guard(member_id, "rounds_limit", len(held))
             return held
@@ -589,8 +680,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         if session is None or not session.is_streaming:
             return ""
         rt = self._rt(member_id)
-        new = [m for m in self._open_messages()
-               if m.recipient == member_id and m.state == "queued" and m.id not in rt.previewed]
+        new = [m for m in self._queued(member_id) if m.id not in rt.previewed]
         if not new:
             return ""
         rt.previewed |= {m.id for m in new}
@@ -605,7 +695,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         """The member handled a queued message (seen in a preview): it isn't delivered again."""
         msg = self._msgs.get((msg_id or "").strip())
         msg = msg if msg is not None and msg.recipient == member_id else None
-        if msg is None or msg.state == "held":
+        if msg is None or msg.state in ("held", "dropped"):
             raise ValueError(f"no message {msg_id!r} waiting for you")
         rt = self._rt(member_id)
         if msg.state != "queued":
@@ -648,6 +738,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             await self._tg_react(by, msg)
             if not mine and tg_emoji(emoji) != emoji.replace("\ufe0f", ""):
                 done += f" (in Telegram {tg_emoji(emoji)}: {emoji} is not a Telegram reaction)"
+        if by != USER and (is_project(msg.sender) or is_project(msg.recipient)):
+            done += " (seen in this project only)"
         return done
 
     async def _toggle_reaction(self, by: str, msg: TeamMessage, emoji: str) -> bool:
@@ -656,8 +748,9 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         excerpt = _cap(" ".join(msg.text.split()), 60)
         # The user's or a Telegram person's reaction wakes the members of the message (a system
         # item); a teammate's (and a member's own ack) waits silently for their next delivery.
-        notice = f'{self._name(by)} reacted {emoji} to message {msg.id} "{excerpt}"'
-        parties = [p for p in dict.fromkeys((msg.sender, msg.recipient)) if p not in (by, SYSTEM) and not is_human(p)]
+        notice = f'{self._name(by)} reacted {emoji} to message {msg.id}' + (
+            f" from {self._sender_name(msg)}:{self._shown_text(msg, excerpt)}" if is_project(msg.sender) else f' "{excerpt}"')
+        parties = [p for p in dict.fromkeys((msg.sender, msg.recipient)) if p != by and _is_member(p)]
         if mine:
             reactions = [r for r in msg.reactions if r not in mine]
             for rt in self._runtime.values():  # taken back before it was seen
@@ -721,14 +814,29 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         return storage.read_text(os.path.join(self._root, "notes", f"{storage.safe_id(member_id)}.md"))
 
     async def _persist(self) -> None:
+        async with self._persist_lock:  # two saves at once could end with the older one on disk
+            await self._persist_locked()
+
+    async def _persist_locked(self) -> None:
         data = {"team_id": self.team_id, "branch": self.branch, "off": sorted(self._off),
                 "sessions": self._sessions, "settings": self.settings.model_dump(), "active": self._active,
                 "telegram": self._telegram, "telegram_people": self.telegram_people, "doers": self._doers,
                 "generic": self._generic, "generic_notes": self._generic_notes, "doer_stats": self.doer_stats}
-        await asyncio.to_thread(storage.write_json, os.path.join(self._root, "project_team.json"), data)
+        if self.picked_contact:
+            data["contact"] = self.picked_contact
+        await asyncio.to_thread(storage.write_json, os.path.join(self._root, "project_team.json"), copy.deepcopy(data))
 
     async def _persist_messages(self) -> None:
-        """Append the changes made since the last call to messages.jsonl (message_log.py)."""
+        """Append the changes made since the last call to messages.jsonl (message_log.py). A task of its
+        own: a cancelled caller must not free the lock while the thread still writes."""
+        task = asyncio.create_task(self._write_messages())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            task.add_done_callback(_log_failed_write)  # nobody waits for its error any more
+            raise
+
+    async def _write_messages(self) -> None:
         async with self._msg_lock:
             records, self._msg_records = self._msg_records, []
             if records:
@@ -736,7 +844,11 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 self._log_lines += len(records)
             if self._log_lines > 2 * _MAX_MESSAGES:
                 before = self._log_lines
-                self._log_lines = await asyncio.to_thread(message_log.compact, self._root, _MAX_MESSAGES)
+                try:
+                    self._log_lines = await asyncio.to_thread(message_log.compact, self._root, _MAX_MESSAGES)
+                except (OSError, ValueError):  # tried again at the next save
+                    logger.warning("team: messages log not compacted", exc_info=True)
+                    return
                 logger.info("team: messages log compacted, %d -> %d lines", before, self._log_lines)
 
     def _label(self) -> str:
@@ -761,6 +873,16 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         if not self.team_id:
             return decl.default
         return _catalog().setting_value(self.team_id, key, member_id)
+
+    def _refresh_links(self) -> None:
+        """This project's links that are on, the objects the other projects' teams hold too."""
+        links = _links().links_of(self._project.managed_repo_url)
+        if [id(link) for link in links] != [id(link) for link in self.links]:
+            self.links = links
+        mine = self._project.managed_repo_url
+        names = project_names(mine, _links().others(mine)) if mine else {}
+        if names != self.project_names:
+            self.project_names = names
 
     def _refresh_members(self) -> None:
         """Rebuild the member list from the catalog (names, order) and this project's settings."""
@@ -788,6 +910,9 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 pm.state = "idle"
             members.append(pm)
         self.members = members
+        contact = contact_of(team, self._off, self.picked_contact)
+        self.contact = contact.id if contact else None
+        self._move_to_contact()
         if set(existing) != {m.member_id for m in members}:
             self._ui_messages()  # the UI's share is per member chat
         self._timers_view()
@@ -852,18 +977,23 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         """Messages still to be delivered or read by the user, oldest first."""
         return [m for m in self._msgs.values() if m.id in self._open]
 
+    def _queued(self, member_id: str) -> list[TeamMessage]:
+        """A member's messages that can be delivered now, oldest first."""
+        return [m for m in self._open_messages()
+                if m.recipient == member_id and m.state == "queued" and not self._waits_for_link(m)]
+
     @staticmethod
     def _is_open(m: TeamMessage) -> bool:
         return message_log.is_open(m.state, m.recipient, m.read)
 
     def _tail_keys(self, m: TeamMessage) -> list[tuple]:
         chats = [("chat", c) for c in dict.fromkeys((m.sender, m.recipient, *m.about)) if in_member_chat(m, c)]
-        convo = [("convo", p) for p in dict.fromkeys((m.sender, m.recipient)) if p not in (SYSTEM,) and not is_human(p)]
+        convo = [("convo", p) for p in dict.fromkeys((m.sender, m.recipient)) if _is_member(p)]
         return chats + convo
 
     def _remember(self, m: TeamMessage) -> None:
         """Keep a new message in memory (in its tails, open or not); forget what falls out."""
-        self._seq += 1
+        self._seq = m.n
         self._seq_of[m.id] = self._seq
         self._msgs[m.id] = m
         if self._is_open(m):
@@ -884,6 +1014,30 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             self._msgs.pop(msg_id, None)
             self._refs.pop(msg_id, None)
             self._seq_of.pop(msg_id, None)
+
+    def _readdress(self, msg_id: str, member_id: str) -> None:
+        """Give a waiting message to another member: it moves to that member's tails, at its place."""
+        before = self._tail_keys(self._msgs[msg_id])
+        self._update_messages({msg_id}, recipient=member_id)
+        after = self._tail_keys(self._msgs[msg_id])
+        for key in [k for k in before if k not in after and msg_id in self._tails.get(k, ())]:
+            self._tails[key].remove(msg_id)
+            self._refs[msg_id] -= 1
+        for key in [k for k in after if k not in before]:
+            tail = self._tails.setdefault(key, deque())
+            tail.insert(sum(self._seq_of[i] < self._seq_of[msg_id] for i in tail), msg_id)
+            self._refs[msg_id] += 1
+
+    def _drop_message(self, msg_id: str) -> None:
+        """Take back a new message that could not be saved."""
+        for tail in self._tails.values():
+            if msg_id in tail:
+                tail.remove(msg_id)
+        self._refs[msg_id] = 0
+        self._open.discard(msg_id)
+        self._forget_if_unused(msg_id)
+        self._ui_messages()
+        self._update_counts()
 
     def _ui_messages(self) -> None:
         """Refresh the UI's share: the last CHAT_SHOWN of each member chat and the paused ones."""
@@ -1082,7 +1236,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             await self._request_note(member_id, session, "size")
             return
 
-        if rt.soft or any(m.recipient == member_id and m.state == "queued" for m in self._open_messages()):
+        if rt.soft or any(m.id not in rt.quiet for m in self._queued(member_id)):
             await self._deliver(member_id)
             return
         if self._idle_prompt_due(member_id):
@@ -1135,7 +1289,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         for key in list(self._pairs):
             if member_id in key:
                 self._pairs.pop(key)
-        held = {m.id for m in self._open_messages() if m.state == "held" and member_id in (m.sender, m.recipient)}
+        if sender == USER and member_id == self.contact:
+            self._user_wrote()
+        held = {m.id for m in self._open_messages() if m.state == "held" and member_id in (m.sender, m.recipient)
+                and not is_project(m.recipient)}
         released = bool(held)
         if released:
             self._update_messages(held, state="queued")
@@ -1160,8 +1317,12 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         for m, ev, note in zip(msgs, events, notes):
             what = (f"task event ({m.task} · {m.event})" if m.kind == "task_event"
                     else f"review of task {m.task}" if m.kind == "review"
-                    else f"message from {self._name(m.sender)}")
-            block = f"📨 New {what} (id {m.id}):\n{m.text}"
+                    else f"message from {self._sender_name(m)}")
+            block = f"📨 New {what} (id {m.id}):\n"
+            if is_project(m.sender):
+                block += prompts.render("project_message.md.j2", address=self._name(m.sender)).rstrip() + "\n" + quoted(m.text)
+            else:
+                block += m.text
             rows = attachments_store.prompt_file_list((files or {}).get(m.id, []), set())
             if rows:
                 block += "\n" + prompts.render("attachments.md.j2", files=rows).rstrip()
@@ -1196,8 +1357,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 if (not session.is_streaming or rt.interrupt_pending or rt.interrupting
                         or rt.rotate_phase == "noting"):
                     return
-                if not any(m.recipient == member_id and m.state == "queued" and m.id not in rt.previewed
-                           and not is_human(m.sender) and not m.urgent for m in self._open_messages()):
+                if not any(m.id not in rt.previewed and not is_human(m.sender) and not m.urgent
+                           for m in self._queued(member_id)):
                     return
                 if self._tools_completed(session) <= baseline or self._tool_running(session):
                     continue
@@ -1236,31 +1397,40 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                    task: Optional[str] = None, event: Optional[str] = None, urgent: bool = False,
                    files: Optional[list[str]] = None, at: str = "", context_files: Optional[list[str]] = None,
                    context_refs: Optional[list[ContextRef]] = None, kb: Optional[KbChange] = None,
-                   reminder: Optional[ReminderChange] = None) -> TeamMessage:
+                   reminder: Optional[ReminderChange] = None, party_name: str = "", msg_id: str = "") -> TeamMessage:
         """`at`: the stamp to record (a task event's message carries its history entry's stamp);
-        default now."""
+        default now. `msg_id`: its id (linked projects keep a message under the same one); default new."""
         if state is None:
-            state = "delivered" if is_human(recipient) else "queued"
-        msg_id = uuid.uuid4().hex[:12]
+            state = "delivered" if is_human(recipient) or is_project(recipient) else "queued"
+        msg_id = msg_id or uuid.uuid4().hex[:12]
         attached: list[Attachment] = []
         if files:  # refused (too many, unknown, unfinished) before the message exists
             attached = await asyncio.to_thread(self._attachments().attach, files, msg_id)
         msg = TeamMessage(id=msg_id, sender=sender, recipient=recipient, text=text, at=at or _now(),
                           state=state, read=read, about=about or [], kind=kind, task=task, event=event, urgent=urgent,
                           attachments=attached, context_files=[f for f in (context_files or []) if f],
-                          context_refs=context_refs or [], kb=kb, reminder=reminder)
+                          context_refs=context_refs or [], kb=kb, reminder=reminder, party_name=party_name,
+                          n=self._seq + 1)
         self._remember(msg)
         self._msg_records.append({"m": msg.model_dump()})
         self._ui_messages()
         await self._persist_messages()
         self._update_counts()
         for party in (sender, recipient):
-            if party != SYSTEM and not is_human(party):
+            if _is_member(party):
                 self._log(party, "message", sender=sender, recipient=recipient, state=state, chars=len(text))
         return msg
 
     def _attachments(self) -> "attachments_store.AttachmentStore":
         return attachments_store.store_for(self._project.location)
+
+    async def _check_linkable(self, repo_url: str) -> None:
+        mine = self._project.managed_repo_url
+        if repo_url == mine:
+            raise ValueError("a project can't be linked to itself")
+        for url in (mine, repo_url):
+            if await linkable_project(url) is None:
+                raise ValueError(f"{mask_url_credentials(url or self._label())} is not a cloned project with a team")
 
     async def _check_member_files(self, member_id: str, files: list[str]) -> None:
         """A member sends only files it uploaded itself, or files of messages it sent or got."""
@@ -1277,6 +1447,20 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             if not await self._disk_messages(lambda d: member_id in (d.get("sender"), d.get("recipient"))
                                              and any((a or {}).get("id") == f for a in d.get("attachments") or []), 1):
                 raise ValueError(f"unknown attachment {f!r}")
+
+    def _read_older(self, member_id: str, before: int, count: int) -> list[TeamMessage]:
+        """Up to `count` stored messages of the member's chat under `before`, newest first (blocking)."""
+        out: list[TeamMessage] = []
+        for d in message_log.read_back(self._root, before, member_id):
+            try:
+                m = TeamMessage(**d)
+            except Exception:
+                continue
+            if in_member_chat(m, member_id):
+                out.append(m)
+                if len(out) >= count:
+                    break
+        return out
 
     async def _disk_messages(self, match, limit: int = 0) -> list[TeamMessage]:
         """Stored messages that match (dicts), newest first, up to `limit` (0: all): for the rare
@@ -1345,13 +1529,15 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                   if getattr(engine, "supports_images", False) else set())
         return attachments_store.prompt_file_list(files, inline)
 
-    def _notify_user(self, sender: ProjectMember, text: str) -> None:
+    def _notify_user(self, sender: ProjectMember, text: str, separate: bool = False) -> None:
+        """`separate`: gets its own entry in the list, a newer message of the member doesn't replace it."""
         try:
             from agent.app.notifications import NotificationCategory, outbox
             outbox.emit(NotificationCategory.TURN_ENDED, f"{sender.name}: new message", text,
                         project_path=self._project.path, managed_repo_url=self._project.managed_repo_url,
                         agent_session_id=sender.session_id or "",
-                        data={"member_id": sender.member_id, "branch": self.branch or ""})
+                        data={"member_id": sender.member_id, "branch": self.branch or "",
+                              **({"separate": True} if separate else {})})
         except Exception:
             logger.debug("team: notification failed", exc_info=True)
 
@@ -1416,7 +1602,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         rt = self._rt(member_id)
         if rt.delivering:
             return
-        queued = await self._hold_paused(member_id, [m for m in self._open_messages() if m.recipient == member_id and m.state == "queued"])
+        queued = await self._hold_paused(member_id, self._queued(member_id))
         if not queued and not rt.soft:
             return
         rt.delivering = True
@@ -1445,7 +1631,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 return
             await self._idle_restart(pm, session)
             # Items that arrived meanwhile go too.
-            queued = await self._hold_paused(member_id, [m for m in self._open_messages() if m.recipient == member_id and m.state == "queued"])
+            queued = await self._hold_paused(member_id, self._queued(member_id))
             if not queued and not rt.soft:  # a soft-cancelled turn continues even if they were acked
                 return
             queued.sort(key=lambda m: (not is_human(m.sender), m.at))
@@ -1470,7 +1656,9 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             events = self._item_events(queued)
             notes = self._item_reminders(member_id, events)
             items = [self._render_for(member_id, "inbox_item.md.j2", used=used, item={
-                "kind": m.kind, "id": m.id, "sender": self._name(m.sender), "text": m.text, "at": m.at,
+                "kind": m.kind, "id": m.id, "sender": self._sender_name(m),
+                "text": quoted(m.text) if is_project(m.sender) else m.text, "at": m.at,
+                "project": self._name(m.sender) if is_project(m.sender) else "",
                 "task": m.task or "", "event": m.event or "",
                 "files": self._file_rows(files.get(m.id, []), session),
                 "context": self._context_block(m, member_id),
@@ -1488,6 +1676,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             rt.soft = False
             rt.reactions = []
             rt.previewed -= {m.id for m in queued}
+            rt.quiet -= {m.id for m in queued}
             self._update_messages({m.id for m in queued}, state="delivered")
             await self._persist_messages()
             self._update_counts()
@@ -1559,7 +1748,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         pm = next((m for m in self.members if m.member_id == member_id), None)
         if (pm is None or pm.state not in ("idle", "error") or rt.delivering or rt.rotate_phase is not None
                 or self._sessions.get(member_id) != session.id or not self._idle_prompt_due(member_id)
-                or any(m.recipient == member_id and m.state == "queued" for m in self._open_messages())):
+                or self._queued(member_id)):
             self._log(member_id, "idle_prompt_cancelled", reason="not idle")
             return
         rt.idle_prompted = True
@@ -1691,7 +1880,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         rt.seed_index = len(session.all_items)
         pm.last_rotation = _now()
         self._log(pm.member_id, "rotated", reason=rt.rotate_reason)
-        if any(m.recipient == pm.member_id and m.state == "queued" for m in self._open_messages()):
+        if self._queued(pm.member_id):
             self._kick(pm.member_id)
 
     # -- token budgets (budget.py) ----------------------------------------------------------
@@ -1852,6 +2041,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             return party
         if party.startswith(TG):
             return self._tg_name(party)
+        if is_project(party):
+            return self._project_name(party)
         try:
             return self._member(party).name
         except ValueError:
@@ -1866,6 +2057,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             "project": {"name": self._label(), "branch": self.branch or ""},
             "knowledge": self._kb_context(pm.member_id),
             "telegram": self._tg_people(pm.member_id),
+            "projects": self._linked_addresses(pm.member_id),
         }
 
     async def _seed_convo(self, member_id: str) -> list[TeamMessage]:
@@ -1893,7 +2085,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
 
     def _render_seed(self, pm: ProjectMember, used: list[str], convo: list[TeamMessage]) -> str:
         cap = self._setting("tail_text_chars", pm.member_id)
-        tail = [{"sender": self._name(m.sender), "recipient": self._name(m.recipient), "text": _cap(m.text, cap), "at": m.at}
+        tail = [{"sender": self._sender_name(m), "recipient": self._name(m.recipient), "text": self._shown_text(m, _cap(m.text, cap)), "at": m.at}
                 for m in convo]
         used.extend(["seed_persona.md.j2", "seed_work.md.j2", "seed_tail.md.j2", "seed_knowledge.md.j2"])
         return self._render_for(pm.member_id, "member_seed.md.j2", used=used, note=self.read_note(pm.member_id),
@@ -1939,6 +2131,11 @@ async def send_all_drafts() -> None:
 
 def teams_using(team_id: str) -> list["ProjectTeam"]:
     return [t for t in _live_teams if t.team_id == team_id]
+
+
+def _refresh_all_links() -> None:
+    for team in list(_live_teams):
+        team._refresh_links()
 
 
 def notify_catalog_changed() -> None:

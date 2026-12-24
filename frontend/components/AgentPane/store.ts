@@ -14,8 +14,12 @@ import type { QueueItemData } from "@/app_store/agent/QueueItem.generated";
 import type { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
 import { AttachmentDraft } from "./attachments/store";
 import type { AttachmentData } from "@/app_store/agent/Attachment.generated";
-import type { ListMemo } from "@/components/toolkit/VirtualList";
+import type { ListAnchor, ListMemo } from "@/components/toolkit/VirtualList";
 import { appendQuote } from "./quote";
+import { ChatHistory } from "./history";
+import { forgetItemOpen } from "./c.ItemOpen";
+import type { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
+import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 
 // Member tabs have ids "member:<member id>"; raw tabs use the agent session id.
@@ -41,7 +45,6 @@ type DraftTabSettings = Omit<TabSettingsData, "position"> & { position: number |
 
 export class AgentPaneStore {
     draftTabSettings = observable.map<string, DraftTabSettings>();
-    sessionRanges = observable.map<string, { startIndex: number; endIndex: number; bannerStart: number; bannerEnd: number }>();
     confirmCloseId: string | null = null;
     sessionCreatedCount: number = 0;
     // Where the prompt input puts its cursor after the prompt was changed from outside (a new object per request).
@@ -81,12 +84,24 @@ export class AgentPaneStore {
     // Where each member list (chat, talker, doer) was left: stuck to the bottom or scrolled up to an offset. In memory
     // for the session; plain map, the lists read it at mount and write it while scrolling.
     listMemos = new Map<string, ListMemo>();
-    // How far into its first visible row a scrolled-up session tab was left (px), per tab id. In memory only; with the
-    // saved row (`position`) it puts the tab back on the same pixels. Plain map like listMemos.
-    scrollInsets = new Map<string, number>();
+    // The row at the top of a scrolled-up session tab's view and the px offset into it, per tab id. In memory only; the
+    // server keeps the row's index in the history (`position`). Plain map like listMemos.
+    scrollPlaces = new Map<string, ListAnchor>();
+    // The rows of each chat beyond its live ones: by session id (tabs, member activity) or project and member (member
+    // chats). Plain map: each one is observable itself.
+    private _histories = new Map<string, ChatHistory<any>>();
 
     constructor() {
-        initComponentStore(this, { draftTabSettings: true, sessionRanges: true, backendErrors: true, _attachmentDrafts: false, listMemos: false, scrollInsets: false, attachments: false, _sending: false });
+        initComponentStore(this, { draftTabSettings: true, backendErrors: true, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, dropHistory: false, dispose: false, attachments: false, _sending: false });
+        // A session or member that is gone takes its history along. Another project's list is not a removal.
+        reaction(
+            () => ({ project: this._projectKey, keys: this._historyOwners }),
+            (now, before) => {
+                if (now.project !== before.project) return;
+                const keys = new Set(now.keys);
+                before.keys.filter(key => !keys.has(key)).forEach(key => forgetItemOpen(this.dropHistory(key)));
+            },
+        );
         reaction(
             // The project entity (remembered tab) may arrive after the tabs.
             () => [this.allTabs.length, this.memberTabs.length, this._projectKey, appStore.project.selectedProject?.agent_last_tab],
@@ -214,12 +229,6 @@ export class AgentPaneStore {
 
     get isInitialized(): boolean {
         return (this.activeSession?.flat_history.length ?? 0) > 0 || this.pendingPromptText !== null;
-    }
-
-    // Not before the session is loaded: the saved position is unknown then, and "no position" would read as "at the
-    // bottom" and make the size observers write the bottom over the saved row.
-    get isAtBottom(): boolean {
-        return !!this.activeSession && this.position === null;
     }
 
     /** A new session gets its own worktree: wait until the repository has loaded its changes. */
@@ -580,11 +589,6 @@ export class AgentPaneStore {
         this._pendingTabSettingsFlush.add(id);
     }
 
-    changeRenderedRange(range: { startIndex: number; endIndex: number; bannerStart: number; bannerEnd: number }, tabId?: string) {
-        const id = tabId ?? this.activeTabId;
-        if (id) this.sessionRanges.set(id, range);
-    }
-
     // ── Session actions ───────────────────────────────────────────────────────────
 
     changeConfirmCloseId(id: string | null) {
@@ -592,7 +596,6 @@ export class AgentPaneStore {
     }
 
     // Text may be empty when files are attached. Upload errors show on the draft and keep it.
-    // True once the message is sent; the member's chat then follows its end again.
     async sendMemberMessage(memberId: string) {
         const team = this.team;
         if (!team || !this.canSendMember(memberId)) return;
@@ -613,8 +616,6 @@ export class AgentPaneStore {
             runInAction(() => { this.changeMemberDraft(memberId, text); });
             throw e;
         }
-        this.listMemos.set(`${memberId}:chat`, { stuck: true, anchor: null });  // for a chat that is not open now
-        return true;
     }
 
     async sendPrompt() {
@@ -654,10 +655,10 @@ export class AgentPaneStore {
         const stored = draft.backend ?? ts?.backend ?? null;
         const backend: string | null = stored && appStore.agent.session?.harnesses?.installed[stored] ? stored : null;
         return {
-            draft_prompt: draft.draft_prompt ?? ts?.draft_prompt ?? "",
-
-            // A getter: reading the other fields (the backend, in the pane's render) must not make the reader depend on the
-            // scroll position, which changes with every row the user scrolls past.
+            // Getters: reading the other fields (the backend, in a list's render) must not make the reader depend on the
+            // prompt, which changes with every typed letter, or on the scroll position, which changes with every row the
+            // user scrolls past.
+            get draft_prompt(): string { return draft.draft_prompt ?? ts?.draft_prompt ?? ""; },
             get position(): number | null { return draft.position !== undefined ? draft.position : (ts?.position ?? null); },  // null = bottom
             model: draft.model ?? ts?.model ?? "",  // "" = the agent's own default
             effort: draft.effort ?? ts?.effort ?? "",
@@ -675,16 +676,6 @@ export class AgentPaneStore {
 
     get prompt(): string {
         return this.tabSettings?.draft_prompt ?? "";
-    }
-
-    // Prompts the user can walk through with the banners: the rows of the active session typed by the user (not the
-    // ones mrgr composed), by row index, ascending.
-    get promptIndexes(): number[] {
-        const out: number[] = [];
-        (this.activeSession?.flat_history ?? []).forEach((item, i) => {
-            if (item.type === "user" && !item.composed && item.content) out.push(i);
-        });
-        return out;
     }
 
     // The selection goes into the prompt as a quote block, the cursor after it.
@@ -736,42 +727,100 @@ export class AgentPaneStore {
     }
 
     // ── Scroll ────────────────────────────────────────────────────────────────────
+    // A session tab's saved place: the server has the row's index in the history (null = at the end), the list works
+    // with row keys. These are called long after a render, so they look everything up when called.
 
-    get lastEventId(): string | undefined {
-        const items = this.activeSession?.flat_history ?? [];
-        return items[items.length - 1]?.event_id;
+    // The keys under which the sessions and members there are now keep their history.
+    private get _historyOwners(): string[] {
+        return [
+            ...(appStore.agent.session.project?.agent_sessions ?? []).map(s => s.id),
+            ...this.teamMembers.map(m => `${this._projectKey}:${m.member_id}`),
+        ];
     }
 
-    // The visible rows of the active tab (from the DOM, updated on scroll and size changes); null before the first read.
-    get renderedRange(): { startIndex: number; endIndex: number; bannerStart: number; bannerEnd: number } | null {
-        return this.sessionRanges.get(this.activeTabId ?? '') ?? null;
+    // Your messages with a member.
+    chatHistoryFor(memberId: string): ChatHistory<TeamMessageData> {
+        const project = this._projectKey, key = `${project}:${memberId}`;
+        let history = this._histories.get(key) as ChatHistory<TeamMessageData> | undefined;
+        if (!history) {
+            const team = () => this._projectKey === project ? this.team : null;
+            history = new ChatHistory<TeamMessageData>(
+                () => {
+                    const member = this.teamMembers.find(m => m.member_id === memberId), all = team()?.messages;
+                    if (!member || !all) return undefined;
+                    const byId = new Map(all.map(m => [m.id, m]));
+                    return (member.chat ?? []).map(id => byId.get(id)).filter((m): m is TeamMessageData => !!m);
+                },
+                (before, limit) => team()?.older_items(memberId, before, limit) ?? Promise.reject(new Error("team gone")),
+                m => m.id,
+            );
+            this._histories.set(key, history);
+        }
+        return history;
     }
 
-    // Top banner: the nearest prompt above the view: rows above the first row that shows below the top banner's strip
-    // (a prompt hidden under the banner counts as above; a partly visible one counts as in view).
-    get topPromptIndex(): number | null {
-        const range = this.renderedRange;
-        if (!range) return null;
-        const prompts = this.promptIndexes;
-        let lo = 0, hi = prompts.length;  // first prompt >= startIndex
-        while (lo < hi) { const mid = (lo + hi) >> 1; if (prompts[mid] < range.bannerStart) lo = mid + 1; else hi = mid; }
-        return lo > 0 ? prompts[lo - 1] : null;
+    historyFor(tabId: string): ChatHistory<PromptEventStore> {
+        let history = this._histories.get(tabId) as ChatHistory<PromptEventStore> | undefined;
+        if (!history) {
+            const session = () => appStore.agent.session.project?.agent_sessions?.find(s => s.id === tabId);
+            history = new ChatHistory<PromptEventStore>(
+                () => session()?.flat_history,
+                (before, limit) => session()?.older_items(before, limit) ?? Promise.reject(new Error("session gone")),
+                item => item.event_id,
+            );
+            this._histories.set(tabId, history);
+        }
+        return history;
     }
 
-    // Bottom banner: the nearest prompt below the view. Never while stuck to the bottom (nothing is below the view; the
-    // saved range lags new rows, e.g. right after sending).
-    get bottomPromptIndex(): number | null {
-        const range = this.renderedRange;
-        if (!range || this.isAtBottom) return null;
-        const prompts = this.promptIndexes;
-        let lo = 0, hi = prompts.length;  // first prompt > endIndex
-        while (lo < hi) { const mid = (lo + hi) >> 1; if (prompts[mid] <= range.bannerEnd) lo = mid + 1; else hi = mid; }
-        return lo < prompts.length ? prompts[lo] : null;
+    // Returns the keys of the older rows it held.
+    dropHistory(tabId: string): string[] {
+        const history = this._histories.get(tabId);
+        if (!history) return [];
+        history.dispose();
+        this._histories.delete(tabId);
+        return history.olderKeys();
     }
 
-    // null = pinned to bottom; number = specific list index to restore on switch
-    get position(): number | null {
-        return this.tabSettings?.position ?? null;
+    dispose() {
+        Array.from(this._histories.keys()).forEach(id => this.dropHistory(id));
+    }
+
+    private _historyKeys(tabId: string): string[] {
+        return this.allTabs.find(tab => tab.id === tabId)?.session?.flat_history.map(item => item?.event_id) ?? [];
+    }
+
+    readScrollPlace(tabId: string): ListMemo {
+        const position = this.tabSettingsFor(tabId).position;
+        let place = this.scrollPlaces.get(tabId);
+        // No saved index: at the end, unless the place is on an older row, which has none.
+        if (position === null && !(place && this._histories.get(tabId)?.isOlder(place.key))) return { stuck: true, anchor: null };
+        if (!place) {  // after a reload: the saved row, from its start
+            const keys = this._historyKeys(tabId);
+            place = { key: keys[Math.min(position!, keys.length - 1)], inset: 0 };
+            this.scrollPlaces.set(tabId, place);
+        }
+        return { stuck: false, anchor: place };
+    }
+
+    writeScrollPlace(tabId: string, memo: ListMemo) {
+        if (memo.stuck) {
+            this.scrollPlaces.delete(tabId);
+            if (this.tabSettingsFor(tabId).position !== null) this.changePosition(null, tabId);
+        } else if (memo.anchor) {
+            this.scrollPlaces.set(tabId, memo.anchor);
+            this.followScrollPlace(tabId);
+        }
+    }
+
+    // The saved index of a scrolled-up tab is that of its row in the live history now. An older row has none (a reload
+    // then shows the end); a row that is gone: the oldest.
+    followScrollPlace(tabId: string) {
+        const place = this.scrollPlaces.get(tabId), keys = this._historyKeys(tabId);
+        if (!place || !keys.length) return;
+        const found = keys.indexOf(place.key);
+        const index = found < 0 && this._histories.get(tabId)?.isOlder(place.key) ? null : Math.max(0, found);
+        if (index !== this.tabSettingsFor(tabId).position) this.changePosition(index, tabId);
     }
 
     createClaudeSession() {
@@ -857,27 +906,37 @@ export class AgentPaneStore {
         // Upload first: on failure the text and files stay in the box.
         let ids: string[];
         try { ids = await files.upload(); } catch { return; }  // shown on the draft
-        files.clear();
         // "" rather than null: null falls back to the draft last saved on the server (an older
-        // prefix of the text) until the flush below lands.
+        // prefix of the text) until the flush in `try` lands.
         this.ensureDraft(tabId).draft_prompt = "";
         this._pendingTabSettingsFlush.add(tabId);
-        await this._flushDraft(tabId);
-
-        runInAction(() => {
-            this.pendingPromptText = text;
-        });
 
         // TODO: improve observable rpc to allow pass observables bybref
         const sentRefs = [...this.contextRefs];
         const contextRefs: ContextRefData[] = this.backendContextRefs;
-        await session.run_prompt(
-            text,
-            this.contextFilePaths.length > 0 ? this.contextFilePaths : null,
-            contextRefs.length > 0 ? contextRefs : null,
-            null,
-            ids.length > 0 ? ids : undefined,
-        );
+        try {
+            await this._flushDraft(tabId);
+            files.clear();
+            runInAction(() => {
+                this.pendingPromptText = text;
+            });
+            await session.run_prompt(
+                text,
+                this.contextFilePaths.length > 0 ? this.contextFilePaths : null,
+                contextRefs.length > 0 ? contextRefs : null,
+                null,
+                ids.length > 0 ? ids : undefined,
+            );
+        } catch (e: any) {
+            // Not sent: the text goes back into the box, before whatever was typed meanwhile.
+            runInAction(() => {
+                const draft = this.ensureDraft(tabId);
+                draft.draft_prompt = draft.draft_prompt ? text + "\n" + draft.draft_prompt : text;
+                this._pendingTabSettingsFlush.add(tabId);
+                this.pendingPromptText = null;
+            });
+            throw e;
+        }
 
         runInAction(() => {
             appStore.state.clearSentContext(sentRefs);
@@ -913,13 +972,15 @@ export class AgentPaneStore {
         const ts = session.tab_settings;
         const draft = this.draftTabSettings.get(id);
         this._pendingTabSettingsFlush.delete(id);
+        // An undefined draft position was not set here: the saved one stays (null would save "at the bottom" over it).
+        const position = draft?.position !== undefined ? draft.position : (ts?.position ?? null);
         await session.update_settings(
             ts?.model ?? null,
             ts?.effort ?? null,
             ts?.backend ?? null,
             ts?.readonly_mode ?? null,
             draft?.draft_prompt ?? null,
-            draft?.position ?? null,
+            position,
         );
     }
 

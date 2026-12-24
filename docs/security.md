@@ -36,7 +36,7 @@ What they don't do:
 
 ## The agent container is root on its host
 
-The agent container needs either the host's Docker socket (to run your deployments with the host's Docker) or `--privileged` (to run its own Docker daemon and the jails). Both mean that **a process that escapes into the agent container can control the host**: the Docker socket is root on the host in practice.
+The agent container needs `--privileged` (to run the jails) and, unless it runs its own Docker daemon, the host's Docker socket (to run your deployments with the host's Docker). Both mean that **a process that escapes into the agent container can control the host**: the Docker socket is root on the host in practice.
 
 So:
 

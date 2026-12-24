@@ -3,7 +3,7 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import "./s.collapse_all_button.css";
 
 
-// The small collapse-all action (⊟) used in pane headers: the tree in Code, the change sets in Review.
+// The small collapse-all action (⊟) used in pane headers: the tree in Code, the change sets in Review and Team.
 export function CollapseAllButton(props: { title: string; onClick: () => void; disabled?: boolean; testId?: string }) {
     return (
         <Clickable onClick={props.onClick}>

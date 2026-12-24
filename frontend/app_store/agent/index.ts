@@ -42,6 +42,8 @@ export type { TeamSettingsData } from "./TeamSettings.generated";
 export type { BudgetData } from "./Budget.generated";
 export type { ProjectMemberData } from "./ProjectMember.generated";
 export { ProjectMemberStore } from "./ProjectMember.generated";
+export type { ProjectLinkData } from "./ProjectLink.generated";
+export { ProjectLinkStore } from "./ProjectLink.generated";
 export type { TeamMessageData } from "./TeamMessage.generated";
 export type { ReactionData } from "./Reaction.generated";
 export type { KbChangeData } from "./KbChange.generated";

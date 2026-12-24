@@ -3,7 +3,7 @@
 import sys
 import time
 
-from .client import DEPLOYMENT, PROCESSES, SESSION_DEPLOYMENT, call, rpc
+from .client import DEPLOYMENT, PROCESSES, SESSION_DEPLOYMENT, CallError, call, rpc, rpc_raw
 from .output import col, fail
 
 
@@ -38,9 +38,9 @@ def _service_names(env: dict, services: list[str]) -> list[str]:
 
 
 def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit: float | None = None,
-                    verbose: bool = True) -> None:
+                    verbose: bool = True) -> bool:
     """Print a DeploymentProcess's output until it finishes (or goes quiet for idle_timeout, or
-    time_limit seconds elapse).
+    time_limit seconds elapse). Returns False when the process failed or was stopped.
 
     verbose=False: quiet mode — emit one '.' per _DOT_INTERVAL while running; on failure
     (last line starts with 'Error:') print the last 100 output lines instead.
@@ -55,7 +55,11 @@ def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit:
     dots_printed = False
     buffered: list[str] = []
     while True:
-        process = rpc(PROCESSES, process["id"])
+        try:
+            process = rpc_raw(PROCESSES, process["id"])
+        except CallError as exc:
+            # The only ValueError here: the process is gone, a new one of the same name replaced it.
+            fail(f"{name}: cancelled by a newer one" if exc.code == "ValueError" else str(exc))
         base, lines = process["output_base_index"], process["output_lines"]
         start = max(printed, base)
         new_lines = lines[start - base:]
@@ -76,11 +80,11 @@ def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit:
                         print(line.rstrip("\n"))
                 elif buffered:
                     print(buffered[-1].rstrip("\n"))
-            return
+            return bool(process.get("ok"))
         if idle_timeout is not None and time.monotonic() - last_output > idle_timeout:
-            return
+            return True
         if deadline is not None and time.monotonic() >= deadline:
-            return
+            return True
         if not verbose:
             now = time.monotonic()
             if now - last_dot >= _DOT_INTERVAL:
@@ -114,40 +118,58 @@ def cmd_deployment_status(env_name: str, services: list[str]) -> None:
     if not rows:
         print("no services")
     for svc in rows:
-        source = svc.get("source")
-        print(f"{col(svc['name'], 32)}  {col(svc.get('status') or '-', 12)}  {_source_label(source) if source else ''}".rstrip())
+        build = _build_label(svc.get("source"), svc.get("failed_source"), svc.get("unfinished_source"))
+        print(f"{col(svc['name'], 32)}  {col(svc.get('status') or '-', 12)}  {build}".rstrip())
     if env.get("short_error"):
         sys.exit(1)
 
 
+def _build_label(source: str | None, failed: str | None, unfinished: str | None) -> str:
+    """The last good deploy, a worktree marked (unreviewed), then later deploys: one the agent
+    restarted during, one that failed."""
+    parts = []
+    if source:
+        parts.append(_source_label(source) + (" (unreviewed)" if source.startswith("worktree:") else ""))
+    if unfinished:
+        parts.append(f"({'earlier' if failed else 'last'} deploy: {_source_label(unfinished)}, result unknown)")
+    if failed:
+        parts.append(f"(last deploy failed: {_source_label(failed)})")
+    return " ".join(parts)
+
+
 def _source_label(source: str) -> str:
-    """branch:<name> -> branch <name>; worktree:<sid> -> worktree <sid8> (unreviewed)."""
+    """branch:<name> -> branch <name>; worktree:<sid> -> worktree <sid8>."""
     kind, _, ref = source.partition(":")
-    if kind == "worktree":
-        return f"worktree {ref[:8]} (unreviewed)"
-    return f"{kind} {ref}".strip()
+    return f"{kind} {ref[:8] if kind == 'worktree' else ref}".strip()
 
 
 def cmd_deployment_stream(action: str, env_name: str, services: list[str], *, verbose: bool = True, **kwargs) -> None:
-    """deploy / logs: start the service's process (shown in the UI too) and follow its output."""
+    """deploy / logs: start the service's process (shown in the UI too) and follow its output.
+    Every service is deployed; exits non-zero when one of the deploys did not end well."""
     env_id, env = _env(env_name)
+    failed = []
     for service in _service_names(env, services):
         rpc(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
         name = f"{'Deploy' if action == 'deploy' else 'Logs'}: {service} @ {env_name}"
         print(f"── {name}", file=sys.stderr)
         if action == "logs" and kwargs.get("follow"):  # stream for --for seconds
             _follow_process(name, time_limit=kwargs.get("for_seconds"))
-        else:  # deploy, or the last lines of the logs (the process ends by itself)
-            _follow_process(
-                name,
-                idle_timeout=_LOGS_IDLE if action == "logs" else None,
-                verbose=True if action == "logs" else verbose,
-            )
+        elif action == "logs":  # the last lines (the process ends by itself)
+            _follow_process(name, idle_timeout=_LOGS_IDLE)
+        elif not _follow_process(name, verbose=verbose):
+            failed.append(service)
+    _exit_if_failed(failed)
+
+
+def _exit_if_failed(services: list[str]) -> None:
+    if services:
+        fail(f"deploy failed or was stopped: {', '.join(services)}")
 
 
 def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbose: bool = True) -> None:
     """deploy (default): deploy this session's own worktree - a team member's active task's
-    folder - and follow the output."""
+    folder - and follow the output. Every service is deployed; exits non-zero when one of the
+    deploys did not end well."""
     env_id, env = _env(env_name)
     names = _service_names(env, services)
     for service in names:
@@ -156,11 +178,14 @@ def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbos
     if not target:  # a plain folder project: no task folders, only the branch deploys
         return cmd_deployment_deploy_branch(env_name, services, verbose=verbose)
     print(f"deploying {', '.join(names)} from {target}", file=sys.stderr)
+    failed = []
     for service in names:
         result = rpc(SESSION_DEPLOYMENT, call("deploy", env_id, service))
         name = result["process"]
         print(f"── {name}", file=sys.stderr)
-        _follow_process(name, verbose=verbose)
+        if not _follow_process(name, verbose=verbose):
+            failed.append(service)
+    _exit_if_failed(failed)
 
 
 def cmd_deployment_deploy_branch(env_name: str, services: list[str], *, verbose: bool = True) -> None:

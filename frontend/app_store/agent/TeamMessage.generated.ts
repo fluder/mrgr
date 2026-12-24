@@ -13,6 +13,7 @@ export interface TeamMessageData {
     id: string;
     sender: string;
     recipient: string;
+    party_name: string;
     text: string;
     at: string;
     state: string;
@@ -28,4 +29,5 @@ export interface TeamMessageData {
     reactions: ReactionData[];
     kb: KbChangeData | null;
     reminder: ReminderChangeData | null;
+    n: number;
 }

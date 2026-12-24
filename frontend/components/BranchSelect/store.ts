@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 export class BranchSelectStore {
     showDialog: boolean = false;
     newBranchName: string = "";
+    isCreatingBranch: boolean = false;
     isDropdownOpen: boolean = false;
     dropdownTop: number = 0;
     dropdownLeft: number = 0;
@@ -224,8 +225,13 @@ export class BranchSelectStore {
 
     async createBranch() {
         const name = this.newBranchName.trim();
-        if (!name) return;
-        await appStore.state.trackRepoAction(() => appStore.git.createBranch(name));
-        this.closeDialog();
+        if (!name || this.isCreatingBranch) return;
+        this.isCreatingBranch = true;
+        try {
+            await appStore.state.trackRepoAction(() => appStore.git.createBranch(name));
+            this.closeDialog();
+        } finally {
+            this.isCreatingBranch = false;
+        }
     }
 }

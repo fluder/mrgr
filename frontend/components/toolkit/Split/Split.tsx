@@ -119,9 +119,12 @@ const Split = ({
                     !pinnedMask[i] && size !== Infinity ? acc + size : acc, 0
                 );
                 const nonPinnedAvail = wrapSize - pinnedSum;
+                // 'auto' panes take what the sized ones leave.
+                const autoCount = baseRes.filter((size, i) => !pinnedMask[i] && size === Infinity).length;
                 const result = baseRes.map((size, i) => {
                     if (pinnedMask[i]) return size;
-                    if (size === Infinity) return 0;
+                    if (size === Infinity) return (nonPinnedAvail - nonPinnedCurSum) / autoCount;
+                    if (autoCount) return size;
                     return nonPinnedCurSum > 0 ? size * nonPinnedAvail / nonPinnedCurSum : nonPinnedAvail;
                 });
                 return result;

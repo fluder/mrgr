@@ -19,6 +19,7 @@ from agent.infra.transport.server_connection import ServerConnection, connect_mr
 from agent.app import ssh_keys_catalog as ssh_keys_module
 from agent.app import jail_settings as jail_settings_module
 from agent.app.team import catalog as team_catalog_module
+from agent.app.team import project_links as project_links_module
 from agent.app.harness import initialize_harness_catalog
 from agent.app.language_server import initialize_language_server_catalog
 from agent.app.session import Session
@@ -108,20 +109,25 @@ def main(root_folder: str, api_url: str, token: str, agent_sessions_root: str | 
 
     async def _run() -> None:
         install_task_factory()  # first in the loop: no task joins the trace of the call that started it
+        from agent.infra.logging import loop_watch
+        loop_watch_task = asyncio.create_task(loop_watch.run())  # blocks of the loop as spans, the start included
         from agent.migrations.managed_repository_layout import migrate_all
         await migrate_all()  # managed repositories' storage folders, before any is opened
+        from agent.migrations import runner
+        await asyncio.to_thread(runner.run_all, settings.LOCAL_STORAGE_FOLDER)
         await settings.fetch_server_settings()
         ssh_keys_module.ssh_keys_catalog = await ssh_keys_module.SSHKeysCatalog.restore()
         jail_settings_module.jail_settings = await jail_settings_module.JailSettings.restore()
         team_catalog_module.team_catalog = await team_catalog_module.TeamCatalog.restore()
+        project_links_module.project_links = await project_links_module.ProjectLinks.restore()
         await initialize_harness_catalog()
         await initialize_language_server_catalog()
         cli_server = CliServer(cli_router, settings.CLI_RPC_HOST, settings.CLI_RPC_PORT)
         await cli_server.start()
         from agent.app.notifications import outbox
         outbox_task = asyncio.create_task(outbox.run(conn))
-        from agent.app.team.telegram import restore_projects
-        telegram_task = asyncio.create_task(restore_projects())  # projects with Telegram bots start polling
+        from agent.app.project_catalog import restore_projects
+        projects_task = asyncio.create_task(restore_projects())  # with Telegram bots or linked: they work unopened
         from agent.infra.logging import status_log
         status_task = asyncio.create_task(status_log.run())  # one 'status:' line every 5 s (status_log._INTERVAL)
         loop = asyncio.get_running_loop()
@@ -130,8 +136,9 @@ def main(root_folder: str, api_url: str, token: str, agent_sessions_root: str | 
             await connect_mrgr_server(conn)
         finally:
             outbox_task.cancel()
-            telegram_task.cancel()
+            projects_task.cancel()
             status_task.cancel()
+            loop_watch_task.cancel()
             await cli_server.stop()
 
     async def _stop() -> None:

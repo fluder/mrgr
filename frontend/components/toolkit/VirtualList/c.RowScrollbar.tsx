@@ -22,10 +22,15 @@ function countBelow(shown: number[], index: number): number {
     return low;
 }
 
+// virtua's row at `offset` of the scroller. While an iOS finger or momentum scroll lasts, virtua holds back its move for
+// rows added or resized above the view: its row offsets are then short by that amount (getItemOffset(0) is minus it),
+// but findItemIndex does not count it.
+export const rowAt = (h: VListHandle, offset: number) => h.findItemIndex(offset - h.getItemOffset(0));
+
 // Row position (fractional row index) of the top and the bottom edge of the view, from the list's cached row sizes.
 function rowPosition(list: VListHandle, top: number, height: number, shown?: number[]): Position {
     const at = (y: number) => {
-        const index = list.findItemIndex(y);
+        const index = rowAt(list, y);
         const size = list.getItemSize(index) || 1;
         const inside = Math.min(1, Math.max(0, (y - list.getItemOffset(index)) / size));
         if (!shown) return index + inside;

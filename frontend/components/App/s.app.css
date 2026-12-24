@@ -17,6 +17,14 @@
     isolation: isolate;
 }
 
+/* Over an open project while its agent is away; above the mobile agent pane. */
+.app__agent_setup {
+    position: absolute;
+    inset: 0;
+    z-index: 1100;
+    background-color: var(--color-bg);
+}
+
 .app__agent_split {
     width: 100%;
     height: 100%;

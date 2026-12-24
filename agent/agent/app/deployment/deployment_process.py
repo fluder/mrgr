@@ -13,7 +13,7 @@ class DeploymentProcess(Observable):
     output_lines: list[str]
     output_base_index: int = 0  # abs index of output_lines[0]; rises as scrollback evicts
     is_finished: bool
-    ok: bool | None = None  # True/False once finished; None while running
+    ok: bool | None = None  # True/False once finished (False also when stopped); None while running
     _stream_task: object = PrivateAttr(default=None)
     # Optional async callable(process, ok: bool) invoked when the stream finishes.
     _on_finish: object = PrivateAttr(default=None)
@@ -21,15 +21,15 @@ class DeploymentProcess(Observable):
     @ui_exposed
     def stream_from(self, source) -> None:
         async def _stream():
-            _ok = True
+            _ok = False  # stays so when cancelled
             try:
                 async for line in source:
                     self.output_lines.append(line)
                     if len(self.output_lines) > 1000:
                         self.output_base_index += len(self.output_lines) - 1000
                         self.output_lines = self.output_lines[-1000:]
+                _ok = True
             except Exception as e:
-                _ok = False
                 self.output_lines.append(f"Error: {e}")
             finally:
                 self.ok = _ok

@@ -1,0 +1,68 @@
+.agent_run_command {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5625rem;
+    flex-shrink: 0;
+}
+
+/* The copy button stands beside the command (or under it), so it never covers the text. */
+.agent_run_command__row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.3125rem;
+}
+
+.agent_run_command__row--stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.125rem;
+}
+
+.agent_run_command__code {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0.5625rem 0.8125rem;
+    background-color: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.3125rem;
+    font-family: monospace;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: var(--color-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+    outline: none;
+}
+
+.agent_run_command__row--stacked .agent_run_command__code {
+    flex: none;
+}
+
+.agent_run_command__code:focus {
+    border-color: var(--color-accent);
+}
+
+/* A wrapped line goes on indented, so it does not read as the next argument. */
+.agent_run_command__line {
+    display: block;
+    padding-left: 4ch;
+    text-indent: -4ch;
+}
+
+.agent_run_command__word {
+    display: inline-block;
+    max-width: 100%;
+    text-indent: 0;
+    vertical-align: top;
+}
+
+.agent_run_command__row > .copy_button:not(.copy_button--wide) {
+    flex-shrink: 0;
+}
+
+.agent_run_command__error {
+    font-size: 0.75rem;
+    color: var(--color-error);
+}

@@ -24,6 +24,8 @@ export class SignInSectionStore {
     }
 
     async submit() {
+        // Enter can be pressed again while the request runs.
+        if (this.isLoading) return;
         if (!this.email || !this.password) {
             this.error = "Please fill in all fields.";
             return;

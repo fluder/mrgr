@@ -20,6 +20,8 @@ export const SignInSection = container((props: {
                     placeholder={t("sign_in_email")}
                     value={store.email}
                     onChange={(v) => store.setEmail(v)}
+                    submitOnEnter
+                    onEnter={() => store.submit()}
                     disabled={store.isLoading}
                 />
                 <TextInput
@@ -28,6 +30,7 @@ export const SignInSection = container((props: {
                     placeholder={t("sign_in_password")}
                     value={store.password}
                     onChange={(v) => store.setPassword(v)}
+                    submitOnEnter
                     onEnter={() => store.submit()}
                     disabled={store.isLoading}
                 />

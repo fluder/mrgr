@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 
@@ -10,9 +11,10 @@ from api.deps import (
     account_required_dep,
 )
 from app.entities import Account
-from app.services import ProjectsService
+from app.services import AccountsService, ProjectsService
 from common.router import Router
 from common.tracing import traced
+from deps import accounts_service_dep
 from api_interface.schemas.old.session import OpenSessionSchema
 from infra.agent_relay_connection import AgentRelayConnection
 from infra.connection_manager import ws_connection_manager
@@ -25,6 +27,7 @@ logger = logging.getLogger("services")
 async def agent_ws_endpoint(
     websocket: WebSocket,
     account: Account = Depends(account_required_dep),
+    accounts: AccountsService = Depends(accounts_service_dep),
 ):
     await websocket.accept()
     logger.info("agent_ws_endpoint: agent connected account_id=%s", account.id)
@@ -33,6 +36,7 @@ async def agent_ws_endpoint(
     conn = AgentRelayConnection(websocket, conn_router, account_id=account.id, disconnect_error="Agent disconnected")
     await ws_connection_manager.register_agent(account.id, conn)
     try:
+        await _mark_agent_connected(accounts, account)
         await conn.run()
     finally:
         await ws_connection_manager.unregister_agent(account.id, conn)
@@ -66,13 +70,22 @@ async def agent_client_ws_endpoint(
             await agent_conn.request({"type": "close_session"}, session_id=conn.session_id)
 
 
+async def _mark_agent_connected(accounts: AccountsService, account: Account) -> None:
+    """Remember that the account had an agent; a failure is only logged, the next connect tries again."""
+    try:
+        await asyncio.wait_for(accounts.mark_agent_connected(account), timeout=5)
+    except Exception:
+        logger.exception("agent_ws_endpoint: storing agent_ever_connected failed account_id=%s", account.id)
+
+
 @traced(kind="ws", args=False)
 async def _open_client_session(websocket: WebSocket, account: Account, conn: AgentRelayConnection) -> bool:
     """Register the client and open its session on the agent; False if no agent is connected."""
     try:
         ws_connection_manager.register_client(conn.session_id, account.id, conn)
     except RuntimeError:
-        await websocket.close(code=1013, reason="Agent not connected")
+        reason = "Agent not connected" if account.agent_ever_connected else "Agent never connected"
+        await websocket.close(code=1013, reason=reason)
         return False
     agent_conn = ws_connection_manager.get_agent(account.id)
     # Open the session on the agent; the frontend will send a session_snapshot

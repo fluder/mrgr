@@ -8,9 +8,8 @@ DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
 
 class _MaskTokenFilter(logging.Filter):
-    """Masks ?token=<value> and /proxy/<token>/ in logged request lines (uvicorn access/websocket logs carry the URL)."""
+    """Masks ?token=<value> in logged request lines (uvicorn access/websocket logs carry the URL)."""
     _re = re.compile(r"\btoken=[^&\s\"']+")
-    _proxy_re = re.compile(r"/proxy/[^/?\s\"']+")
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
@@ -20,7 +19,7 @@ class _MaskTokenFilter(logging.Filter):
         return True
 
     def _mask(self, text: str) -> str:
-        return self._proxy_re.sub("/proxy/***", self._re.sub("token=***", text))
+        return self._re.sub("token=***", text)
 
 
 LOGGING_CONFIG = {

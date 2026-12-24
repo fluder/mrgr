@@ -9,6 +9,7 @@ __all__ = ["Notification"]
 
 class Notification(BaseModel):
     # Collapse key: one row per (account, category, agent session); a newer event replaces it.
+    # Events marked `separate` in their data get a row of their own.
     id: str
     account_id: str
     # The id of the event that produced the current content (dedup of re-sent events).

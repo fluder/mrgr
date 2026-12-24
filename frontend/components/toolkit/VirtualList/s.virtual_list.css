@@ -33,6 +33,22 @@
 .virtual_list__scroller::-webkit-scrollbar {
     display: none;
 }
+/* virtua sets `display: block` on its scroller; as a column, the auto margin takes the room the rows leave (none when
+   they fill the view). */
+.virtual_list__scroller--end {
+    display: flex !important;
+    flex-direction: column;
+}
+.virtual_list__scroller--end > div {
+    flex: none;
+    margin-top: auto;
+}
+/* virtua turns the pointer off on its content while the list scrolls, our follow of new rows included: a wheel or a
+   finger over a row's own scroll box would then move the list instead. Only while the list follows its end: a reader
+   scrolling through the list keeps virtua's rule, so a box passing under the pointer does not take the wheel. */
+.virtual_list__host[data-following] > .virtual_list__scroller > div {
+    pointer-events: auto !important;
+}
 .row_scrollbar {
     position: absolute;
     top: 0;
@@ -79,4 +95,35 @@
 
 .virtual_list__row {
     padding-bottom: 0.5625rem;
+}
+
+/* The room above the first row when earlier ones exist, and in it the spinner while they are on their way: it is part of
+   that row, so it covers no row and nothing moves when the spinner comes or goes. */
+.virtual_list__row--room {
+    position: relative;
+    padding-top: 2rem;
+}
+
+.virtual_list__loading {
+    position: absolute;
+    top: 0.375rem;
+    left: calc(50% - 0.625rem);
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-text-muted);
+    border-radius: 50%;
+    animation: virtual_list_spin 0.8s linear infinite;
+}
+
+/* Before it is known that there are earlier rows there is no room: the spinner lies over the list, below a prompt banner. */
+.virtual_list__loading--over {
+    top: 2.5rem;
+    background-color: var(--color-bg);
+    pointer-events: none;
+    z-index: 1;
+}
+
+@keyframes virtual_list_spin {
+    to { transform: rotate(360deg); }
 }

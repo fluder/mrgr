@@ -11,14 +11,11 @@ import { AXIS_LOCK_DEFAULTS, clampMaxOpenTabs, clampUiScale, UI_SCALE_DEFAULT } 
 import { INERTIA_DEFAULTS } from "@/utils/input_manager/InputManager";
 import type { Project } from "@/app_store/project";
 import type { Section } from "@/app_store/state";
-import { t } from "@/i18n";
 
 
 const MOBILE_QUERY = "(max-width: 768px)";
 // Same condition as the compact bar in s.activity_bar.css, where the sections can scroll.
 const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)";
-// Published agent image (GHCR, built by .github/workflows/images.yml).
-const AGENT_IMAGE = "ghcr.io/fluder/mrgr-agent:latest";
 
 const MENU_PROJECT_LIMIT = 5;
 
@@ -301,35 +298,6 @@ export class ActivityBarStore {
             delete colors[key];
             return { ...c, colors };
         });
-    }
-
-    get token(): string | null {
-        return appStore.account.token;
-    }
-
-    get apiUrl(): string {
-        return appStore.apiUrl;
-    }
-
-    // What the Setup agent dialog shows: the account token never reaches the page.
-    get agentShownCommand(): string {
-        return this._agentRunCommand(t("account_token_placeholder"));
-    }
-
-    // Built only on copy: the only form of the command that holds the real token.
-    agentCommandToCopy(): string {
-        return this._agentRunCommand(this.token ?? "");
-    }
-
-    private _agentRunCommand(token: string): string {
-        return [
-            "docker run -d --name mrgr-agent --restart unless-stopped --privileged",
-            `-e MRGR_API_URL=${this.apiUrl}`,
-            `-e MRGR_TOKEN=${token}`,
-            "-v /var/run/docker.sock:/var/run/docker.sock",
-            "-v mrgr_home:/home/mrgr -v mrgr_workspace:/workspace -v mrgr_data:/mrgr",
-            AGENT_IMAGE,
-        ].join(" \\\n  ");
     }
 
     // "Settings" in the Team settings breadcrumbs: back to the Teams tab.

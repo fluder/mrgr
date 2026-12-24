@@ -50,10 +50,17 @@ export function budgetToday(budget: BudgetStatusData | null | undefined): { cach
     return { cached: budget.team_cached, nonCached: budget.team_non_cached, byRequester: Object.entries(budget.by_requester) };
 }
 
-// Who a turn or budget was for: you, mrgr, a Telegram person or a member.
+// The name of a linked project, by its party "project:<key>".
+export const projectName = (team: ProjectTeamStore, party: string) => team.project_names?.[party] || t("team_other_project");
+
+// Who a turn or budget was for: you, mrgr, a Telegram person, a linked project or a member.
 export function requesterName(team: ProjectTeamStore, party: string): string {
     if (party === "user") return t("team_you");
     if (party === "mrgr") return "mrgr";
     if (party.startsWith("tg:")) return `${team.telegram_people?.[party] || party} · Telegram`;
+    if (party.startsWith("project:")) {
+        const name = team.project_names?.[party];  // may equal the own "mrgr" row
+        return name ? t("team_usage_project").replace("{name}", name) : projectName(team, party);
+    }
     return team.members.find(m => m.member_id === party)?.name ?? party;
 }

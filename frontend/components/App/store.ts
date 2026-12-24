@@ -65,9 +65,10 @@ export class AppViewStore {
         });
     }
 
-    get agentSizes(): number[] {
+    // [sections, agent pane]; numbers are pixels.
+    get agentSizes(): (number | string)[] {
         const s = appStore.account.sizes("ui_agent_sizes");
-        return s && s.length > 0 ? s : [85, 15];
+        return s && s.length > 0 ? s : ["auto", "340px"];
     }
 
     setAgentSizes(sizes: number[]) {

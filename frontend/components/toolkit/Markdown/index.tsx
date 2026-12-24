@@ -110,11 +110,31 @@ const components = {
     ),
 };
 
+// The address itself is the link, so a label (or an image's alt) can't hide where it goes; it stands before the link.
+function AddressLink(props: { href?: string; label?: React.ReactNode }) {
+    const { href = "", label } = props;
+    if (!href || /^(#|javascript:|attachment:)/.test(href)) return <>{label}</>;
+    const text = nodeText(label);
+    const named = label && ![href, safeDecode(href), "mailto:" + text].includes(text);
+    const link = <a href={href} {...NEW_TAB_ATTRS} referrerPolicy="no-referrer">{href}</a>;
+    return named ? <>{label} ({link})</> : link;
+}
+
+const PlainHeading = (props: { children?: React.ReactNode }) => <p>{props.children}</p>;
+
+// For text from outside the team: no image is loaded and no line stands out as a heading.
+const untrustedComponents = {
+    ...components,
+    a: ((props: { href?: string; children?: React.ReactNode }) => <AddressLink href={props.href} label={props.children} />) as any,
+    img: ((props: { src?: string; alt?: string }) => <AddressLink href={props.src} label={props.alt} />) as any,
+    h1: PlainHeading, h2: PlainHeading, h3: PlainHeading, h4: PlainHeading, h5: PlainHeading, h6: PlainHeading,
+};
+
 // Memoised on its props: the text is parsed again only when the text (or class) changes, not on every re-render of the parent.
-export const Markdown = React.memo(function Markdown(props: { text: string; className?: string }) {
+export const Markdown = React.memo(function Markdown(props: { text: string; className?: string; untrusted?: boolean }) {
     return (
         <div className={"markdown" + (props.className ? " " + props.className : "")}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={props.untrusted ? untrustedComponents : components}
                            transformImageUri={(src: string) => attachmentIdOf(src) ? src : uriTransformer(src)}>{props.text}</ReactMarkdown>
         </div>
     );

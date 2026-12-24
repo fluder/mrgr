@@ -77,6 +77,8 @@ class Account(BaseModel):
     created_at: datetime = Field(default_factory=datetime.now)
     updated_at: datetime = Field(default_factory=datetime.now)
     is_deleted: bool = False
+    # Has an agent of this account ever connected. Sign-up stores False; a document without the field counts as True.
+    agent_ever_connected: bool = True
 
     def merge(self, other: "Account"):
         self.settings = other.settings

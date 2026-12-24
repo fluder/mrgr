@@ -4,7 +4,10 @@ Import the aspect you're logging for, e.g. ``from agent.log import browser as lo
 All aspects are children of the "agent" logger configured in cli.py, so they share
 its handlers/formatting and can still be filtered independently by name.
 """
+import asyncio
 import logging
+import os
+import traceback
 from collections.abc import Sequence
 
 ALL_ASPECTS = (
@@ -54,6 +57,20 @@ connection = logging.getLogger("agent.connection")
 ws_proto = logging.getLogger("agent.ws_proto")
 lsp = logging.getLogger("agent.lsp")
 session = logging.getLogger("agent.session")
+
+
+def log_error_type(task: asyncio.Task) -> None:
+    """Done callback for a task nobody may be waiting for: only the type of its error is logged. An
+    error nobody reads is logged by asyncio in full, and its text may hold an address or a token."""
+    error = None if task.cancelled() else task.exception()
+    if error is not None:
+        logging.getLogger("agent").warning("background task %s failed: %s", task.get_name(), type(error).__name__)
+
+
+def error_origin(error: BaseException) -> str:
+    """Type of the error and the innermost places it went through, without its text (it may hold an address or a token)."""
+    places = [f"{os.path.basename(f.filename)}:{f.lineno}" for f in traceback.extract_tb(error.__traceback__)[-3:]]
+    return f"{type(error).__name__} at {' > '.join(places)}"
 
 
 def aspect_logger_config(

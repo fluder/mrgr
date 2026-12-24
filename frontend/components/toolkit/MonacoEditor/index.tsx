@@ -19,6 +19,7 @@ import { useContextMenuActions } from './hooks/useContextMenuActions';
 import { useMonacoSync } from './hooks/useMonacoSync';
 import { useConflictLens } from './hooks/useConflictLens';
 import { useConflictNavigator } from './hooks/useConflictNavigator';
+import { TouchSelection } from './c.TouchSelection';
 import './s.monaco_editor.css';
 
 const IS_TOUCH = isTouchDevice();
@@ -149,8 +150,9 @@ export const MonacoEditor = container((props: {
                     </div>
                 )}
                 <div ref={containerRef} className={`monaco_editor${store.disableSelection ? ' monaco_editor--no_select' : ''}`} />
-                {IS_TOUCH && <div ref={overlayRef} className="monaco_input_overlay" data-suppress-tap-click />}
+                {IS_TOUCH && <div ref={overlayRef} className="monaco_input_overlay" data-suppress-tap-click onContextMenu={e => e.preventDefault()} />}
                 {IS_TOUCH && <div ref={vkbSpacerRef} />}
+                {IS_TOUCH && <TouchSelection store={store} wrapperRef={wrapperRef} overlayRef={overlayRef} isScrollbarDragRef={isScrollbarDragRef} />}
                 {conflictCount > 0 && (
                     <div className="monaco_conflict_nav">
                         <button className="monaco_conflict_nav__btn" onClick={conflictPrev} title="Previous conflict">↑</button>

@@ -5,7 +5,8 @@ dialogs and `mrgr team settings` are derived from it. A new tunable value = a ne
 not a number in the code.
 
 Levels: "team" values live with the team (shared by all its projects; Sessions
-settings may be overridden per member), "project" values with the team in one project.
+settings may be overridden per member), "project" values with the team in one project, "link"
+values with a link of two projects (project_links.py; the same in both).
 """
 from __future__ import annotations
 
@@ -24,8 +25,8 @@ class SettingError(ValueError):
 
 class Setting(BaseModel):
     key: str
-    level: str                     # team | project
-    group: str                     # team: General | Talker | Doer; project: General | Budget
+    level: str                     # team | project | link
+    group: str                     # team: General | Talker | Doer; project: General | Budget; link: General
     name: str
     desc: str
     kind: str = "num"              # num (whole numbers) | text
@@ -97,6 +98,10 @@ SETTINGS: list[Setting] = [
              "How long a member may sit idle holding others' tasks before their owners hear.", 600, "s"),
     _project("budget_warn_percent", "Budget", "Warning threshold",
              "Share of a daily token limit at which the team is warned.", 80, "%", min=1, max=100),
+    # -- link of two projects --
+    Setting(key="link_messages_limit", level="link", group="General", name="Messages without you",
+            desc="Messages between two linked projects, both directions together, without a message from the user.",
+            default=6, unit="messages", min=1),
 ]
 
 BY_KEY: dict[str, Setting] = {s.key: s for s in SETTINGS}

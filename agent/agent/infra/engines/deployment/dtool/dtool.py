@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from asyncio import subprocess
 
 import yaml
@@ -111,11 +112,10 @@ class DToolDeploymentEngine(IDeploymentEngine):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
-        stdout_done = False
         try:
             async for raw_line in proc.stdout:
                 yield raw_line.decode(errors="replace").rstrip('\n')
-            stdout_done = True
+            await proc.wait()  # its output ends before it exits: don't terminate it below
         finally:
             if proc.returncode is None:
                 proc.terminate()
@@ -124,11 +124,8 @@ class DToolDeploymentEngine(IDeploymentEngine):
                 except asyncio.TimeoutError:
                     proc.kill()
                     await proc.wait()
-        if stdout_done:
-            if proc.returncode is None:
-                await proc.wait()
-            if proc.returncode != 0:
-                raise RuntimeError(f"deploy failed: exit code {proc.returncode}")
+        if proc.returncode != 0:
+            raise RuntimeError(f"deploy failed: exit code {proc.returncode}")
 
     async def stream_logs(self, services: list[str], vault_data: dict, lines: int = 100, follow: bool = False, env: str | None = None):
         args = self._env_args(env) + ["logs", *services, f"--tail={lines}"]
@@ -186,20 +183,9 @@ class DToolDeploymentEngine(IDeploymentEngine):
         work_dir = self.work_dir_for(self._project_dir, env)
         os.makedirs(work_dir, exist_ok=True)
 
-        src = self._project_dir.rstrip("/") + "/"
-        proc = await asyncio.create_subprocess_exec(
-            "rsync", "-a", "--delete", src, work_dir,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"rsync failed: {stderr.decode().strip()}")
-
         files = vault_data.get("files", {})
         keys = vault_data.get("keys", {})
-        stack_dir = os.path.join(work_dir, "_stack")
-        os.makedirs(stack_dir, exist_ok=True)
+        written: dict[str, str] = {}
 
         # Merge vault.yml (from vault file) with individual vault keys.
         # Keys take precedence, so they can override file-based values.
@@ -217,26 +203,39 @@ class DToolDeploymentEngine(IDeploymentEngine):
                 node = node[part]
             node[parts[-1]] = value
         if vault_dict or vault_raw is not None:
-            path = os.path.join(stack_dir, "vault.yml")
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w") as f:
-                yaml.dump(vault_dict, f, default_flow_style=False, allow_unicode=True)
-            try:
-                os.chown(path, 0, 0)
-            except PermissionError:
-                pass
-
+            written["_stack/vault.yml"] = yaml.dump(vault_dict, default_flow_style=False, allow_unicode=True)
         if "root.pem" in files:
-            path = os.path.join(work_dir, "root.pem")
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(files["root.pem"])
+            written["root.pem"] = files["root.pem"]
+
+        # Another command may be reading the files written below: hide the project's own (H) and
+        # protect ours from deletion (P). A plain exclude would delete them (--delete-excluded).
+        filters = [f"--filter={rule} /{name}" for name in written for rule in "HP"]
+        src = self._project_dir.rstrip("/") + "/"
+        # The root .jj is repository metadata no build needs; its lock files come and go during the copy.
+        proc = await asyncio.create_subprocess_exec(
+            "rsync", "-a", "--delete", "--delete-excluded", "--exclude=/.jj", *filters, src, work_dir,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            raise RuntimeError(f"rsync failed: {stderr.decode().strip()}")
+
+        os.makedirs(os.path.join(work_dir, "_stack"), exist_ok=True)
+        for name, text in written.items():
+            # Outside work_dir, where a parallel rsync would delete it; mkstemp creates it with 0600.
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(work_dir), prefix=".tmp-")
             try:
-                os.chown(path, 0, 0)
-            except PermissionError:
-                pass
+                with os.fdopen(fd, "w") as f:
+                    f.write(text)
+                try:
+                    os.chown(tmp, 0, 0)
+                except PermissionError:
+                    pass
+                os.replace(tmp, os.path.join(work_dir, name))
+            except BaseException:
+                os.unlink(tmp)
+                raise
 
     async def _run(self, args: list[str], vault_data: dict, env: str | None) -> tuple[int, str, str]:
         await self._sync(vault_data, env)

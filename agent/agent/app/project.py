@@ -18,12 +18,13 @@ from .vault import Vault
 from .repository.managed.managed_repository import ManagedRepository
 from .repository.managed.managed_repository_session import ManagedRepositorySession
 from .repository.physical.physical_repository import PhysicalRepository
+from .team.project_messages import path_parts
 from .team.project_team import ProjectTeam
 from agent.infra.engines.repository.detect import detect_repo_engine
 from agent.infra.engines.repository.jj.engine import JJManagedRepositoryEngine
 from agent.infra.logging import status_log
 
-from agent.log import rpc as logger
+from agent.log import error_origin, rpc as logger
 from agent.shared.exposure import ui_exposed
 
 if TYPE_CHECKING:
@@ -281,8 +282,8 @@ class Project(Observable):
     async def restore_team(self) -> None:
         try:
             self.team = await ProjectTeam.restore(self)
-        except Exception:
-            logger.warning("Failed to restore the team of %s", self.location, exc_info=True)
+        except Exception as e:
+            logger.warning("Failed to restore the team of %s: %s", path_parts(self.location or "")[-1], error_origin(e))
 
     @ui_exposed
     async def restore_vaults(self) -> None:
@@ -345,6 +346,13 @@ class Project(Observable):
             text += f"\n\nLast output:\n{tail}"
         await self.team._send_system_message(member.member_id, text)
 
+    async def _on_detached(self) -> None:
+        # Out of the catalog: its session list is stale, its gc must not judge the worktrees any more.
+        from .repository.managed import managed_repository_workspace as mrw
+        if self._on_review in mrw.review_listeners:
+            mrw.review_listeners.remove(self._on_review)
+        await super()._on_detached()
+
     async def _on_review(self, url, session_id: str, result) -> None:
         """After a Review action (land, return, drop): what it emptied may be collected."""
         if url == self.managed_repo_url:
@@ -390,6 +398,7 @@ def _parse_history(session_id: str, data: dict) -> tuple[list[Prompt], int]:
     for i, prompt_data in enumerate(data["history"]):
         try:
             prompt = Prompt.model_validate(prompt_data)
+            prompt.number(prompt_data["seq"])
             if prompt.in_progress:
                 prompt.in_progress = False
                 prompt.events.append(PromptEvent(type=PromptEventType.DONE))

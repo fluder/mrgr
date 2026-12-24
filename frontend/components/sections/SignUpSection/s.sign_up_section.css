@@ -8,7 +8,7 @@
 .sign_up_section__form {
     display: flex;
     flex-direction: column;
-    gap: 0.8125rem;
+    gap: 1.25rem;
 }
 
 .sign_up_section__input {
@@ -34,13 +34,32 @@
     color: var(--color-text-muted);
 }
 
+.sign_up_section__field {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Out of flow, inside the form gap under its field: showing it moves nothing. One line. */
+.sign_up_section__field_error {
+    position: absolute;
+    top: calc(100% + 0.125rem);
+    left: 0;
+    right: 0;
+    height: 0.8125rem;
+    white-space: nowrap;
+    color: var(--color-error);
+    font-size: 0.75rem;
+    line-height: 0.8125rem;
+}
+
 /* Always rendered, in place of the card's bottom padding: showing an error moves nothing.
    The height holds two lines of text. */
 .sign_up_section__error {
     display: flex;
     align-items: center;
     min-height: 1.625rem;
-    margin-top: -0.8125rem; /* cancels the form gap */
+    margin-top: -1.25rem; /* cancels the form gap */
     color: var(--color-error);
     font-size: 0.8125rem;
     line-height: 0.8125rem;

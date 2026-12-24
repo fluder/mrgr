@@ -17,6 +17,7 @@ import { Split, SplitPane } from "@/components/toolkit/Split";
 import { t } from "@/i18n";
 import { ansiToHtml } from "@/utils/ansi";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
+import { TabList, TAB_ACTIVE_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
 import "./s.deploy_section.css";
 
 const SUB_TABS: Array<{ key: SubTab; label: string }> = [
@@ -86,20 +87,25 @@ function TerminalIcon() {
     );
 }
 
-// What the service was last deployed from: "branch:<name>" or "worktree:<session id>"
+// "branch <name>" or "worktree <short session id>".
+function sourceLabel(source: string): string {
+    const [kind, ...rest] = source.split(":");
+    const ref = rest.join(":");
+    return `${kind} ${kind === "worktree" ? ref.slice(0, 8) : ref}`.trim();
+}
+
+// What the service was last deployed well from: "branch:<name>" or "worktree:<session id>"
 // (an agent's unreviewed work, highlighted so nobody mistakes it for the branch).
 function ServiceSource({ source }: { source: string }) {
     if (!source) return null;
-    const [kind, ...rest] = source.split(":");
-    const ref = rest.join(":");
-    if (kind === "worktree") {
+    if (source.startsWith("worktree:")) {
         return (
-            <div className="deploy_section__card_env deploy_section__card_source--worktree" title={`Deployed from agent session ${ref} (not reviewed)`}>
-                worktree {ref.slice(0, 8)} · unreviewed
+            <div className="deploy_section__card_env deploy_section__card_source--worktree" title={`Deployed from agent session ${source.slice("worktree:".length)} (not reviewed)`}>
+                {sourceLabel(source)} · unreviewed
             </div>
         );
     }
-    return <div className="deploy_section__card_env">{ref ? `${kind} ${ref}` : kind}</div>;
+    return <div className="deploy_section__card_env">{sourceLabel(source)}</div>;
 }
 
 // Observer: the context toggle reads appStore.state.contextRefs.
@@ -115,6 +121,22 @@ const ServiceCard = observer(({ svc, store }: { svc: DeploymentService; store: D
             <div className="deploy_section__card_meta">
                 <div className="deploy_section__card_name">{svc.name}</div>
                 <ServiceSource source={svc.source} />
+                {svc.unfinished_source && (
+                    <div
+                        className="deploy_section__card_env"
+                        title="The agent restarted during this deploy, so its end was not seen. It is not known which build runs."
+                    >
+                        {svc.failed_source ? "earlier" : "last"} deploy: {sourceLabel(svc.unfinished_source)}, result unknown
+                    </div>
+                )}
+                {svc.failed_source && (
+                    <div
+                        className="deploy_section__card_env deploy_section__card_source--failed"
+                        title="The last deploy did not end well. It may have replaced the service before it failed, so the running build is not certain."
+                    >
+                        last deploy failed: {sourceLabel(svc.failed_source)}
+                    </div>
+                )}
             </div>
             {svc.status && (
                 <span className={`deploy_section__card_status_badge deploy_section__card_status--${svc.status}`}>
@@ -373,11 +395,12 @@ export const DeploymentSection = container((props: {
     );
 
     const logTabBar = (
-        <div className="deploy_section__log_pane_tabs">
+        <TabList className={`deploy_section__log_pane_tabs ${SWIPE_GUARD_CLASS}`} activeKey={store.activeLogTabId} fades>
             {store.logTabs.map(tab => (
                 <div
                     key={tab.id}
                     className={"deploy_section__log_pane_tab" + (store.activeLogTabId === tab.id ? " active" : "")}
+                    {...{ [TAB_ACTIVE_ATTR]: store.activeLogTabId === tab.id ? "" : undefined }}
                     onClick={() => store.selectLogTab(tab.id)}
                 >
                     <span className="deploy_section__log_pane_tab_label">{tab.label}</span>
@@ -389,7 +412,7 @@ export const DeploymentSection = container((props: {
                     </span>
                 </div>
             ))}
-        </div>
+        </TabList>
     );
 
     const logData = store.isDeploying ? [...store.deployLogs, CURSOR_ROW] : store.deployLogs;
@@ -564,11 +587,12 @@ export const DeploymentSection = container((props: {
 
     const desktopBrowserContent = (
         <div className="deploy_section__browser_panel">
-            <div className={`deploy_section__browser_tabs_bar ${SWIPE_GUARD_CLASS}`}>
+            <TabList className={`deploy_section__browser_tabs_bar ${SWIPE_GUARD_CLASS}`} activeKey={effectiveActiveBrowserId} fades>
                 {allBrowserTabs.map(tab => (
                     <div
                         key={tab.id}
                         className={"deploy_section__browser_tab" + (tab.id === effectiveActiveBrowserId ? " active" : "")}
+                        {...{ [TAB_ACTIVE_ATTR]: tab.id === effectiveActiveBrowserId ? "" : undefined }}
                         onClick={() => store.setActiveBrowserTab(tab.id)}
                     >
                         <span className="deploy_section__browser_tab_label">
@@ -582,10 +606,11 @@ export const DeploymentSection = container((props: {
                 ))}
                 <button
                     className="deploy_section__browser_new_tab_btn"
+                    {...{ [TAB_STICKY_END_ATTR]: "" }}
                     onClick={() => store.openInlineBrowserTab()}
                     title="New tab"
                 >+</button>
-            </div>
+            </TabList>
             <div className="deploy_section__browser_content">
                 {allBrowserTabs.length === 0 ? (
                     <div className="deploy_section__browser_empty">
@@ -618,11 +643,12 @@ export const DeploymentSection = container((props: {
 
     const desktopTerminalContent = (
         <div className="deploy_section__terminal_panel">
-            <div className={`deploy_section__terminal_tabs_bar ${SWIPE_GUARD_CLASS}`}>
+            <TabList className={`deploy_section__terminal_tabs_bar ${SWIPE_GUARD_CLASS}`} activeKey={effectiveActiveTerminalId} fades>
                 {store.terminalSessions.map(session => (
                     <div
                         key={session.id}
                         className={"deploy_section__terminal_tab" + (session.id === effectiveActiveTerminalId ? " active" : "")}
+                        {...{ [TAB_ACTIVE_ATTR]: session.id === effectiveActiveTerminalId ? "" : undefined }}
                         onClick={() => store.setActiveTerminalTab(session.id)}
                     >
                         <span className="deploy_section__terminal_tab_label">{session.name || session.id}</span>
@@ -632,7 +658,7 @@ export const DeploymentSection = container((props: {
                         >×</span>
                     </div>
                 ))}
-                <div className="deploy_section__terminal_new_tab_wrapper">
+                <div className="deploy_section__terminal_new_tab_wrapper" {...{ [TAB_STICKY_END_ATTR]: "" }}>
                     <button
                         ref={newTerminalBtnRef}
                         className="deploy_section__terminal_new_tab_btn"
@@ -640,7 +666,7 @@ export const DeploymentSection = container((props: {
                         title="New terminal"
                     >+</button>
                 </div>
-            </div>
+            </TabList>
             <div className="deploy_section__terminal_content">
                 {store.terminalSessions.length === 0 ? (
                     <div className="deploy_section__terminal_empty">
@@ -669,17 +695,18 @@ export const DeploymentSection = container((props: {
         <>
             <div className={"deploy_section" + (store.isMobile ? " deploy_section--mobile" : "")}>
                 <div className="deploy_section__header">
-                    <div className="deploy_section__tabs">
+                    <TabList className={`deploy_section__tabs ${SWIPE_GUARD_CLASS}`} activeKey={activeTab} fades>
                         {SUB_TABS.map(tab => (
                             <button
                                 key={tab.key}
                                 className={"deploy_section__tab" + (activeTab === tab.key ? " active" : "")}
+                                {...{ [TAB_ACTIVE_ATTR]: activeTab === tab.key ? "" : undefined }}
                                 onClick={() => setActiveTab(tab.key)}
                             >
                                 {tab.label}
                             </button>
                         ))}
-                    </div>
+                    </TabList>
                     <div className="deploy_section__header_actions">
                     {activeTab === "services" && (
                         <button

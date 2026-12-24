@@ -178,7 +178,10 @@ Team members:
   rules, KB entries tagged send.user / send.member: `msg confirm <id>` sends it as it is, a new `msg send`
   to the same recipient replaces it and goes out; later ones go out directly; a draft left alone gets one
   reminder when your turn ends, then is sent as it is; `--urgent` interrupts its turn; `--file <path>`, repeatable, attaches files: max 10,
-  20 MB each; files you got are in `inbox/<message-id>/` of your folder, read-only); `msg ack <id>` marks a message shown during your
+  20 MB each; files you got are in `inbox/<message-id>/` of your folder, read-only);
+  `msg send project:<name> <text>` writes to the contact of a linked project (only for this project's
+  contact; `team list` shows the linked ones; text only, at most 4000 characters, no `--file`, no `--urgent`;
+  refused while that project is not loaded); `msg ack <id>` marks a message shown during your
   turn as handled (otherwise it is delivered again after the turn), or a message you got that needs no
   answer (a turn that ends without answering a person who wrote to you gets one reminder; the user or a Telegram
   person whose message you ack and don't write to after it sees a ✅ on it when your turn ends); `msg react <id> <emoji>` puts one emoji on a message you sent or got (the same again removes it): use it instead of Ok/thanks messages; it never wakes anyone, the other side sees it with its next turn (a reaction of the user or a Telegram person on your messages does wake you: answer it only if it needs an answer); on a Telegram person's message it shows in Telegram too (an emoji Telegram does not allow as a reaction shows as 👍, the output says so); `notes write <text>` replaces your whole state note, `notes set <section> <text>` replaces one `## <section>` of it (created if missing, empty text removes it), `notes append <section> <line>` adds a line to one; `notes` prints it; `inbox list`

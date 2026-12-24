@@ -156,9 +156,18 @@ COPY docker/supervisord.conf /etc/supervisor/supervisord.conf
 # ── agent sandbox: nsjail + the root jail launcher ─
 COPY --from=nsjail-build /src/nsjail/nsjail /usr/local/bin/nsjail
 
+# ── agent sandbox: bubblewrap >= 0.12.0 ─
+# Own step: the big apt step above may come from an old build cache with an older bubblewrap.
+# "0.12.0~" sorts before every Debian revision of 0.12.0 (e.g. 0.12.0-1~deb12u1).
+RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap \
+    && rm -rf /var/lib/apt/lists/* \
+    && v="$(dpkg-query -W -f='${Version}' bubblewrap)" \
+    && { dpkg --compare-versions "$v" ge "0.12.0~" \
+         || { echo "ERROR: bubblewrap $v is too old, 0.12.0 or newer is needed" >&2; exit 1; }; }
+
 # ── agent sandbox: Fence, pinned + checksum ─
-# bwrap is setuid: hosts with kernel.apparmor_restrict_unprivileged_userns=1 (Ubuntu >= 23.10)
-# don't let mrgr create user namespaces, and setuid is bubblewrap's supported mode for that.
+# bwrap must not be setuid: bubblewrap >= 0.12 refuses to start then. It uses unprivileged user
+# namespaces, which hosts with kernel.apparmor_restrict_unprivileged_userns=1 (Ubuntu >= 23.10) block.
 ARG FENCE_VERSION=0.1.67
 ARG FENCE_SHA256_X86_64=cfe2af18c6feaf0269e524c8904de2bb14a1503054e59ebf584a902096bad2c7
 ARG FENCE_SHA256_ARM64=db22029e7f6b770112a95002f3ff06f5467086bc6463053f861fb97ef57b2a70
@@ -166,8 +175,7 @@ RUN set -e; arch="$(uname -m)"; \
     case "$arch" in x86_64) a=x86_64; sum="$FENCE_SHA256_X86_64";; aarch64) a=arm64; sum="$FENCE_SHA256_ARM64";; *) echo "no fence for $arch"; exit 1;; esac; \
     curl -fsSL -o /tmp/fence.tgz "https://github.com/fencesandbox/fence/releases/download/v${FENCE_VERSION}/fence_${FENCE_VERSION}_Linux_${a}.tar.gz"; \
     echo "$sum  /tmp/fence.tgz" | sha256sum -c -; \
-    tar -xzf /tmp/fence.tgz -C /tmp fence; install -m 0755 /tmp/fence /usr/local/bin/fence; rm -f /tmp/fence /tmp/fence.tgz; \
-    chmod u+s /usr/bin/bwrap
+    tar -xzf /tmp/fence.tgz -C /tmp fence; install -m 0755 /tmp/fence /usr/local/bin/fence; rm -f /tmp/fence /tmp/fence.tgz
 
 # ACP adapters come from the ACP registry at runtime (npx / downloaded binaries).
 # No Claude Code in the image (proprietary, not redistributable): the claude-acp adapter runs the
@@ -225,6 +233,10 @@ RUN mkdir -p /workspace
 # Subdirectories are created lazily by the application on first use.
 VOLUME ["/mrgr"]
 
+# ── data of the container's own docker daemon (DinD mode) ─────────────────────
+# Its overlay storage can't sit on the container's own overlay layer, so it needs a volume.
+VOLUME ["/var/lib/docker"]
+
 # ── restrict git/jj to the mrgr group (jails run as mrgr and may use them; .git/.jj stay
 # read-only there) ─────────────────────────────────────────────────────────────
 # Debian's git (2.39, shadowed by /usr/local/bin/git) is removed so only one git is on the image.
@@ -260,6 +272,15 @@ ENV MRGR_BROWSER_NET=open
 ENV MRGR_DATA_ROOT=/mrgr
 ENV MRGR_AGENT_SESSIONS_PATH=/mrgr/agent_sessions
 ENV MRGR_LOCAL_STORAGE_FOLDER=/mrgr/local_storage
+
+# ── docker compose + buildx plugins (Docker Compose deployments) ──────────────
+# From the docker apt repo added above. Own late step, so adding them keeps the cached layers above.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        docker-compose-plugin \
+        docker-buildx-plugin \
+    && rm -rf /var/lib/apt/lists/* \
+    && docker compose version \
+    && docker buildx version
 
 # ── agent ─────────────────────────────────────────────────────────────────────
 COPY . /opt/mrgr/agent

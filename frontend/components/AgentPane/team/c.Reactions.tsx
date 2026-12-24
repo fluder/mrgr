@@ -35,14 +35,14 @@ export function ReactButton(props: { store: ReactionsStore; msgId: string }) {
 }
 
 // The reactions in a message's header, right of the time (inline, so a new one never moves the message): emoji + count, yours highlighted, a tap toggles yours.
-export const ReactionRow = observer(function ReactionRow(props: { store: ReactionsStore; message: TeamMessageData; nameOf: (by: string) => string }) {
+export const ReactionRow = observer(function ReactionRow(props: { store: ReactionsStore; message: TeamMessageData; nameOf: (by: string) => string; readOnly?: boolean }) {
     const groups = groupReactions(props.message);
     if (groups.length === 0) return null;
     return (
         <span className="reaction_row" data-testid="reaction-row">
             {groups.map(g => (
                 <button key={g.emoji} type="button" className={`reaction_chip${g.own ? " reaction_chip--own" : ""}`}
-                        title={g.by.map(props.nameOf).join(", ")} aria-pressed={g.own}
+                        title={g.by.map(props.nameOf).join(", ")} aria-pressed={g.own} disabled={props.readOnly}
                         aria-label={`${g.emoji} ${g.count}: ${g.by.map(props.nameOf).join(", ")}`}
                         onClick={() => props.store.toggle(props.message.id, g.emoji)}>
                     <span className="reaction_chip__emoji">{g.emoji}</span>

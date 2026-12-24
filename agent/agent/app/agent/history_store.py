@@ -15,10 +15,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
-from typing import Callable, Optional
+from typing import BinaryIO, Callable, Iterator, Optional
 
 FORMAT = 2
+# A timeline item's number: its prompt's seq * PROMPT_STEP + its place in the prompt (0: the prompt itself).
+PROMPT_STEP = 1_000_000
+WINDOW = 150  # items in one window of older ones, at most
+_NUMBER = re.compile(rb'\{"(?:seq|n)": (\d+),')  # with the comma: a number cut short is none
 _CHUNK = 256 * 1024
 
 
@@ -50,11 +55,23 @@ def write_atomic(path: str, text: str) -> None:
 def append_prompts(root: str, session_id: str, lines: list[dict]) -> None:
     if not lines:
         return
-    text = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
-    with open(log_path(root, session_id), "a", encoding="utf-8") as f:
+    append_lines(log_path(root, session_id), lines, sync=True)
+
+
+def append_lines(path: str, records: list[dict], sync: bool = False) -> None:
+    text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                text = "\n" + text  # a torn last line stays alone (skipped on load)
+    except OSError:
+        pass  # no log yet, or empty
+    with open(path, "a", encoding="utf-8") as f:
         f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
+        if sync:
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def remove(root: str, session_id: str) -> None:
@@ -63,6 +80,58 @@ def remove(root: str, session_id: str) -> None:
             os.remove(path)
         except FileNotFoundError:
             pass
+
+
+def lines_back(f: BinaryIO, end: int) -> Iterator[bytes]:
+    """The lines of f before the offset `end` (a line's start or the file's end), newest first."""
+    rest: list[bytes] = []  # the chunks of a line whose start is not read yet, last one first
+    while end > 0:
+        step = min(_CHUNK, end)
+        end -= step
+        f.seek(end)
+        first, *parts = f.read(step).split(b"\n")
+        if parts:
+            parts[-1] += b"".join(reversed(rest))
+            rest = []
+            yield from (raw for raw in reversed(parts) if raw.strip())
+        rest.append(first)
+    if (raw := b"".join(reversed(rest))).strip():
+        yield raw
+
+
+def find_line(f: BinaryIO, number: int) -> int:
+    """The offset where the lines numbered `number` or more start (binary search: the numbers, each
+    line's first key, only grow; damaged lines without one are passed over)."""
+    lo, hi = 0, f.seek(0, os.SEEK_END)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        f.seek(mid)
+        if mid > lo:
+            f.seek(mid - 1)
+            f.readline()  # to the next line's start
+        found = None
+        while (start := f.tell()) < hi and not (found := _NUMBER.match(f.readline())):
+            pass
+        if found is None:
+            hi = mid
+        elif int(found[1]) >= number:
+            hi = start
+        else:
+            lo = f.tell()
+    return lo
+
+
+def prompts_before(root: str, session_id: str, seq: int) -> Iterator[dict]:
+    """The prompt lines of the log with a lower seq, newest first."""
+    with open(log_path(root, session_id), "rb") as f:
+        for raw in lines_back(f, find_line(f, seq)):
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if line["seq"] < seq:  # appended twice: the newest one only
+                seq = line["seq"]
+                yield line
 
 
 def _read_tail(path: str, enough: Callable[[list[dict]], bool]) -> tuple[list[dict], Optional[int]]:
@@ -74,34 +143,21 @@ def _read_tail(path: str, enough: Callable[[list[dict]], bool]) -> tuple[list[di
     except FileNotFoundError:
         return [], None
     with f:
-        f.seek(0, os.SEEK_END)
-        pos = f.tell()
-        rest = b""
         lines: list[dict] = []  # newest first
         last_seq: Optional[int] = None
         seen: set = set()
-        while pos > 0:
-            step = min(_CHUNK, pos)
-            pos -= step
-            f.seek(pos)
-            buf = f.read(step) + rest
-            parts = buf.split(b"\n")
-            rest = parts[0] if pos > 0 else b""
-            complete = parts[1:] if pos > 0 else parts
-            for raw in reversed(complete):
-                if not raw.strip():
-                    continue
-                try:
-                    line = json.loads(raw)
-                except ValueError:
-                    continue
-                if last_seq is None:
-                    last_seq = line.get("seq")
-                if line.get("seq") in seen:
-                    continue  # appended twice (the meta save after an append failed): keep the newest
-                seen.add(line.get("seq"))
-                lines.append(line)
-            if lines and enough(list(reversed(lines))):
+        for raw in lines_back(f, f.seek(0, os.SEEK_END)):
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if last_seq is None:
+                last_seq = line.get("seq")
+            if line.get("seq") in seen:
+                continue  # appended twice (the meta save after an append failed): keep the newest
+            seen.add(line.get("seq"))
+            lines.append(line)
+            if enough(list(reversed(lines))):
                 break
         return list(reversed(lines)), last_seq
 
@@ -139,10 +195,7 @@ def load_history(root: str, meta: dict, enough: Callable[[list[dict]], bool]) ->
         done = last_seq + 1
     if current is not None and current.get("seq") is not None and current["seq"] < done:
         current = None  # already in the log
-    history = [{k: v for k, v in line.items() if k != "seq"} for line in lines]
-    if current is not None:
-        history.append({k: v for k, v in current.items() if k != "seq"})
-    meta["history"] = history
+    meta["history"] = lines if current is None else [*lines, current]
     meta["saved"] = len(lines)  # the first `saved` of history are in the log
     meta["done_count"] = done
     return meta

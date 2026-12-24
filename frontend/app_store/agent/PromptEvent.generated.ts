@@ -38,6 +38,7 @@ export interface PromptEventData {
     incoming: IncomingItemData[];
     context_files: string[];
     context_refs: ContextRefData[];
+    n: number | null;
     event_datetime: string;
 }
 
@@ -65,6 +66,7 @@ export class PromptEventStore {
     incoming: IncomingItemData[];
     context_files: string[];
     context_refs: ContextRefData[];
+    n: number | null;
     event_datetime: string;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -94,6 +96,7 @@ export class PromptEventStore {
         this.incoming = wrapEntity(data.incoming, transport, [...chainPath, "incoming"]);
         this.context_files = wrapEntity(data.context_files, transport, [...chainPath, "context_files"]);
         this.context_refs = wrapEntity(data.context_refs, transport, [...chainPath, "context_refs"]);
+        this.n = wrapEntity(data.n, transport, [...chainPath, "n"]) ?? null;
         this.event_datetime = wrapEntity(data.event_datetime, transport, [...chainPath, "event_datetime"]);
         makeObservable(this, {
             type: observable,
@@ -118,6 +121,7 @@ export class PromptEventStore {
             incoming: observable,
             context_files: observable,
             context_refs: observable,
+            n: observable,
             event_datetime: observable,
         });
     }

@@ -202,7 +202,7 @@
 }
 
 /* Up to 2 lines, then an ellipsis; tags/id stay on the first line's baseline.
-   At least half the row, so tags and a long id can't squeeze it to a few letters (narrow cards). */
+   At least 35% of the row, so tags and a long id can't squeeze it to a few letters (narrow cards). */
 .team_section__row_title {
     flex: 1;
     min-width: 35%;
@@ -214,19 +214,24 @@
     overflow-wrap: anywhere;
 }
 
+/* Takes its full width while there is room; next to a title at its least width it ends with … */
 .team_section__row_id {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 0.6875rem;
     color: var(--color-text-muted);
     white-space: nowrap;
 }
 
-/* A row with tags and no room left (c.RowTags) */
+/* A row with tags: the id keeps its full width until there is no room left (c.RowTags) */
+.team_section__row_tags ~ .team_section__row_id:not(.team_section__row_id--short) {
+    flex: none;
+}
+
 .team_section__row_id--short {
-    flex: 0 1 auto;
     min-width: 3.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* Unread comments: a small pill overlaying the row's top-left corner; it takes no layout space,
@@ -903,6 +908,11 @@
 .team_section__phone > .accordion {
     flex: 1;
     min-height: 0;
+}
+
+/* Landscape: the vertical header's controls hang from its top, so Collapse all goes first there, at the top as in Code. */
+.team_section__phone .accordion--horizontal .accordion__controls > .collapse_all_button {
+    order: -1;
 }
 
 /* "Description edited <when> by <who>": its own line, clear of the edit button; digits keep their width */

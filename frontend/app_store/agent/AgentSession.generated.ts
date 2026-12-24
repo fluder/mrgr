@@ -132,6 +132,10 @@ export class AgentSessionStore {
         return callRpc(this._transport, this._chainPath, "history_failed", [], {});
     }
 
+    async older_items(before: number, limit?: number): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "older_items", [before, limit], {});
+    }
+
     async restore_history(history: PromptData[], done_count: number, saved: number): Promise<any> {
         return callRpc(this._transport, this._chainPath, "restore_history", [history, done_count, saved], {});
     }

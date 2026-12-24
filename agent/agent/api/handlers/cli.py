@@ -126,7 +126,10 @@ async def handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
     head, *rest = req.chain
     if head.args or head.kwargs:
         raise ValueError(f"chain root {head.method!r} takes no arguments")
-    if head.method == "project" and rest and rest[0].method == "team":
+    if head.method == "project" and not rest:
+        # The whole project as JSON would hold its team and the addresses of linked projects.
+        raise PermissionError("name what you need of the project")
+    if head.method == "project" and rest[0].method == "team":
         # Team members act only through the `team` root, bound to themselves.
         raise PermissionError("use the `team` root: `mrgr team|msg|notes|task …`")
     if head.method != "team":

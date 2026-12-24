@@ -8,6 +8,7 @@ import tempfile
 import yaml
 
 _ANSI = re.compile(r'\x1b\[[0-9;]*m')
+_USAGE_LINE = re.compile(r"\s*(Usage:|(Run|See) '.*--help')")
 _INVALID_PROJECT_CHARS = re.compile(r"[^-_a-z0-9]")
 
 from agent.shared.interfaces.deployment_engine import IDeploymentEngine
@@ -109,7 +110,13 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
     async def list_services(self, vault_data: dict, env: str | None = None) -> list[tuple[str, str]]:
         code, out, err = await self._run(["config", "--services"], vault_data, env)
         if code != 0:
-            last = next((l for l in reversed(_ANSI.sub("", err).splitlines()) if l.strip()), err.strip())
+            # The hint names plain docker only when docker itself refused the call: it does not know
+            # `compose` and complains about the first flag after it instead.
+            if "'docker --help'" in err:
+                raise RuntimeError("docker: unknown command: docker compose. "
+                                   "Install the Docker Compose plugin where the agent runs.")
+            lines = [l for l in _ANSI.sub("", err).splitlines() if l.strip() and not _USAGE_LINE.match(l)]
+            last = lines[-1] if lines else f"docker compose failed with exit code {code}"
             raise RuntimeError(last)
         names = [s for s in out.strip().splitlines() if s]
 
@@ -170,6 +177,7 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
             try:
                 async for line in proc.stdout:
                     yield line.decode(errors="replace").rstrip('\n')
+                await proc.wait()  # its output ends before it exits: don't terminate it below
             finally:
                 if proc.returncode is None:
                     proc.terminate()
@@ -178,6 +186,8 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
                     except asyncio.TimeoutError:
                         proc.kill()
                         await proc.wait()
+            if proc.returncode != 0:
+                raise RuntimeError(f"deploy failed: exit code {proc.returncode}")
         finally:
             os.unlink(env_file_path)
 

@@ -8,6 +8,7 @@ import { AgentTransport, callRpc } from "@/app_store/rpc/rpc";
 import { registerEntity, wrapEntity } from "@/app_store/rpc/entity";
 import { TeamSettingsData } from "./TeamSettings.generated";
 import { ProjectMemberData, ProjectMemberStore } from "./ProjectMember.generated";
+import { ProjectLinkData, ProjectLinkStore } from "./ProjectLink.generated";
 import { TeamMessageData } from "./TeamMessage.generated";
 import { TeamTaskData } from "./TeamTask.generated";
 import { KbEntryData } from "./KbEntry.generated";
@@ -26,6 +27,10 @@ export interface ProjectTeamData {
     branch: string | null;
     settings: TeamSettingsData;
     members: ProjectMemberData[];
+    contact: string | null;
+    picked_contact: string | null;
+    links: ProjectLinkData[];
+    project_names: Record<string, string>;
     messages: TeamMessageData[];
     tasks: TeamTaskData[];
     knowledge: KbEntryData[];
@@ -44,6 +49,10 @@ export class ProjectTeamStore {
     branch: string | null;
     settings: TeamSettingsData;
     members: ProjectMemberStore[];
+    contact: string | null;
+    picked_contact: string | null;
+    links: ProjectLinkStore[];
+    project_names: Record<string, string>;
     messages: TeamMessageData[];
     tasks: TeamTaskData[];
     knowledge: KbEntryData[];
@@ -64,6 +73,10 @@ export class ProjectTeamStore {
         this.branch = wrapEntity(data.branch, transport, [...chainPath, "branch"]) ?? null;
         this.settings = wrapEntity(data.settings, transport, [...chainPath, "settings"]);
         this.members = wrapEntity(data.members, transport, [...chainPath, "members"]);
+        this.contact = wrapEntity(data.contact, transport, [...chainPath, "contact"]) ?? null;
+        this.picked_contact = wrapEntity(data.picked_contact, transport, [...chainPath, "picked_contact"]) ?? null;
+        this.links = wrapEntity(data.links, transport, [...chainPath, "links"]);
+        this.project_names = wrapEntity(data.project_names, transport, [...chainPath, "project_names"]);
         this.messages = wrapEntity(data.messages, transport, [...chainPath, "messages"]);
         this.tasks = wrapEntity(data.tasks, transport, [...chainPath, "tasks"]);
         this.knowledge = wrapEntity(data.knowledge, transport, [...chainPath, "knowledge"]);
@@ -79,6 +92,10 @@ export class ProjectTeamStore {
             branch: observable,
             settings: observable,
             members: observable,
+            contact: observable,
+            picked_contact: observable,
+            links: observable,
+            project_names: observable,
             messages: observable,
             tasks: observable,
             knowledge: observable,
@@ -95,6 +112,10 @@ export class ProjectTeamStore {
         applyJsonPatch(this, op);
     }
 
+    async older_items(member_id: any, before: any, limit?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "older_items", [member_id, before, limit], {});
+    }
+
     async messages_since(seq: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "messages_since", [seq], {});
     }
@@ -109,6 +130,22 @@ export class ProjectTeamStore {
 
     async configure(team_id: any, on_members: any, branch?: any, reminder_tokens?: any, rotate_tokens?: any, tail_items?: any, rounds_limit?: any, session?: any, budget?: any, idle_restart_minutes?: any, time_zone?: any, idle_prompt_minutes?: any, rotate_percent?: any, idle_alert_seconds?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "configure", [team_id, on_members, branch, reminder_tokens, rotate_tokens, tail_items, rounds_limit, session, budget, idle_restart_minutes, time_zone, idle_prompt_minutes, rotate_percent, idle_alert_seconds], {});
+    }
+
+    async linkable_projects(repo_urls: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "linkable_projects", [repo_urls], {});
+    }
+
+    async set_link(repo_url: any, on: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "set_link", [repo_url, on], {});
+    }
+
+    async set_link_limit(repo_url: any, limit: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "set_link_limit", [repo_url, limit], {});
+    }
+
+    async set_contact(member_id: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "set_contact", [member_id], {});
     }
 
     async send_message(member_id: any, text: any, attachments?: any, context_files?: any, context_refs?: any): Promise<any> {

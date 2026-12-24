@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { BranchSelect } from "@/components/BranchSelect";
 import { Accordion } from "@/components/toolkit/Accordion";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
-import { AgentChangesControls } from "@/components/sections/ReviewSection";
+import { AgentChangesControls, ChangeSetsCollapseButton } from "@/components/sections/ReviewSection";
 import { ReviewSectionStore } from "@/components/sections/ReviewSection/store";
 import { ReviewSplitLayout } from "@/components/sections/ReviewSection/c.ReviewSplitLayout";
 import { TeamChanges } from "./c.TeamChanges";
@@ -44,7 +44,10 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
                     // The pane keeps the Review's header look (always open, like the Review's Agent changes section).
                     const pane = (
                         <div className="review_section__pane review_section__pane--sidebar">
-                            <div className="review_section__pane_header">{branchSelect}</div>
+                            <div className="review_section__pane_header">
+                                {branchSelect}
+                                <ChangeSetsCollapseButton store={review} />
+                            </div>
                             {vaultMode ? vaultBrowser : <div className="review_section__mode_accordion">
                             <Accordion
                                 items={[{
@@ -70,7 +73,13 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
                             {
                                 header: t(vaultMode ? "code_pane_explorer" : "team_task_changes"),
                                 headerClassName: vaultMode ? undefined : "review_section__mode_header",
-                                controls: vaultMode ? undefined : <AgentChangesControls store={review} onOpenSection={() => store.setMobileIndex(1)} />,
+                                // Collapse all last: at the right edge as in Code, whatever stands before it (landscape: the CSS lifts it to the top).
+                                controls: (
+                                    <>
+                                        {!vaultMode && <AgentChangesControls store={review} onOpenSection={() => store.setMobileIndex(1)} />}
+                                        <ChangeSetsCollapseButton store={review} />
+                                    </>
+                                ),
                                 content: store.mobileIndex !== 1 ? null : vaultMode
                                     ? <div className="review_section__pane review_section__pane--sidebar">{vaultBrowser}</div>
                                     : changes,

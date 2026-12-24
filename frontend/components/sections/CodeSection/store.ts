@@ -305,9 +305,10 @@ export class CodeSectionStore {
     fileContents: Map<string, string> = new Map();
     savedFileContents: Map<string, string> = new Map();
     savingPaths: Set<string> = new Set();
-    get splitSizes(): number[] {
+    // Numbers are pixels. Same default as the Review tab, which shares the saved width.
+    get splitSizes(): (number | string)[] {
         const s = appStore.account.sizes("ui_split_sizes");
-        return s && s.length > 0 ? s : [15, 85];
+        return s && s.length > 0 ? s : ["340px", "auto"];
     }
     get mobileAccordionIndex() { return appStore.state.mobileAccordionIndex; }
     editModes: Set<string> = new Set();

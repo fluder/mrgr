@@ -6,6 +6,7 @@ import { ProgressBar } from "@/components/toolkit/ProgressBar";
 import { t } from "@/i18n";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import type { DeploymentSectionStore } from "./store";
+import { TabList, TAB_ACTIVE_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
 import { androidTabLabel, AndroidSession } from "./android";
 import { androidProgress } from "./android_progress";
 import "./s.android_view.css";
@@ -18,11 +19,12 @@ export const AndroidPanel = observer(function AndroidPanel(props: { store: Deplo
     const confirmSession = store.androidSessions.find(s => s.id === store.confirmStopAndroidId) ?? null;
     return (
         <div className="deploy_section__browser_panel" data-testid="android-panel">
-            <div className={`deploy_section__browser_tabs_bar ${SWIPE_GUARD_CLASS}`}>
+            <TabList className={`deploy_section__browser_tabs_bar ${SWIPE_GUARD_CLASS}`} activeKey={activeId} fades>
                 {tabs.map(tab => (
                     <div
                         key={tab.id}
                         className={"deploy_section__browser_tab" + (tab.id === activeId ? " active" : "")}
+                        {...{ [TAB_ACTIVE_ATTR]: tab.id === activeId ? "" : undefined }}
                         onClick={() => store.setActiveAndroidTab(tab.id)}
                         data-testid="android-tab"
                     >
@@ -36,11 +38,12 @@ export const AndroidPanel = observer(function AndroidPanel(props: { store: Deplo
                 ))}
                 <button
                     className="deploy_section__browser_new_tab_btn"
+                    {...{ [TAB_STICKY_END_ATTR]: "" }}
                     onClick={() => void store.startAndroidSession()}
                     title="Start emulator"
                     data-testid="android-start"
                 >+</button>
-            </div>
+            </TabList>
             <div className="deploy_section__browser_content">
                 {tabs.length === 0 ? (
                     <div className="deploy_section__browser_empty">

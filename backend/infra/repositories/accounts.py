@@ -42,13 +42,17 @@ class AccountsRepository:
         await self.db.accounts.find_one_and_update(
             AccountQuerySet().by_uuid(account.id),
             {
-                "$set": account.model_dump(exclude={"id"}),
-                "$setOnInsert": {"_id": account.id}
+                # agent_ever_connected only on insert: a save of an account read earlier must not set it back.
+                "$set": account.model_dump(exclude={"id", "agent_ever_connected"}),
+                "$setOnInsert": {"_id": account.id, "agent_ever_connected": account.agent_ever_connected}
             },
             {"_id": 1},
             upsert=True,
             return_document=ReturnDocument.AFTER
         )
+
+    async def mark_agent_connected(self, uuid: str):
+        await self.db.accounts.update_one(AccountQuerySet().by_uuid(uuid), {"$set": {"agent_ever_connected": True}})
 
     def _from_doc(self, data: dict) -> Account:
         return Account(id=data["_id"], **{k: v for k, v in data.items() if k != "_id"})

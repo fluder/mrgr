@@ -32,6 +32,7 @@ TEAM_TEMPLATES: list[str] = [
     "reflection.md.j2",
     "note_request.md.j2",
     "rounds_limit.md.j2",
+    "link_notice.md.j2",
     "member_workspace.md.j2",
     "doer_seed.md.j2",
     "doer_item.md.j2",
@@ -125,6 +126,8 @@ class TeamCatalog(ObservableRoot):
         (the team's value for an override). Raises SettingError for a value out of range."""
         team = self.team(team_id)
         decl = settings_decl.setting(key)
+        if decl.level == "link":
+            raise settings_decl.SettingError(key, f"{decl.name} is set per link of two projects (Project team dialog)")
         if decl.level != "team":
             raise settings_decl.SettingError(key, f"{decl.name} is set per project (Project team dialog)")
         if member_id:

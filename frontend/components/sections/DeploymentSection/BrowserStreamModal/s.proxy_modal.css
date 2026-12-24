@@ -542,11 +542,3 @@
     color: var(--color-text-muted);
     opacity: 0.4;
 }
-
-/* Copy / Paste / Select all pill (portaled to body): UI, not selectable text */
-.selection_menu--edit,
-.selection_menu--edit .selection_menu__btn {
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-}

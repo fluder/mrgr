@@ -16,7 +16,7 @@ Browser jails (role ``browser``) get their browser dir instead of a cwd/home: MR
 (default /tmp/mrgr-browsers)/<id>, not under /run (denied, see DENY_READ). See
 agent.infra.browser.jailed for the X11 and proxy plumbing.
 
-Hosts that restrict unprivileged user namespaces need a setuid bwrap (agent/Dockerfile).
+bwrap needs unprivileged user namespaces: bubblewrap >= 0.12 can't run setuid (agent/Dockerfile).
 """
 
 from __future__ import annotations

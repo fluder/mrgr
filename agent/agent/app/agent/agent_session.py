@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+_NOT_SHOWN = (PromptEventType.DONE, PromptEventType.PROGRESS)  # events that are no timeline items
+
+
 class Prompt(Observable):
     text: str
     in_progress: bool = False
@@ -44,17 +47,34 @@ class Prompt(Observable):
     composed: bool = False
     incoming: list[IncomingItem] = Field(default_factory=list)
 
+    _seq: int = PrivateAttr(default=0)  # its number in the session's log (history_store)
+
     @ui_exposed
     def user_item(self) -> PromptEvent:
         """The prompt's USER timeline item, rebuilt from history."""
         return PromptEvent(type=PromptEventType.USER, content=self.text, sent=self.sent, composed=self.composed, incoming=list(self.incoming),
-                           **({"event_datetime": self.sent_at} if self.sent_at else {}))
+                           n=self._seq * history_store.PROMPT_STEP, **({"event_datetime": self.sent_at} if self.sent_at else {}))
 
     @ui_exposed
     def push_event(self, event: PromptEvent):
         self.in_progress = event.type != PromptEventType.DONE
-        if event.type not in (PromptEventType.PROGRESS, PromptEventType.USER):
+        if event.type not in (PromptEventType.PROGRESS, PromptEventType.USER) or event.source == "steer":
             self.events.append(event)
+            event.n = self._seq * history_store.PROMPT_STEP + len(self.events)
+
+    def number(self, seq: int) -> None:
+        """Number a prompt read from disk and its events (n is not saved: it is their place)."""
+        self._seq = seq
+        for i, event in enumerate(self.events, 1):
+            event.n = seq * history_store.PROMPT_STEP + i
+
+    def items(self) -> list[PromptEvent]:
+        """The prompt's timeline items, oldest first."""
+        return [self.user_item(), *(e for e in self.events if e.type not in _NOT_SHOWN)]
+
+
+def _plain(item: PromptEvent) -> dict:
+    return {k: v for k, v in item.model_dump(mode="json").items() if k != "_entity_class_name"}
 
 
 def incoming_text(items: list[IncomingItem]) -> str:
@@ -211,8 +231,7 @@ class AgentSession(Observable):
         prompts = list(history or [])
         items: list[PromptEvent] = []
         for prompt in prompts:
-            items.append(prompt.user_item())
-            items.extend(e for e in prompt.events if e.type not in (PromptEventType.DONE, PromptEventType.PROGRESS))
+            items.extend(prompt.items())
         if prompts:
             data.setdefault("first_prompt", prompts[0].text)
         super().__init__(flat_history=items[-history_cap(data.get("member_kind")):], **data)
@@ -232,6 +251,11 @@ class AgentSession(Observable):
         """The session's newest prompts (server-only; the UI sees flat_history): those loaded
         from disk (at least HISTORY_SHOWN timeline items) and every prompt since."""
         return self._prompts
+
+    @property
+    def _next_seq(self) -> int:
+        """The seq of the next prompt: the place it gets in the log."""
+        return self._done_count + len(self._prompts) - self._saved
 
     @property
     def run_cwd(self) -> str:
@@ -285,16 +309,41 @@ class AgentSession(Observable):
         return self._all_items
 
     @ui_exposed
+    async def older_items(self, before: int, limit: int = history_store.WINDOW) -> dict:
+        """Up to `limit` timeline items numbered under `before` (PromptEvent.n), oldest first, as plain
+        dicts, and whether there are older ones: {"items": [...], "more": bool}."""
+        await self._history_ready.wait()
+        limit = min(max(limit, 1), history_store.WINDOW)
+        found: list[dict] = []  # newest first, one more than asked for: is there more?
+        for prompt in reversed(self._prompts):
+            if len(found) > limit:
+                break
+            if prompt._seq * history_store.PROMPT_STEP >= before:
+                continue
+            items = [i for i in prompt.items() if i.n < before]
+            found += [_plain(i) for i in reversed(items[-(limit + 1 - len(found)):])]
+        before = min(before, (self._prompts[0]._seq if self._prompts else self._done_count) * history_store.PROMPT_STEP)
+        if before > 0 and len(found) <= limit:
+            found += await asyncio.to_thread(self._read_older, before, limit + 1 - len(found))
+        return {"items": found[:limit][::-1], "more": len(found) > limit}
+
+    @ui_exposed
     def restore_history(self, history: list[Prompt], done_count: int, saved: int) -> None:
         """Put in the history of a session restored with loaded=False (arguments as in __init__);
         prompts and items that came meanwhile stay after it. The restored items are shown, not
         added to all_items (the team counts context growth there by index)."""
         items: list[PromptEvent] = []
         for prompt in history:
-            items.append(prompt.user_item())
-            items.extend(e for e in prompt.events if e.type not in (PromptEventType.DONE, PromptEventType.PROGRESS))
+            items.extend(prompt.items())
         if history and self.first_prompt is None:
             self.first_prompt = history[0].text
+        if self._prompts:  # numbered before the log's end was known
+            shift = done_count + len(history) - saved - self._prompts[0]._seq
+            for prompt in self._prompts:
+                prompt._seq += shift
+            for item in self._all_items:
+                if item.n is not None:
+                    item.n += shift * history_store.PROMPT_STEP
         self._prompts = [*history, *self._prompts]
         self._done_count = done_count
         self._saved = saved
@@ -416,6 +465,25 @@ class AgentSession(Observable):
         self.current_model = opts.current_model
         self.current_effort = opts.current_effort
 
+    def _read_older(self, before: int, count: int) -> list[dict]:
+        """Up to `count` items of the log numbered under `before`, newest first (blocking)."""
+        found: list[dict] = []
+        step = history_store.PROMPT_STEP
+        for line in history_store.prompts_before(self._storage_session._engine.cwd, self.id, -(-before // step)):
+            try:
+                first = line["seq"] * step
+                events = [{**e, "n": first + i} for i, e in enumerate(line.pop("events"), 1)
+                          if first + i < before and e["type"] not in _NOT_SHOWN]
+                prompt = Prompt.model_validate(line)
+                prompt._seq = line["seq"]
+                items = [_plain(PromptEvent.model_validate(e)) for e in reversed(events[-count:])]
+                found += [*items, _plain(prompt.user_item())]
+            except Exception:
+                logger.warning("Failed to parse prompt in agent session %s", self.id, exc_info=True)
+            if len(found) >= count:
+                break
+        return found[:count]
+
     async def _persist(self) -> None:
         await self._history_ready.wait()
         try:
@@ -426,7 +494,7 @@ class AgentSession(Observable):
 
     async def _persist_locked(self) -> None:
         def _strip(d: dict) -> dict:
-            return {k: v for k, v in d.items() if k != "_entity_class_name"}
+            return {k: v for k, v in d.items() if k not in ("_entity_class_name", "n")}  # n: see Prompt.number
 
         def _dump(p: Prompt) -> dict:
             pd = _strip(p.model_dump(mode="json"))
@@ -777,10 +845,12 @@ class AgentSession(Observable):
         visible = incoming_text(incoming) if incoming else (title or message)
         user = PromptEvent(type=PromptEventType.USER, content=visible, attachments=shown,
                            composed=composed, incoming=incoming,
-                           context_files=list(context_files or []), context_refs=list(context_refs))
+                           context_files=list(context_files or []), context_refs=list(context_refs),
+                           n=self._next_seq * history_store.PROMPT_STEP)
         self._show(user)
         prompt = Prompt(text=visible, in_progress=True, attachments=shown, sent_at=user.event_datetime,
                         composed=composed, incoming=incoming)
+        prompt._seq = self._next_seq
         self._prompts.append(prompt)
         if self.first_prompt is None:
             self.first_prompt = visible
@@ -812,9 +882,11 @@ class AgentSession(Observable):
             return
         self.is_streaming = True
         self._interrupted = False
-        user = PromptEvent(type=PromptEventType.USER, content=SELF_TURN_TITLE, source="self", composed=True)
+        user = PromptEvent(type=PromptEventType.USER, content=SELF_TURN_TITLE, source="self", composed=True,
+                           n=self._next_seq * history_store.PROMPT_STEP)
         self._show(user)
         prompt = Prompt(text=SELF_TURN_TITLE, in_progress=True, sent_at=user.event_datetime, composed=True)
+        prompt._seq = self._next_seq
         self._prompts.append(prompt)
         self._self_turn_prompt = prompt
         if self._self_turn_hook is not None:

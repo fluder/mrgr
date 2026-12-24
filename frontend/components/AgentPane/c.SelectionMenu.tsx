@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { t } from "@/i18n";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
+import { SelectionPill } from "@/components/toolkit/SelectionPill";
 
 const GAP_PX = 28;     // below the selection: the touch selection handles hang right under its end
 const MARGIN_PX = 8;
@@ -118,16 +119,9 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
         </>;
     }
     if (!state) return null;
-    // pointerdown / mousedown default action moves focus and clears the selection: it is prevented, the click still comes
-    const keep = { onPointerDown: (e: React.SyntheticEvent) => e.preventDefault(), onMouseDown: (e: React.SyntheticEvent) => e.preventDefault() };
     const text = state.text;
-    return createPortal(
-        <div className="selection_menu" ref={ref} data-testid="selection-menu">
-            <button type="button" className="selection_menu__btn" {...keep}
-                    onClick={() => act("copy", text)}>{t("agent_selection_copy")}</button>
-            <button type="button" className="selection_menu__btn" {...keep}
-                    onClick={() => act("quote", text)}>{t("agent_selection_quote")}</button>
-        </div>,
-        document.body,
-    );
+    return <SelectionPill ref={ref} testId="selection-menu" buttons={[
+        { label: t("agent_selection_copy"), onClick: () => act("copy", text) },
+        { label: t("agent_selection_quote"), onClick: () => act("quote", text) },
+    ]} />;
 }

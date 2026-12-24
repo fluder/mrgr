@@ -1,16 +1,16 @@
 # Getting started (hybrid)
 
-This guide walks you through the hybrid setup: you run the agent container, mrgr.io provides the backend and web app. Your code stays on your machine; session traffic passes through mrgr.io (see [mrgr.io](mrgr-io.md) for what that means).
+This guide walks you through the hybrid setup: you run the agent container, mrgr.io provides the backend and web app. Your code and your agents run on your own machine; session traffic passes through mrgr.io (see [mrgr.io](mrgr-io.md) for what that means).
 
 ## 1. Create an account
 
 Go to [mrgr.io](https://mrgr.io), open **Sign up**, enter your name, email and password, and click **Create account**.
 
-## 2. Get your auth token
+## 2. Copy the command
 
-Open the account menu (your avatar in the activity bar) and choose **Setup agent**. Copy the token under **Your auth token**.
+While your account has no agent, mrgr.io shows **Set up your agent** instead of the Projects page. Its **Copy command** button copies the command of step 3 with your auth token in it; the page itself shows `*****` in its place. Keep the copied command private.
 
-The dialog also suggests `pip install mrgr-agent`; that package isn't published. Use the container below.
+The same command is in the account menu (your avatar in the activity bar) under **Setup agent**.
 
 ## 3. Start the agent container
 
@@ -28,17 +28,46 @@ docker run -d --name mrgr-agent --restart unless-stopped \
   ghcr.io/fluder/mrgr-agent:latest
 ```
 
-Replace `<your-token>` with the token from step 2.
+The command copied in step 2 already has your token in place of `<your-token>`.
 
-`--privileged` is recommended (enables per-jail cgroup memory limits) and required if you omit the Docker socket mount (DinD mode). The socket mount gives the container control of the host's Docker, so use a machine or VM dedicated to mrgr; see the [security model](security.md). [Running the agent container](agent-container.md) has the details on modes, volumes and resource sizing.
+`--privileged` is required: without it the sandbox of the coding agents can't start, so no agent can be set up. The socket mount gives the container control of the host's Docker, so use a machine or VM dedicated to mrgr; see the [security model](security.md). [Running the agent container](agent-container.md) has the details on modes, volumes and resource sizing.
+
+### Ubuntu 23.10 and newer: allow the sandbox
+
+These versions can block the sandbox of the coding agents. Setting up an agent then fails with `this host restricts unprivileged user namespaces` or `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`. Run the commands below on the host, not in the container.
+
+Check the setting; `1` means the sandbox is blocked:
+
+```bash
+sysctl kernel.apparmor_restrict_unprivileged_userns
+```
+
+Allow it now and after a reboot, then read the value back (it should be `0`):
+
+```bash
+echo 'kernel.apparmor_restrict_unprivileged_userns = 0' | sudo tee /etc/sysctl.d/60-mrgr.conf
+sudo sysctl -p /etc/sysctl.d/60-mrgr.conf
+sysctl kernel.apparmor_restrict_unprivileged_userns
+```
+
+This loosens a protection for the whole host, not only for mrgr: any program on it can then use unprivileged user namespaces.
+
+To undo it:
+
+```bash
+sudo rm /etc/sysctl.d/60-mrgr.conf
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+```
 
 ## 4. Wait for the agent to connect
 
-Reload mrgr.io. You land on the **Projects** screen; once your agent is connected, **Clone** becomes available and **Browse** shows the agent's folders. If that hasn't happened after a minute, check the container logs:
+Leave the page open. The first start can take some minutes (the image is about 1 GB). When the agent connects, the page goes on to **Projects** by itself. If that doesn't happen, check the container logs:
 
 ```bash
 docker logs mrgr-agent
 ```
+
+If the agent goes away later, mrgr.io shows **Your agent is offline**; start it again with `docker start mrgr-agent`.
 
 ## 5. Create a project
 

@@ -2,6 +2,8 @@
   Team member: one inbox item inside a delivery.
 
   Variables: item (.kind: message | task_event | review, .id, .sender, .text, .at, .task, .event,
+             .project: "project:<name>" when a linked project wrote it, else "" (then every line of
+             .text starts with "> "),
              .files: attached files, see attachments.md.j2,
              .context: the context shared with the message (context_*.md.j2 blocks), or "",
              .reminder: the member's note for this item's event (.event, .text), or none; set on the
@@ -15,6 +17,9 @@
 {{ item.text }}
 {% else %}
 [message from {{ item.sender }} · {{ item.at }} · id {{ item.id }}]
+{% if item.project %}
+{% with address = item.project %}{% include "project_message.md.j2" %}{% endwith %}{{ "" }}
+{% endif %}
 {{ item.text }}
 {% endif %}
 {% if item.files %}

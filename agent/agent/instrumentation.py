@@ -74,6 +74,8 @@ EXCLUDE = [
 
     # The status line: its 5 s loop runs forever, track() is called for every tracked object.
     "agent.infra.logging.status_log",
+    # The watcher of the event loop: beats as long as the process, and writes its own spans.
+    "agent.infra.logging.loop_watch",
 
     # Long-lived loops and pumps (process / session / connection lifetime): a span would stay open for hours.
     "agent.infra.transport.server_connection.connect_mrgr_server",

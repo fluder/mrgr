@@ -188,6 +188,7 @@ const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React
                             onChange={store.setQuery}
                             // The on-screen keyboard's Enter; a hardware one reaches keyDown on the popup.
                             onEnter={() => store.activateRow(store.focusedIndex)}
+                            submitOnEnter={false}
                             placeholder={store.searchPlaceholder}
                             // On touch the on-screen keyboard would cover the list; let users tap first.
                             autoFocus={!isTouchDevice()}

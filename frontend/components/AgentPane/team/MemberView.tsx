@@ -1,7 +1,8 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { appStore } from "@/app_store";
-import { VirtualList, VirtualListHandle } from "@/components/toolkit/VirtualList";
+import { mapMemory, VirtualListHandle } from "@/components/toolkit/VirtualList";
+import { ChatList, useAskWhenEmpty } from "../c.ChatList";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
 import { TextInput } from "@/components/toolkit/TextInput";
@@ -29,6 +30,7 @@ import { ActivityRing } from "../c.ActivityRing";
 import { t } from "@/i18n";
 import { ReactButton, ReactionPicker, ReactionRow } from "./c.Reactions";
 import { REACTION_USER, ReactionsStore } from "./reactions";
+import { projectName } from "./usage";
 import "./s.team.css";
 
 const timeOf = (iso: string) => {
@@ -47,8 +49,6 @@ const parseNotice = (text: string) => {
 const noticeOf = (m: TeamMessageData) => m.sender === "mrgr" && (m.kind === "knowledge" || m.kind === "reminder") ? parseNotice(m.text) : null;
 
 type View = MemberViewKind;
-
-const LIST_CLASSES = { host: "agent_pane__timeline_host", scroller: "agent_pane__timeline", row: "agent_pane__timeline_row", button: "agent_pane__scroll_btn" };
 
 // One member's tab, laid out like an agent tab: the timeline (your messages with it, its session
 // read-only, or its knowledge) above, the controls below. Only Chat has the input; it sends a
@@ -85,10 +85,9 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     };
     const send = () => {
         setError(null);
-        store.sendMemberMessage(id).then((sent) => {
-            // An open chat that was scrolled up jumps to the bottom and follows again.
-            if (sent && store.activeMemberId === id) chatListRef.current?.scrollToEnd();
-        }).catch((e: any) => setError(e?.message ?? String(e)));
+        // A chat that was scrolled up jumps to the bottom at the click and follows again.
+        if (store.canSendMember(id)) chatListRef.current?.scrollToEnd();
+        store.sendMemberMessage(id).catch((e: any) => setError(e?.message ?? String(e)));
     };
     const viewBtn = (v: View, label: string) => (
         <Clickable onClick={() => v === "doer" ? store.openDoerView(id) : store.setMemberView(id, v)}>
@@ -158,8 +157,8 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     );
 });
 
-// Your direct messages with the member (and Telegram people's, read-only), as timeline rows.
-const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.Ref<VirtualListHandle> }) {
+// Your direct messages with the member (and those of Telegram people and linked projects, read-only), as timeline rows.
+const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.RefObject<VirtualListHandle> }) {
     const { store, member } = props;
     const team = store.team!;
     const id = member.member_id;
@@ -169,14 +168,15 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         if (next.has(mid)) next.delete(mid); else next.add(mid);
         return next;
     });
-    // The server picks the chat's messages (member.chat), so only the oldest one ever leaves the list.
-    const byId = new Map(team.messages.map(m => [m.id, m]));
-    const messages = (member.chat ?? []).map(mid => byId.get(mid)).filter((m): m is TeamMessageData => !!m);
+    // The live messages are the ones the server picks (member.chat); earlier ones come from the history.
+    const history = store.chatHistoryFor(id);
+    const messages = history.rows;
     const reactions = React.useMemo(() => new ReactionsStore((msgId, emoji) => team.react(msgId, emoji)), [team]);
     const nameOf = (by: string) => by === REACTION_USER ? t("team_you") : by === id ? member.name : by;
     const tgName = (party: string) => `${team.telegram_people?.[party] || party} · Telegram`;
 
     const lineGroups = useLineGroups(id, messages, m => noticeOf(m) !== null);
+    const emptyRef = useAskWhenEmpty(history, !messages.length);
 
     // Opening the chat marks this member's messages to you as read.
     React.useEffect(() => {
@@ -187,18 +187,22 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     const queued = lastMine && (lastMine.state === "queued" || lastMine.state === "held") && member.state === "working";
 
     if (messages.length === 0) {
-        return <div className="member_chat__empty" data-testid="member-chat">{t("team_chat_empty").replace("{name}", member.name)}</div>;
+        return <div className="member_chat__empty" data-testid="member-chat" ref={emptyRef}>{t("team_chat_empty").replace("{name}", member.name)}</div>;
     }
     const renderItem = (index: number, m: TeamMessageData) => {
         const mine = m.sender === "user";
         const system = m.sender === "mrgr";
+        const toProject = m.recipient.startsWith("project:");
         const sender = mine ? t("team_you") : system ? "mrgr"
+            : m.sender.startsWith("project:") ? [projectName(team, m.sender), m.party_name].filter(Boolean).join(" · ")
+            : toProject ? `${member.name} → ${projectName(team, m.recipient)}`
             : m.sender.startsWith("tg:") ? tgName(m.sender)
             : m.recipient.startsWith("tg:") ? `${member.name} → ${tgName(m.recipient)}` : member.name;
         const group = lineGroups.get(m.id);
         if (isFolded(group)) return null;
         const notice = noticeOf(m);
         const open = expanded.has(m.id);
+        const older = history.isOlder(m.id);  // the server takes reactions on a chat's latest messages only
         const label = (
             <span className="member_view__label">
                 {notice
@@ -215,9 +219,11 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
                     </Clickable>
                 )}
                 <span className="member_view__time">{timeOf(m.at)}</span>
-                <ReactionRow store={reactions} message={m} nameOf={nameOf} />
-                <ReactButton store={reactions} msgId={m.id} />
+                <ReactionRow store={reactions} message={m} nameOf={nameOf} readOnly={older} />
+                {!older && <ReactButton store={reactions} msgId={m.id} />}
                 {mine && m.state === "queued" && <span className="member_view__queued">{t("team_queued")}</span>}
+                {toProject && m.state === "held" && <span className="member_view__paused">{t("team_held")}</span>}
+                {m.state === "dropped" && <span className="member_view__paused">{t("team_not_delivered")}</span>}
                 {m.state === "paused" && <span className="member_view__paused" title={t("team_paused_hint")}>{t("team_paused")}</span>}
             </span>
         );
@@ -229,7 +235,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
                     </>)
                     : mine || system
                     ? <UserText text={m.text} markdown={!mine} isExpanded={expanded.has(m.id)} toggle={() => toggle(m.id)} />
-                    : <Markdown text={m.text} />}
+                    : <Markdown text={m.text} untrusted={m.sender.startsWith("project:")} />}
                 <SentContext files={m.context_files} refs={m.context_refs} />
                 <AttachmentList items={m.attachments} />
             </TimelineRow>
@@ -238,7 +244,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     };
     return (
         <>
-            <VirtualList ref={props.listRef} classNames={LIST_CLASSES} items={messages} itemKey={m => m.id} renderItem={(m, i) => renderItem(i, m)} testId="member-chat" isFolded={m => isFolded(lineGroups.get(m.id))} memory={{ memos: store.listMemos, key: `${id}:chat` }} />
+            <ChatList ref={props.listRef} history={history} itemKey={m => m.id} renderItem={(m, i) => renderItem(i, m)} testId="member-chat" isFolded={m => isFolded(lineGroups.get(m.id))} memory={mapMemory(store.listMemos, `${id}:chat`)} />
             <ReactionPicker store={reactions} />
             {reactions.error && <div className="member_view__status member_view__status--error">{reactions.error}</div>}
             {queued && <div className="agent_pane__thinking">{t("team_queued_working").replace("{name}", member.name)}</div>}
@@ -250,26 +256,30 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
 const MemberActivity = observer(function MemberActivity(props: { store: AgentPaneStore; member: ProjectMemberStore; session: AgentSessionStore | null; empty: string; testId: string }) {
     const { store, session } = props;
     const [expanded, setExpanded] = React.useState<Set<string>>(new Set());  // event ids: rows shift when the oldest drops out
+    const history = session ? store.historyFor(session.id) : null;
+    const items: PromptEventStore[] = session?.loaded ? history!.rows : [];  // reads the rows here: they change in place
+    const emptyRef = useAskWhenEmpty(history, !!session?.loaded && !items.length);
     if (!session) {
         return <div className="member_chat__empty">{props.empty}</div>;
     }
     if (!session.loaded) {  // restored without its history: the server reads it in the background
         return <div className="member_chat__empty" data-testid={`${props.testId}-loading`}><span className="member_view__spinner" role="status" aria-label={t("team_session_loading")} /></div>;
     }
-    const items = session.flat_history.slice();  // reads the rows here: this view re-renders when the list changes in place
     const toggle = (i: string) => setExpanded(prev => {
         const next = new Set(prev);
         if (next.has(i)) next.delete(i); else next.add(i);
         return next;
     });
+    if (!items.length) {
+        return <div className="virtual_list__host" data-testid={props.testId} ref={emptyRef} />;
+    }
     return (
-        <VirtualList
-            classNames={LIST_CLASSES}
+        <ChatList<PromptEventStore>
             key={session.id}
-            items={items}
+            history={history!}
             itemKey={item => item?.event_id}
             testId={props.testId}
-            memory={{ memos: store.listMemos, key: `${props.member.member_id}:${props.testId}:${session.id}` }}
+            memory={mapMemory(store.listMemos, `${props.member.member_id}:${props.testId}:${session.id}`)}
             renderItem={(item, index) => (
                 <TimelineItem index={index} item={item} showTime isExpanded={expanded.has(item.event_id)} toggleExpanded={() => toggle(item.event_id)}
                               onOpenInCode={(path) => store.openFileInCode(path)} onOpenInReview={(path) => store.openFileInReview(path)} />

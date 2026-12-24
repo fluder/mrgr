@@ -49,3 +49,24 @@
 .copy_button--autohide:hover {
     opacity: 1;
 }
+
+.copy_button--wide,
+.copy_button--wide:hover,
+.copy_button--wide.copy_button--copied {
+    width: 100%;
+    height: auto;
+    gap: 0.4rem;
+    padding: 0.5625rem 0.9375rem;
+    border-radius: 0.25rem;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.875rem;
+    font-weight: 500;
+    opacity: 1;
+}
+
+@media (pointer: fine) {
+    .copy_button--wide:hover {
+        background-color: var(--color-accent-hover);
+    }
+}

@@ -1,7 +1,7 @@
 import React from "react";
-import { container } from "@/utils/mobx";
+import { observer } from "mobx-react-lite";
 import { SelectInput, SelectInputOption, SelectInputSubmenu } from "@/components/toolkit/SelectInput";
-import { AgentPaneStore } from "./store";
+import type { AgentPaneStore } from "./store";
 import { appStore } from "@/app_store";
 import { t, TranslationKey } from "@/i18n";
 
@@ -19,9 +19,9 @@ const CONFIGURE_AGENTS = "__configure_agents__";
 const effortLabel = (value: string, name: string) => (EFFORT_LABELS[value] ? t(EFFORT_LABELS[value]) : name);
 
 // Backend picker + combined model picker (effort lives in its submenu) for the active tab.
-export const SessionControls = container((props: {
+export const SessionControls = observer(function SessionControls(props: {
     store: AgentPaneStore;
-}) => {
+}) {
     const { store } = props;
     const id = store.activeTabId;
     if (!id) return null;
@@ -125,4 +125,4 @@ export const SessionControls = container((props: {
 
         </>
     );
-}, AgentPaneStore);
+});

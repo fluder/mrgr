@@ -1,3 +1,4 @@
+import { isImeKey } from "@/utils/ime";
 import type { ReactNode } from "react";
 import { observable } from "mobx";
 import { initComponentStore } from "@/utils/mobx";
@@ -169,6 +170,7 @@ export class SelectInputStore {
     }
 
     keyDown(e: React.KeyboardEvent) {
+        if (isImeKey(e)) return;
         const count = this.rows.length;
         const focused = this.rows[this.focusedIndex];
         if (e.key === "ArrowDown") {

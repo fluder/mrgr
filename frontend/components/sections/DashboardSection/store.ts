@@ -128,7 +128,7 @@ export class DashboardSectionStore {
     // Clone any external repository as a managed project (jj on the agent; the remote stays plain git).
     async cloneRepository() {
         const url = this.cloneUrl.trim();
-        if (!url || this.isBusy) return;
+        if (!this.canClone) return;
         const existing = appStore.project.findByRepoUrl(url);
         this.openingProjectId = existing?.id ?? "new";
         this.cloning = true;

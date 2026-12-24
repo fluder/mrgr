@@ -17,6 +17,7 @@ import { useSwipe } from "@/utils/swipe";
 import { useAction } from "@/components/toolkit/InputProvider";
 import { AppViewStore } from "./store";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
+import { AgentSetup } from "@/components/AgentSetup";
 import type { Section } from "@/app_store/state";
 
 export const App = container((props: {
@@ -89,6 +90,15 @@ export const App = container((props: {
 
     const hasProject = !!appStore.project.selectedProjectId;
 
+    // Nothing is shown in place of the Projects page until it is known whether there is an agent.
+    if (!hasProject && appStore.agent.agentState === "unknown") {
+        return <div className="app__loading"><span className="app__loading_spinner" /></div>;
+    }
+    const isAgentAway = appStore.agent.isAgentAway;
+    // An open project stays mounted under the agent screen, so nothing typed in it is lost.
+    const agentScreen = isAgentAway && <div className="app__agent_setup"><AgentSetup /></div>;
+    const loading = !isAgentAway && (appStore.project.isSelectingProject || !appStore.agent.isConnected) && <LoadingOverlay />;
+
     const activityBar = (
         <ActivityBar
             section={store.section}
@@ -104,9 +114,9 @@ export const App = container((props: {
             <div className="app">
                 {activityBar}
                 <main className="app__content">
-                    <DashboardSection />
+                    {isAgentAway ? <AgentSetup /> : <DashboardSection />}
                 </main>
-                {appStore.project.isSelectingProject && <LoadingOverlay />}
+                {!isAgentAway && appStore.project.isSelectingProject && <LoadingOverlay />}
             </div>
         );
     }
@@ -144,8 +154,9 @@ export const App = container((props: {
                     <div className="app__mobile_agent" data-visible={store.isAgentOpen}>
                         {agentPane}
                     </div>
+                    {agentScreen}
                 </main>
-                {(appStore.project.isSelectingProject || !appStore.agent.isConnected) && <LoadingOverlay />}
+                {loading}
             </div>
         );
     }
@@ -164,8 +175,9 @@ export const App = container((props: {
                     <SplitPane minSize={100}>{sections}</SplitPane>
                     <SplitPane minSize={store.isAgentOpen ? 80 : 0}>{agentPane}</SplitPane>
                 </Split>
+                {agentScreen}
             </main>
-            {(appStore.project.isSelectingProject || !appStore.agent.isConnected) && <LoadingOverlay />}
+            {loading}
         </div>
     );
 }, AppViewStore);

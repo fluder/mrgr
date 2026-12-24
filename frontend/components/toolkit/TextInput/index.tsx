@@ -4,6 +4,7 @@ import { TextInputStore } from "./store";
 import { VirtualKeyboard } from "@/components/toolkit/VirtualKeyboard";
 import { CursorDisplay } from "@/components/toolkit/CursorDisplay";
 import { isTouchDevice } from "@/utils/device";
+import { isImeKey } from "@/utils/ime";
 import "./s.text_input.css";
 
 
@@ -223,8 +224,8 @@ export const TextInput = container((props: {
             rows={props.rows}
             style={props.rows ? { minHeight: 0 } : undefined}
             onChange={(e) => store.updateValue(e.target.value)}
-            onKeyDown={store.submitOnEnter ? (e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+            onKeyDown={store.submitsOnEnter ? (e) => {
+                if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
                     e.preventDefault();
                     store.onEnter?.(store.value);
                 }
@@ -253,8 +254,8 @@ export const TextInput = container((props: {
             } : undefined}
             onFocus={props.onFocus}
             onBlur={props.onBlur}
-            onKeyDown={store.submitOnEnter ? (e) => {
-                if (e.key === "Enter") {
+            onKeyDown={store.submitsOnEnter ? (e) => {
+                if (e.key === "Enter" && !isImeKey(e)) {
                     e.preventDefault();
                     store.onEnter?.(store.value);
                 }

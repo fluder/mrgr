@@ -68,7 +68,16 @@ export interface TapInputEvent {
     startTarget: Element | null;
 }
 
+// One finger held still. A handler that returns true on 'start' takes over the rest of the touch: no scroll, tap or fling, its moves arrive as 'change'. Unclaimed, the touch goes on as before.
+export interface LongPressInputEvent {
+    type: 'long_press';
+    position: Point;
+    phase: GesturePhase;
+    startTarget: Element | null;
+}
+
 export type AnyInputEvent =
+    | LongPressInputEvent
     | KeyInputEvent
     | PinchInputEvent
     | CtrlWheelInputEvent

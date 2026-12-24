@@ -32,8 +32,10 @@ class NotificationDispatcher:
         watching = self.presence.is_watching(account_id, event.category, project_id, event.agent_session_id)
         now = datetime.now()
         title = f"{event.project_name}: {event.title}" if event.project_name else event.title
+        # A `separate` event gets its own row; the others share one per category and session.
+        collapse_session = None if event.data.get("separate") else event.agent_session_id
         notification = Notification(
-            id=Notification.make_id(account_id, event.category, event.agent_session_id, event.id),
+            id=Notification.make_id(account_id, event.category, collapse_session, event.id),
             account_id=account_id,
             event_id=event.id,
             category=event.category,

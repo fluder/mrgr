@@ -1,7 +1,8 @@
-import type { AnyInputEvent, Binding, BindingCondition, InputModifiers, Point } from './types';
+import type { AnyInputEvent, Binding, BindingCondition, GesturePhase, InputModifiers, Point } from './types';
 
 const TAP_MAX_MOVE_PX = 8;
 const TAP_MAX_VEL = 0.5;
+const LONG_PRESS_MS = 500;
 const VELOCITY_ALPHA = 0.4;
 const INERTIA_FRICTION = 0.97;
 const INERTIA_MIN_VEL = 0.5;
@@ -34,7 +35,8 @@ export class InputManager {
     private focusStack: string[] = [];
 
     // ── Touch state ──────────────────────────────────────────────────────────
-    private touchPhase: 'idle' | 'scroll' | 'pinch' = 'idle';
+    private touchPhase: 'idle' | 'scroll' | 'pinch' | 'long_press' = 'idle';
+    private longPressTimer: number | null = null;
     // Pointer id that drives the current one-finger scroll (set when the touched element has touch-action none), null when the touch moves drive it.
     private scrollPointerId: number | null = null;
     private lastTouchPointerId: number | null = null;
@@ -137,6 +139,7 @@ export class InputManager {
             document.removeEventListener('focusout', this.onFocusOut);
             observer.disconnect();
             this.stopScrollInertia();
+            this.stopLongPressTimer();
         };
     }
 
@@ -192,14 +195,48 @@ export class InputManager {
         return false;
     }
 
-    private emit(event: AnyInputEvent): void {
+    private emit(event: AnyInputEvent): boolean {
         let claimed = false;
         this.handlers.forEach(h => { if (h(event) === true) claimed = true; });
         if (claimed && this.currentDomEvent) {
             this.currentDomEvent.preventDefault();
             this.currentDomEvent.stopImmediatePropagation();
         }
+        return claimed;
     }
+
+    // ── Long press ───────────────────────────────────────────────────────────
+
+    private emitLongPress(phase: GesturePhase): boolean {
+        return this.emit({
+            type: 'long_press',
+            phase,
+            position: { x: this.touchLastX, y: this.touchLastY },
+            startTarget: this.touchStartTarget,
+        });
+    }
+
+    private longPressMove(x: number, y: number): void {
+        this.touchLastX = x;
+        this.touchLastY = y;
+        this.emitLongPress('change');
+    }
+
+    private fireLongPress = (): void => {
+        this.longPressTimer = null;
+        if (this.touchPhase !== 'scroll' || !this.emitLongPress('start')) return;
+        // The touch is taken over: close its scroll gesture.
+        this.emit({
+            type: 'scroll',
+            dx: 0, dy: 0,
+            velocityX: 0, velocityY: 0,
+            phase: 'end',
+            position: { x: this.touchLastX, y: this.touchLastY },
+            startTarget: this.touchStartTarget,
+            source: 'touch',
+        });
+        this.touchPhase = 'long_press';
+    };
 
     // ── Scroll inertia ───────────────────────────────────────────────────────
 
@@ -219,6 +256,13 @@ export class InputManager {
         if (this.scrollInertiaRafId !== null) {
             cancelAnimationFrame(this.scrollInertiaRafId);
             this.scrollInertiaRafId = null;
+        }
+    }
+
+    private stopLongPressTimer(): void {
+        if (this.longPressTimer !== null) {
+            clearTimeout(this.longPressTimer);
+            this.longPressTimer = null;
         }
     }
 
@@ -250,6 +294,7 @@ export class InputManager {
 
     // One finger scroll movement, from pointer events or (elements without touch-action none) touch events.
     private scrollMove(x: number, y: number, ts: number): void {
+        if (Math.abs(x - this.touchStartX) >= TAP_MAX_MOVE_PX || Math.abs(y - this.touchStartY) >= TAP_MAX_MOVE_PX) this.stopLongPressTimer();
         const dx = this.touchLastX - x;
         const dy = this.touchLastY - y;
         this.touchVelX = this.touchVelX * (1 - VELOCITY_ALPHA) + dx * VELOCITY_ALPHA;
@@ -357,8 +402,9 @@ export class InputManager {
     };
 
     private onPointerMove = (e: PointerEvent) => {
-        if (e.pointerType !== 'touch' || e.pointerId !== this.scrollPointerId || this.touchPhase !== 'scroll') return;
-        this.scrollMove(e.clientX, e.clientY, e.timeStamp);
+        if (e.pointerType !== 'touch' || e.pointerId !== this.scrollPointerId) return;
+        if (this.touchPhase === 'scroll') this.scrollMove(e.clientX, e.clientY, e.timeStamp);
+        else if (this.touchPhase === 'long_press') this.longPressMove(e.clientX, e.clientY);
     };
 
     private onFocusIn = (e: FocusEvent) => {
@@ -433,7 +479,10 @@ export class InputManager {
     };
 
     private onTouchStart = (e: TouchEvent) => {
+        this.stopLongPressTimer();
         if (e.touches.length === 1) {
+            // A touch that stops a running fling is not a long press.
+            const stopsFling = this.scrollInertiaRafId !== null;
             this.stopScrollInertia();
             const t = e.changedTouches[0];
             this.touchPhase = 'scroll';
@@ -456,8 +505,10 @@ export class InputManager {
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
             this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            if (!stopsFling) this.longPressTimer = window.setTimeout(this.fireLongPress, LONG_PRESS_MS);
         } else if (e.touches.length === 2) {
             this.scrollPointerId = null;
+            if (this.touchPhase === 'long_press') this.emitLongPress('end');
             if (this.touchPhase === 'scroll') {
                 this.stopScrollInertia();
                 this.emit({
@@ -488,7 +539,9 @@ export class InputManager {
     };
 
     private onTouchMove = (e: TouchEvent) => {
-        if (e.touches.length === 1 && this.touchPhase === 'scroll') {
+        if (e.touches.length === 1 && this.touchPhase === 'long_press') {
+            if (this.scrollPointerId === null) this.longPressMove(e.touches[0].clientX, e.touches[0].clientY);
+        } else if (e.touches.length === 1 && this.touchPhase === 'scroll') {
             if (this.scrollPointerId === null) this.scrollMove(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
         } else if (e.touches.length === 2 && this.touchPhase === 'pinch') {
             const dist = this.pinchDist(e.touches);
@@ -510,8 +563,13 @@ export class InputManager {
     };
 
     private onTouchEnd = (e: TouchEvent) => {
+        this.stopLongPressTimer();
         if (e.touches.length === 0) this.scrollPointerId = null;
-        if (this.touchPhase === 'scroll' && e.touches.length === 0) {
+        if (this.touchPhase === 'long_press' && e.touches.length === 0) {
+            if (e.cancelable) e.preventDefault();   // no click for the held finger
+            this.emitLongPress('end');
+            this.touchPhase = 'idle';
+        } else if (this.touchPhase === 'scroll' && e.touches.length === 0) {
             const isTap =
                 Math.abs(this.touchVelX) < TAP_MAX_VEL &&
                 Math.abs(this.touchVelY) < TAP_MAX_VEL &&
@@ -568,8 +626,11 @@ export class InputManager {
     };
 
     private onTouchCancel = () => {
+        this.stopLongPressTimer();
         this.scrollPointerId = null;
-        if (this.touchPhase === 'scroll') {
+        if (this.touchPhase === 'long_press') {
+            this.emitLongPress('cancel');
+        } else if (this.touchPhase === 'scroll') {
             this.stopScrollInertia();
             const event: AnyInputEvent = {
                 type: 'scroll',

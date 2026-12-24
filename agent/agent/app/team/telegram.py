@@ -7,7 +7,7 @@ exactly like a message from the user; what the member sends to "tg:<id>" with `m
 goes back through the bot (its final text never does). Anyone else gets their id back.
 
 Projects with a bot are listed in <global teams root>/telegram_projects.json and loaded when the
-agent starts, so their bots answer without anyone opening the project.
+agent starts (project_catalog.restore_projects), so their bots answer without anyone opening the project.
 """
 from __future__ import annotations
 
@@ -490,11 +490,5 @@ def _register(repo_url: str, on: bool) -> None:
         storage.write_json(_registry_file(), [u for u in urls if u != repo_url])
 
 
-async def restore_projects() -> None:
-    """Load the projects whose members have bots: their team starts polling."""
-    from agent.app.project_catalog import catalog
-    for url in await asyncio.to_thread(storage.read_json, _registry_file(), []):
-        try:
-            await catalog.for_managed_repo(path=None, repo_url=url)
-        except Exception:
-            logger.warning("telegram: loading project %s failed", url, exc_info=True)
+def projects_with_bots() -> list[str]:
+    return storage.read_json(_registry_file(), [])

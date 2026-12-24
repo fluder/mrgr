@@ -425,7 +425,7 @@ def cmd_queue(action: str, args: dict) -> None:
                     "  BLOCKED" if i.get("blocked") else "  held   " if i.get("state") == "held" else "  queued ")
             flags = (" (interrupted)" if i.get("interrupted") else "") + \
                     (f" [kb: {', '.join('#' + k for k in i['kb'])}]" if i.get("kb") else "") + \
-                    (f"\n             held: {i['hold_reason']}" if i.get("state") == "held" and i.get("hold_reason") else "")
+                    (f"\n             {'held' if i.get('state') == 'held' else 'waits'}: {i['hold_reason']}" if i.get("hold_reason") else "")
             line = f"{mark}  {i['id']}  p{i.get('priority', 0):<3} {i['task']:<{task_width}}  "
             print(line + _fit(i["instruction"], len(line)) + flags)
         return

@@ -1,0 +1,13 @@
+{#
+  Team: the line in the chats of both contacts when two linked projects reached their message limit,
+  or when their link was switched off.
+
+  Variables: event (str): "limit" | "off", a (str), b (str) - this project and the other one,
+  contact (str): the contact here, count (int): messages exchanged ("limit") or not delivered
+  ("off"), limit (int): of the link
+#}
+{% if event == "limit" -%}
+{{ a }} and {{ b }} exchanged {{ count }} message{{ "" if count == 1 else "s" }} without you (limit {{ limit }}). Their further messages to each other are held until you write to {{ contact }} here or to the contact in {{ b }}.
+{%- else -%}
+The link between {{ a }} and {{ b }} was switched off.{% if count %} {{ count }} message{{ " that was still waiting was" if count == 1 else "s that were still waiting were" }} not delivered.{% endif %}
+{%- endif %}

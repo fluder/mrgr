@@ -15,6 +15,8 @@ export const TAB_STICKY_END_ATTR = "data-tab-sticky-end";
 export const TabList = forwardRef<HTMLDivElement, {
     className?: string;
     activeKey?: string | null;
+    /** Fade the side that has more tabs (colour: --tab-fade-bg, the row's flex gap: --tab-gap). */
+    fades?: boolean;
     onDragLeave?: React.DragEventHandler<HTMLDivElement>;
     children?: React.ReactNode;
 }>((props, fwdRef) => {
@@ -77,8 +79,9 @@ export const TabList = forwardRef<HTMLDivElement, {
     return (
         <div
             className={"tab_scroll" + (props.className ? ` ${props.className}` : "")
-                + (props.className && fade.start ? ` ${props.className}--fade_start` : "")
-                + (props.className && fade.end ? ` ${props.className}--fade_end` : "")}
+                + (props.fades ? " tab_scroll--fades" : "")
+                + (fade.start ? " tab_scroll--fade_start" : "")
+                + (fade.end ? " tab_scroll--fade_end" : "")}
             ref={setRef}
             onWheel={handleWheel}
             onScroll={measure}

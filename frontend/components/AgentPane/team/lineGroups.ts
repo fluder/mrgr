@@ -1,5 +1,4 @@
 import { observable, runInAction } from "mobx";
-import { MAX_HELD_ROWS, useHeldFront } from "@/components/toolkit/VirtualList";
 
 // Knowledge / reminder lines directly after each other form a group: the first line shows, the rest are folded
 // behind "N more". Folded lines stay rows of the list (they render nothing), so row keys and counts do not change
@@ -18,9 +17,7 @@ export type LineGroup = {
 export const isFolded = (group: LineGroup | undefined) => !!group && !group.head && !group.open;
 
 // The group of each line that is in one (two or more lines), by message id. `scope` keeps members apart.
-export function useLineGroups<T extends { id: string }>(scope: string, messages: T[], isLine: (m: T) => boolean): Map<string, LineGroup> {
-    // The rows as VirtualList shows them, the ones it still holds after the server dropped them included.
-    const rows = useHeldFront(new Map([[scope, { items: messages, hold: true }]]), m => m.id, MAX_HELD_ROWS).get(scope)!;
+export function useLineGroups<T extends { id: string }>(scope: string, rows: T[], isLine: (m: T) => boolean): Map<string, LineGroup> {
     const groups = new Map<string, LineGroup>();
     let run: string[] = [];
     const close = () => {

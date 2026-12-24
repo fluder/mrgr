@@ -8,6 +8,8 @@ import { declOf, useDeclaration } from "@/components/TeamSettings/declaration";
 import { appStore } from "@/app_store";
 import { ManagedRepositorySessionStore } from "@/app_store/agent";
 import { AgentPaneStore } from "../store";
+import { ProjectLinks } from "./ProjectLinks";
+import { ProjectLinksStore } from "./links";
 import { t } from "@/i18n";
 import "./s.team.css";
 import { TextInput } from "@/components/toolkit/TextInput";
@@ -62,13 +64,14 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
     const [warn, setWarn] = React.useState(budget?.warn_percent ?? 80);
     const [error, setError] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState(false);
+    const links = React.useMemo(() => (team ? new ProjectLinksStore(team) : null), [team]);
 
     React.useEffect(() => { setOn(initialOn()); }, [teamId]);
 
     // Unsaved = any field differs from what the dialog opened with.
     const formKey = JSON.stringify([teamId, [...on].sort(), branch, rounds, idleAlert, warn, tg, limitCached, limitNonCached, defaultLimit, requesterLimits]);
     const [openedWith] = React.useState(formKey);
-    useUnsavedChanges(formKey !== openedWith);
+    useUnsavedChanges(formKey !== openedWith || !!links?.dirty);
 
     const close = () => store.setTeamDialogOpen(false);
     const closeAsking = () => unsavedGuard.guardLeave(close);
@@ -77,6 +80,11 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
         if (!team) return;
         setBusy(true); setError(null);
         try {
+            const linkLimit = declOf(declaration, "link_messages_limit");
+            const saveLinks = () => links?.save(Number(linkLimit?.default ?? 6));
+            links?.checkLimits(linkLimit?.min ?? 1);
+            // Link edits are saved also when another team was chosen: before the switch, their contact is of this one.
+            if (!sameTeam) await saveLinks();
             // The budget belongs to the team shown here; for a newly chosen team, keep the stored one.
             const newBudget = team.team_id === teamId ? {
                 daily_limit_cached: limitCached,
@@ -97,6 +105,8 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
                     }
                 }
             }
+            // After the members: the contact must be one that is on.
+            if (sameTeam) await saveLinks();
             close();
         } catch (e: any) {
             setError(e?.message ?? String(e));
@@ -104,10 +114,14 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
             setBusy(false);
         }
     };
-    const toggle = (id: string) => setOn(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
-    const limitRow = (d: ReturnType<typeof decl>, value: number, onChange: (v: number) => void) =>
-        <SettingRow key={d.key} decl={d} value={value} onChange={onChange} testId={d.key} />;
     const sameTeam = !!selected && team?.team_id === teamId;
+    const toggle = (id: string) => setOn(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
+    // A field without a number goes back to the saved value.
+    const orSaved = (set: (v: number) => void, saved: number) => (v: number | null) => set(v ?? saved);
+    const limitRow = (d: ReturnType<typeof decl>, value: number, saved: number, onChange: (v: number) => void) =>
+        <SettingRow key={d.key} decl={d} value={value} onChange={orSaved(onChange, saved)} testId={d.key} />;
+    const requesterRow = (d: ReturnType<typeof decl>, party: string) =>
+        limitRow(d, requesterLimits[party] ?? 0, budget?.requester_limits?.[party] ?? 0, v => setRequesterLimits(all => ({ ...all, [party]: v })));
 
     const tabs: [Tab, string][] = [["general", t("ts_tab_general")], ["budget", t("ts_tab_budget")], ["telegram", t("ts_tab_telegram")]];
     const actions = (
@@ -165,10 +179,11 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
                             )}
                             <div className="activity_bar__settings_section">
                                 <div className="activity_bar__settings_section_title">{t("ts_conversation")}</div>
-                                {limitRow(decl("rounds_limit", t("team_dialog_rounds"), ""), rounds, v => setRounds(Math.max(1, v)))}
-                                {idleAlertDecl && <SettingRow decl={idleAlertDecl} testId="idle_alert_seconds" value={idleAlert} onChange={setIdleAlert} marked={idleAlert !== idleAlertDecl.default} onReset={idleAlert !== idleAlertDecl.default ? () => setIdleAlert(idleAlertDecl.default as number) : undefined} />}
+                                {limitRow(decl("rounds_limit", t("team_dialog_rounds"), ""), rounds, settings?.rounds_limit ?? 6, v => setRounds(Math.max(1, v)))}
+                                {idleAlertDecl && <SettingRow decl={idleAlertDecl} testId="idle_alert_seconds" value={idleAlert} onChange={orSaved(setIdleAlert, settings?.idle_alert_seconds ?? 600)} marked={idleAlert !== idleAlertDecl.default} onReset={idleAlert !== idleAlertDecl.default ? () => setIdleAlert(idleAlertDecl.default as number) : undefined} />}
                             </div>
-                                                        {selected && (
+                            {sameTeam && <ProjectLinks team={team!} links={links!} />}
+                            {selected && (
                                 <div className="teams_settings__hint">
                                     {t("ts_team_settings_hint")} <button className="team_settings__link" data-testid="team-settings-link" onClick={openTeamSettings}>{t("ts_team_settings_link")}</button>
                                 </div>
@@ -178,13 +193,12 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
                     {tab === "budget" && (sameTeam ? (
                         <div className="activity_bar__settings_section" data-testid="project-team-budget">
                             <div className="teams_settings__hint">{t("team_dialog_budget_hint")}</div>
-                            {limitRow(decl("budget-team-cached", t("team_dialog_budget_team_cached")), limitCached, setLimitCached)}
-                            {limitRow(decl("budget-team-non-cached", t("team_dialog_budget_team_non_cached")), limitNonCached, setLimitNonCached)}
-                            {limitRow(decl("budget-user", t("team_dialog_budget_user")), requesterLimits.user ?? 0, v => setRequesterLimits(all => ({ ...all, user: v })))}
-                            {tgPeople.map(party => limitRow(decl(`budget-${party}`, `${team?.telegram_people?.[party] || party} · Telegram`),
-                                requesterLimits[party] ?? 0, v => setRequesterLimits(all => ({ ...all, [party]: v }))))}
-                            {limitRow(decl("budget-default", t("team_dialog_budget_default")), defaultLimit, setDefaultLimit)}
-                            {warnDecl && <SettingRow decl={warnDecl} testId="budget_warn_percent" value={warn} onChange={setWarn} marked={warn !== warnDecl.default} onReset={warn !== warnDecl.default ? () => setWarn(warnDecl.default as number) : undefined} />}
+                            {limitRow(decl("budget-team-cached", t("team_dialog_budget_team_cached")), limitCached, budget?.daily_limit_cached ?? 0, setLimitCached)}
+                            {limitRow(decl("budget-team-non-cached", t("team_dialog_budget_team_non_cached")), limitNonCached, budget?.daily_limit_non_cached ?? 0, setLimitNonCached)}
+                            {requesterRow(decl("budget-user", t("team_dialog_budget_user")), "user")}
+                            {tgPeople.map(party => requesterRow(decl(`budget-${party}`, `${team?.telegram_people?.[party] || party} · Telegram`), party))}
+                            {limitRow(decl("budget-default", t("team_dialog_budget_default")), defaultLimit, budget?.default_requester_limit ?? 0, setDefaultLimit)}
+                            {warnDecl && <SettingRow decl={warnDecl} testId="budget_warn_percent" value={warn} onChange={orSaved(setWarn, budget?.warn_percent ?? 80)} marked={warn !== warnDecl.default} onReset={warn !== warnDecl.default ? () => setWarn(warnDecl.default as number) : undefined} />}
                         </div>
                     ) : <div className="teams_settings__hint">{t("ts_save_team_first")}</div>)}
                     {tab === "telegram" && (sameTeam ? (

@@ -1,0 +1,46 @@
+/* Drag handles under the ends of a touch selection: a drop whose sharp corner points at the end.
+   The box is the touch target, the drop is drawn inside it. Above the touch overlay (z:12). */
+.monaco_touch_handle {
+    position: absolute;
+    z-index: 46;
+    width: 2rem;
+    height: 2rem;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.monaco_touch_handle::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 1.125rem;
+    height: 1.125rem;
+    background: var(--color-accent);
+    border-radius: 50%;
+}
+
+.monaco_touch_handle--start {
+    transform: translateX(-100%);
+}
+
+.monaco_touch_handle--start::before {
+    right: 0;
+    border-top-right-radius: 0;
+}
+
+.monaco_touch_handle--end::before {
+    left: 0;
+    border-top-left-radius: 0;
+}
+
+/* While Monaco is asked what lies under a point, what covers the text steps aside. */
+.monaco_editor_wrapper--hit_test > .monaco_input_overlay,
+.monaco_editor_wrapper--hit_test > .monaco_touch_handle {
+    pointer-events: none;
+}
+
+/* The editor is usually not focused during a touch selection: keep the selection as clear as a focused one. */
+.monaco_editor_wrapper:has(> .monaco_touch_handle) .monaco-editor .selected-text {
+    background-color: var(--vscode-editor-selectionBackground) !important;
+}

@@ -352,6 +352,29 @@
     color: var(--color-text);
 }
 
+/* One linked project: its switch and contact there, then its message limit. */
+.project_team_dialog__link {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.project_team_dialog__link_head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+}
+
+/* The checkbox stays out of the baseline, so the hint shares the line of the project name. */
+.project_team_dialog__link_head .project_team_dialog__check {
+    align-items: baseline;
+}
+
+.project_team_dialog__link_head .project_team_dialog__check input {
+    align-self: center;
+}
+
 .project_team_dialog__numbers {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -1054,4 +1077,7 @@
     .member_view__notice:hover {
         color: var(--color-text);
     }
+}
+.reaction_chip:disabled {
+    cursor: default;
 }

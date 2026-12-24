@@ -15,6 +15,8 @@ export interface DeploymentServiceData {
     name: string;
     status: string;
     source: string;
+    failed_source: string;
+    unfinished_source: string;
 }
 
 export class DeploymentServiceStore {
@@ -22,6 +24,8 @@ export class DeploymentServiceStore {
     name: string;
     status: string;
     source: string;
+    failed_source: string;
+    unfinished_source: string;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -31,10 +35,14 @@ export class DeploymentServiceStore {
         this.name = wrapEntity(data.name, transport, [...chainPath, "name"]);
         this.status = wrapEntity(data.status, transport, [...chainPath, "status"]);
         this.source = wrapEntity(data.source, transport, [...chainPath, "source"]);
+        this.failed_source = wrapEntity(data.failed_source, transport, [...chainPath, "failed_source"]);
+        this.unfinished_source = wrapEntity(data.unfinished_source, transport, [...chainPath, "unfinished_source"]);
         makeObservable(this, {
             name: observable,
             status: observable,
             source: observable,
+            failed_source: observable,
+            unfinished_source: observable,
         });
     }
 

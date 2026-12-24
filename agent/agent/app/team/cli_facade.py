@@ -168,6 +168,10 @@ class TeamCli:
         for p in self._team._tg_people(self._member_id):
             out.append({"name": p["address"], "role": f"{p['name'] or 'a person'} via Telegram, talks to you",
                         "on": True, "state": "-", "doer_task": None, "inbox": 0, "you": False})
+        contact = next((m.name for m in self._team.members if m.member_id == self._team.contact), "")
+        for p in await self._team._linked_projects():
+            out.append({"name": p["address"], "role": f"other project, contact there: {p['contact'] or 'none'}; only {contact or 'its contact'} writes to it",
+                        "on": True, "state": "-", "doer_task": None, "inbox": 0, "you": False})
         return out
 
     @cli_exposed
@@ -270,7 +274,7 @@ class TeamCli:
         if action == "list":
             return [{"id": i.id, "task": i.task, "state": i.state, "instruction": i.instruction,
                      "priority": i.priority, "next": i.jump, "interrupted": bool(i.interrupted_at),
-                     "hold_reason": i.hold_reason, "blocked": i.blocked, "kb": i.kb,
+                     "hold_reason": i.hold_reason or t._waits_for_task(i), "blocked": i.blocked, "kb": i.kb,
                      "added_at": i.added_at, "started_at": i.started_at} for i in t.queue_of(me)]
         if action == "remove":
             return await t.queue_remove(me, item)
@@ -319,9 +323,9 @@ class TeamCli:
     @cli_exposed
     @_for(TALKER, cmd="mrgr msg inbox")
     async def inbox(self) -> list[dict]:
-        return [{"from": self._team._name(m.sender), "text": m.text, "at": m.at, "state": m.state}
+        return [{"from": self._team._sender_name(m), "text": self._team._shown_text(m, m.text), "at": m.at, "state": m.state}
                 for m in self._team._open_messages()
-                if m.recipient == self._member_id and m.state in ("queued", "held")]
+                if m.recipient == self._member_id and m.state in ("queued", "held") and not self._team._waits_for_link(m)]
 
     @cli_exposed
     async def kb(self, action: str, entry_id: str = "", text: str = "", kind: str = "", why: str = "",
@@ -413,6 +417,8 @@ class TeamCli:
                 team = None
         out = []
         for s in settings_decl.SETTINGS:
+            if s.level == "link":
+                continue  # one value per linked project, none for the member
             value = t._setting(s.key, me)
             if s.level == "project":
                 source = "project"

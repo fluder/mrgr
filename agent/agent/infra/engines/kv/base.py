@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
+import logging
 import time
 from abc import abstractmethod
 from contextlib import asynccontextmanager
@@ -14,12 +15,36 @@ from pydantic import BaseModel
 
 from agent.shared.interfaces.kv_storage_engine import BusyError, IKVHold, IKVStorageEngine, IKVTransaction, M
 
+logger = logging.getLogger(__name__)
+
 # (engine, task) of the lock the current task holds: a second one of the same engine is a bug.
 _HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("kv_held", default=())
 
 
 def _dump(value: BaseModel) -> str:
     return value.model_dump_json()
+
+
+async def run_write(job: Callable[[], None], written: Callable[[], None]) -> None:
+    """Run job (a write) in a thread, then written() unless it failed. The write is never left behind:
+    a cancelled caller waits until it is done and gets its CancelledError then."""
+    context = contextvars.copy_context()
+    done = asyncio.get_running_loop().run_in_executor(None, context.run, job)
+    cancelled: Optional[asyncio.CancelledError] = None
+    while not done.done():
+        try:
+            await asyncio.wait([done])
+        except asyncio.CancelledError as e:
+            cancelled = e
+    error = done.exception()
+    if error is None:
+        written()
+    elif cancelled is None:
+        raise error
+    else:
+        logger.error("kv: a write failed while its caller was cancelled", exc_info=error)
+    if cancelled is not None:
+        raise cancelled
 
 
 class _Transaction(IKVTransaction):
@@ -72,21 +97,35 @@ class _Hold(IKVHold):
         self._key = key
         self.value = value
         self._released = False
+        self._writing = asyncio.Lock()  # one write at a time, and none under way at the release
 
     async def save(self) -> None:
-        self._check()
-        await self._engine._put(self._key, _dump(self.value))
+        async with self._writing:
+            self._check()
+            await self._engine._put(self._key, _dump(self.value))
 
     async def delete(self) -> None:
-        self._check()
-        self.value = type(self.value)()
-        await self._engine._put(self._key, None)
+        async with self._writing:
+            self._check()
+            self.value = type(self.value)()
+            await self._engine._put(self._key, None)
 
     async def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
-        await self._engine._unhold(self._key)
+        cancelled: Optional[asyncio.CancelledError] = None
+        while True:
+            try:
+                await self._writing.acquire()
+                break
+            except asyncio.CancelledError as e:
+                cancelled = e  # let the key go all the same: nobody else will
+        try:
+            if not self._released:
+                self._released = True
+                await self._engine._unhold(self._key)
+        finally:
+            self._writing.release()
+        if cancelled is not None:
+            raise cancelled
 
     def _check(self) -> None:
         if self._released:
@@ -111,7 +150,8 @@ class KVStorageEngine(IKVStorageEngine):
 
     async def get(self, key: str, model: type[M]) -> M:
         if key not in self._cache:
-            self._cache[key] = await self._load(key)
+            raw = await self._load(key)
+            self._cache.setdefault(key, raw)  # one saved meanwhile is newer
         return self.peek(key, model)
 
     # -- lock ------------------------------------------------------------------------------------
@@ -119,7 +159,7 @@ class KVStorageEngine(IKVStorageEngine):
     @asynccontextmanager
     async def lock(self, keys: Mapping[str, type[BaseModel]],
                    wait_for: Optional[Callable[[IKVTransaction], Optional[str]]] = None,
-                   timeout: Optional[float] = None) -> AsyncIterator[IKVTransaction]:
+                   timeout: Optional[float] = None, sync: bool = False) -> AsyncIterator[IKVTransaction]:
         task = asyncio.current_task()
         held = _HELD.get()
         if held and held[0] is self and held[1] is task:
@@ -142,16 +182,8 @@ class KVStorageEngine(IKVStorageEngine):
         token = _HELD.set((self, task))
         try:
             yield tx
-            changes = tx.changes()
-            for key, raw in changes.items():
-                if raw is None:
-                    await self._remove(key)
-                else:
-                    await self._store(key, raw)
-                self._cache[key] = raw
-                self._versions[key] = self._versions.get(key, 0) + 1
-            if changes:
-                await self._notify()
+            for key, raw in tx.changes().items():
+                await self._write(key, raw, sync)
         finally:
             _HELD.reset(token)
             self._release(order)
@@ -166,7 +198,7 @@ class KVStorageEngine(IKVStorageEngine):
         try:
             await self._claim(key)
         except BaseException:
-            lock.release()
+            await self._unhold(key)  # a cancelled one may have claimed it
             raise
         try:
             # Another process may have written it before we claimed it: read it fresh.
@@ -194,10 +226,12 @@ class KVStorageEngine(IKVStorageEngine):
     async def _load(self, key: str) -> Optional[str]: ...
 
     @abstractmethod
-    async def _store(self, key: str, raw: str) -> None: ...
+    def _store(self, key: str, raw: str, sync: bool = False) -> None:
+        """Runs in a thread (_write())."""
 
     @abstractmethod
-    async def _remove(self, key: str) -> None: ...
+    def _remove(self, key: str) -> None:
+        """Runs in a thread (_write())."""
 
     # -- reads -----------------------------------------------------------------------------------
 
@@ -218,14 +252,25 @@ class KVStorageEngine(IKVStorageEngine):
         if raw is None:
             if self._cache.get(key) is None and key in self._cache:
                 return
-            await self._remove(key)
-        else:
-            if self._cache.get(key) == raw:
-                return
-            await self._store(key, raw)
-        self._cache[key] = raw
-        self._versions[key] = self._versions.get(key, 0) + 1
-        await self._notify()
+        elif self._cache.get(key) == raw:
+            return
+        await self._write(key, raw)
+
+    async def _write(self, key: str, raw: Optional[str], sync: bool = False) -> None:
+        """Store raw (None: remove key), with key locked or held."""
+        def job() -> None:
+            if raw is None:
+                self._remove(key)
+            else:
+                self._store(key, raw, sync)
+
+        def written() -> None:
+            self._cache[key] = raw
+            self._versions[key] = self._versions.get(key, 0) + 1
+        try:
+            await run_write(job, written)
+        finally:
+            await self._notify()
 
     async def _cached(self, key: str) -> Optional[str]:
         if key not in self._cache:

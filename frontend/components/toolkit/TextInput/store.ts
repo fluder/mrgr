@@ -7,7 +7,8 @@ export class TextInputStore {
     onChange: (value: string) => any = noop;
     onEnter: ((value: string) => any) | null = null;
     isTextArea: boolean = false;
-    submitOnEnter: boolean = false;
+    // Null: not said by the owner, see submitsOnEnter.
+    submitOnEnter: boolean | null = null;
     placeholder: string = "";
     autoFocus: boolean = false;
     password: boolean = false;
@@ -31,6 +32,11 @@ export class TextInputStore {
 
     constructor() {
         initComponentStore(this, { _cursor: false, _vkbHistoryPushed: false, _vkbIgnoreNextPopState: false, _popstateHandler: false, vkbStore: false });
+    }
+
+    // A hardware Enter calls onEnter. A textarea keeps Enter for a new line unless it asks otherwise.
+    get submitsOnEnter(): boolean {
+        return this.submitOnEnter ?? (!!this.onEnter && !this.isTextArea);
     }
 
     updateValue(value: string) {
@@ -113,7 +119,7 @@ export class TextInputStore {
 
     handleVkbKey(key: string) {
         if (key === "Enter") {
-            if (this.onEnter) {
+            if (this.onEnter && (!this.isTextArea || this.submitOnEnter)) {
                 this.onEnter(this.value);
             } else if (this.isTextArea) {
                 this.insertText("\n");

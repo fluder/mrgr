@@ -234,7 +234,14 @@ const TaskLink = (props: { taskId: string }) => {
     );
 };
 
-// Show all (withdrawn hand-ins), search, collapse all and the count in the Agent changes header; shared with
+// Collapse all change sets, in the section header next to the branch select (Review and Team). Off with the
+// vault shown: no change sets on screen then.
+export const ChangeSetsCollapseButton = observer((props: { store: ReviewSectionStore }) => (
+    <CollapseAllButton title={t("review_agent_collapse_all")} onClick={() => props.store.collapseAllSets()}
+        disabled={appStore.state.vaultMode || props.store.expandedSessions.size === 0} testId="review-collapse-all" />
+));
+
+// Show all (withdrawn hand-ins), search and the count in the Agent changes header; shared with
 // the Team section. `onOpenSection` shows the changes when the search opens while their section is closed.
 export const AgentChangesControls = observer((props: { store: ReviewSectionStore; onOpenSection?: () => void }) => {
     const { store, onOpenSection } = props;
@@ -268,7 +275,6 @@ export const AgentChangesControls = observer((props: { store: ReviewSectionStore
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
                 </button>
             </Clickable>
-            <CollapseAllButton title={t("review_agent_collapse_all")} onClick={() => store.collapseAllSets()} disabled={store.expandedSessions.size === 0} testId="review-collapse-all" />
             <span className="review_section__mode_count">{store.handedInCount}</span>
         </>
     );
@@ -735,6 +741,7 @@ export const ReviewSection = container((props: {
             {!store.isMobile && (
                 <div className="review_section__pane_header">
                     {branchSelect}
+                    <ChangeSetsCollapseButton store={store} />
                 </div>
             )}
 
@@ -785,6 +792,7 @@ export const ReviewSection = container((props: {
                                 placeholder={t("review_identity_name")}
                                 value={store.identityName}
                                 onChange={v => { store.identityName = v; }}
+                                onEnter={() => store.saveIdentity()}
                             />
                             <TextInput
                                 className="review_section__identity_input"
@@ -851,6 +859,7 @@ export const ReviewSection = container((props: {
                         openIndex={store.accordionIndex}
                         onOpenChange={(i: number) => store.setAccordionIndex(i)}
                         swapWhenTwo
+                        direction={store.isMobile && store.isLandscape ? "horizontal" : "vertical"}
                     />
                 </div>
             ) : changesContent}
@@ -1071,7 +1080,7 @@ export const ReviewSection = container((props: {
         );
 
         const mobileItems = [
-            { header: t(vaultMode ? "code_pane_explorer" : "review_changes"), content: leftPane, headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? branchSelect : null,
+            { header: t(vaultMode ? "code_pane_explorer" : "review_changes"), content: leftPane, controls: <ChangeSetsCollapseButton store={store} />, headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? branchSelect : null,
               headerClassName: !store.isLandscape && store.mobileAccordionIndex === 0 ? "branch_select_header" : undefined },
             { header: t("code_pane_diff"), content: rightPane, controls: diffControls },
         ];

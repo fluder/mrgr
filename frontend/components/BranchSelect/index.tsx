@@ -1,3 +1,4 @@
+import { isImeKey } from "@/utils/ime";
 import React, { useRef, useCallback, useEffect } from "react";
 import { container } from "@/utils/mobx";
 import { useAction } from "@/components/toolkit/InputProvider";
@@ -49,7 +50,7 @@ export const BranchSelect = container((props: {
             e.preventDefault();
             e.stopPropagation();
             store.closeDropdown();
-        } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+        } else if (e.key === "Enter" && !isImeKey(e) && e.target instanceof HTMLInputElement) {
             const first = store.filteredBranches[0];
             if (first !== undefined) {
                 e.preventDefault();

@@ -614,12 +614,23 @@ class DoerOps:
     def _rank(item: QueueItem, added: int) -> tuple:
         return (not item.jump, -item.priority, added)
 
+    def _waits_for_task(self, item: QueueItem) -> str:
+        """Why a queued item can't start: its task is not in the list ("" when it is)."""
+        if item.state != "queued" or item.task == GENERIC or any(t.id == item.task for t in self.tasks):
+            return ""
+        return "its task is not in the list of tasks (see the agent log): it starts when the task is back"
+
     def _next_item(self, member_id: str) -> Optional[QueueItem]:
         """The item the doer takes next: a --break item first, then by priority, then as added.
-        Items of a paused task wait in the queue until it is resumed."""
+        Items of a paused task wait in the queue until it is resumed, those of a task that is not
+        in the list (its file can't be read) until it is back."""
         paused = {t.id for t in self.tasks if t.paused}
+        for i in self.queue:
+            if i.member == member_id and self._waits_for_task(i) and i.id not in self._taskless_items:
+                self._taskless_items.add(i.id)
+                logger.error("team: queue item %s waits: its task %s is not in the list of tasks", i.id, i.task)
         queued = [(n, i) for n, i in enumerate(self.queue)
-                  if i.member == member_id and i.state == "queued" and i.task not in paused]
+                  if i.member == member_id and i.state == "queued" and i.task not in paused and not self._waits_for_task(i)]
         return min(queued, key=lambda p: self._rank(p[1], p[0]))[1] if queued else None
 
     async def _break_running(self, member_id: str, by_item: str) -> bool:

@@ -99,9 +99,9 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    /* Extra right room = Code's collapse-tree button and its gap: the branch select and its menu button
-       keep their place and width between Code and Review. */
-    padding: 0.5625rem calc(0.8125rem + 1.5rem + 0.5rem) 0.25rem 0.8125rem;
+    /* Sides and gap as Code's header: the branch select, its menu and the collapse-all button do not move
+       between Code, Review and Team. */
+    padding: 0.5625rem 0.8125rem 0.25rem;
 }
 
 .review_section__pane_label {
@@ -706,6 +706,17 @@
 
 .accordion__section.active > .review_section__mode_header {
     border-left-color: var(--color-accent);
+}
+
+/* Phone landscape: the headers are side strips, like the outer accordion's. The line above a header turns into
+   the line at its left, between the list and the next strip; the open strip has its accent edge there. */
+.review_section__mode_accordion .accordion--horizontal .review_section__mode_header {
+    border-top: none;
+    padding-left: 0;
+}
+
+.review_section__mode_accordion .accordion--horizontal .accordion__section + .accordion__section:not(.active) > .review_section__mode_header {
+    border-left: 1px solid var(--color-border);
 }
 
 /* The scrollbar's room is always reserved: rows do not shift sideways when it appears or goes. The room is most
