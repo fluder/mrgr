@@ -59,6 +59,9 @@ const ContextMenuPopup = observer((props: {
     useEffect(() => {
         function keyHandler(e: KeyboardEvent) {
             if (!store.isVisible) return;
+            // Enter picks the focused entry; its default would also click the button that opened the
+            // menu (it still has the focus) and open the menu again.
+            if (e.key === "Enter" && store.focusedOptionIndex !== null) e.preventDefault();
             store.keyDown(e);
             e.stopPropagation();
         }

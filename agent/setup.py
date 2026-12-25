@@ -13,6 +13,7 @@ setup(
         "agent.infra.engines.agent.acp": ["env_vars.json", "memory_paths.json", "mock_scripts/*.json"],
         "agent.infra.engines.lsp": ["lspconfig_commands.json"],
         "agent.app.agent.prompts": ["templates/*.j2"],
+        "agent.app.team": ["knowledge_templates/*.yaml"],
     },
     scripts=[
         "scripts/mrgr-agent",

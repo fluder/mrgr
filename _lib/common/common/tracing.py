@@ -14,6 +14,7 @@ import functools
 import inspect
 import logging
 import os
+import re
 import threading
 import time
 from typing import Any, Callable, Optional, TypeVar, Union, overload
@@ -405,33 +406,222 @@ def _record(span: Any, e: BaseException) -> None:
     if isinstance(e, asyncio.CancelledError):
         span.set_attribute("cancelled", True)
         return
-    # Error texts can quote a URL with credentials (e.g. a failed clone): masked like the arguments.
+    # Error texts can quote a URL with credentials (e.g. a failed clone): masked like the arguments,
+    # before the cut, which could leave half of a URL.
     import traceback
-    text, safe = str(e), _safe_error_text(e)
-    message = mask_url_credentials(safe)
+    message = limited_text(mask_url_credentials(without_parsed_content(str(e), e)))
     stack = "".join(traceback.format_exception(e))
     span.record_exception(e, attributes={
         "exception.message": message,
-        "exception.stacktrace": mask_url_credentials(stack.replace(text, safe) if safe != text else stack),
+        "exception.stacktrace": limited_text(mask_url_credentials(without_parsed_content(stack, e))),
     })
     span.set_status(Status(StatusCode.ERROR, message[:200]))
 
 
-def _safe_error_text(e: BaseException) -> str:
-    """str(e) without the values it quotes where an error type is known to quote its input: a pydantic
-    ValidationError lists each invalid field with its input value (an email, a password hash of a document),
-    and a custom validator's message may quote it too: only the field and the error type are kept."""
-    errors = getattr(e, "errors", None)
-    if type(e).__name__ == "ValidationError" and callable(errors):
+def limited_text(text: str, max_len: int = 50_000) -> str:
+    """`text` for a span or a log line: of a longer one the start and the end (a stack ends with its error)."""
+    if len(text) <= max_len:
+        return text
+    half = max_len // 2
+    return f"{text[:half]}\n… {len(text) - 2 * half} chars left out …\n{text[-half:]}"
+
+
+def without_parsed_content(text: str, e: BaseException) -> str:
+    """`text` (the message, stack or log line of `e`) with the text of every error in its chain replaced by
+    its _safe_error_text, also where another error's message or a note repeats it as it is. Not found: a text
+    of several lines repeated by repr (its line breaks are escaped there), or one that was cut."""
+    chain, seen, grouped = [e], {id(e)}, False
+    for x in chain:  # grows while it runs
+        members = x.exceptions if isinstance(x, BaseExceptionGroup) else ()
+        grouped = grouped or bool(members)
+        for y in (x.__cause__, x.__context__, *members):
+            if y is not None and id(y) not in seen:
+                seen.add(id(y))
+                chain.append(y)
+    safe_texts: dict[str, str] = {}
+    for x in chain:
         try:
-            items = errors(include_url=False, include_input=False, include_context=False)
-            lines = [f"{len(items)} validation error(s) for {getattr(e, 'title', '?')}"]
-            lines += [f"{'.'.join(str(p) for p in item.get('loc', ()))}: {item.get('type', '')}"
-                      for item in items]
-            return "\n".join(lines)
+            plain, safe = str(x), _safe_error_text(x)
+            if safe == plain:
+                continue
+            safe_texts[plain] = safe
+            # The repr of a decode error holds the whole input: built only where the text has one.
+            if f"{type(x).__name__}(" in text:
+                safe_texts[repr(x)] = safe
+        except Exception:
+            continue  # it breaks while it is printed: nothing of it is in the text
+    # The longest first: a shorter one may be a part of it.
+    for quoted in sorted(filter(str.strip, safe_texts), key=len, reverse=True):
+        text = text.replace(quoted, safe_texts[quoted])
+        if grouped and "\n" in quoted:
+            text = _replace_indented(text, quoted, safe_texts[quoted])
+    return text
+
+
+_INDENT = re.compile(r"\n[ |]*")
+
+
+def _replace_indented(text: str, quoted: str, safe: str) -> str:
+    """text.replace(quoted, safe) for the stack of an exception group, which indents every line."""
+    first, *rest = quoted.strip().split("\n")
+    rest = [line.lstrip(" |") for line in rest]
+    out, done, start = [], 0, text.find(first)
+    while start >= 0:
+        end = start + len(first)
+        for line in rest:
+            indent = _INDENT.match(text, end)
+            if indent is None or not text.startswith(line, indent.end()):
+                end = start + 1
+                break
+            end = indent.end() + len(line)
+        else:
+            out += [text[done:start], safe]
+            done = end
+        start = text.find(first, end)
+    return "".join(out) + text[done:]
+
+
+def _safe_error_text(e: BaseException) -> str:
+    """str(e) without the values it quotes where an error type is known to quote its input: a validation
+    error (of pydantic, or FastAPI's for a request or response) lists each invalid field with its input value
+    (an email, a password hash of a document), and a custom validator's message may quote it too: only the
+    field and the error type are kept. Of any other parse error the kind and the place are kept (recognised
+    without importing the parser)."""
+    errors = getattr(e, "errors", None)
+    if callable(errors):
+        try:
+            try:
+                items = errors(include_url=False, include_input=False, include_context=False)
+            except TypeError:  # FastAPI's takes no arguments
+                items = errors()
+            if items and all(isinstance(item, dict) and "loc" in item and "type" in item for item in items):
+                lines = [f"{len(items)} validation error(s) for {getattr(e, 'title', type(e).__name__)}"]
+                lines += [f"{'.'.join(str(p) for p in item['loc'])}: {item['type']}" for item in items[:100]]
+                if len(items) > 100:
+                    lines.append(f"… and {len(items) - 100} more")
+                return "\n".join(lines)
         except Exception:
             return f"{type(e).__name__} (details not recorded)"
-    return str(e)
+    kind, text = type(e).__name__, str(e)
+    if any(c.__name__ == "YAMLError" for c in type(e).__mro__):
+        mark = getattr(e, "problem_mark", None) or getattr(e, "context_mark", None)
+        return f"{kind} at " + (f"line {mark.line + 1}, column {mark.column + 1}" if mark
+                                else f"position {getattr(e, 'position', '?')}")
+    if kind == "TemplateSyntaxError":  # Jinja
+        return f"{kind} at line {getattr(e, 'lineno', '?')}"
+    if isinstance(e, (UnicodeDecodeError, UnicodeEncodeError)):
+        return f"{kind}: {e.encoding} at position {e.start}"
+    if isinstance(e, ValueError) and text.startswith(("invalid literal for int()", "could not convert string to float: ",
+                                                      "Invalid isoformat string: ")):
+        return text.split(": ", 1)[0]
+    return text
+
+
+def tracing_enabled() -> bool:
+    """Whether tracing is on (setup_tracing ran with an exporter asked for)."""
+    return _enabled
+
+
+@contextlib.contextmanager
+def suppressed(strict: bool = True):
+    """Nothing is recorded inside the block: it runs under a non-sampled span (the parent-based sampler
+    follows it). strict (default): declared roots (traced(kind=...)) inside are not recorded either. For
+    calls too frequent to trace one by one (count them on an enclosing span instead). Sync or async code;
+    costs one flag check when tracing is off."""
+    if not _enabled:
+        yield
+        return
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
+    from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
+    ids = RandomIdGenerator()
+    ctx = SpanContext(ids.generate_trace_id(), ids.generate_span_id(), is_remote=False,
+                      trace_flags=TraceFlags(TraceFlags.DEFAULT))
+    token = _no_trace.set(True) if strict else None
+    try:
+        with trace.use_span(NonRecordingSpan(ctx), end_on_exit=False):
+            yield
+    finally:
+        if token is not None:
+            _no_trace.reset(token)
+
+
+class SpanRun:
+    """One traced run of a detached job (a deploy): a root span of its own trace, LINKED to the span that
+    was current when the run was created (the request that started it; a detached task never joins the
+    starter's trace), with sequential phase spans '<kind>.<phase>' as its children. Phases: start(name) ends the current one
+    and starts the next; end_phase() ends the current one; fail_phase(reason) marks it failed. Not attached
+    to any context: safe to drive from a generator. Every method is a no-op when tracing is off (the
+    constructor costs one flag check). Spans started here are not capped: the owner ends the run."""
+
+    def __init__(self, name: str, kind: str, attributes: Optional[dict] = None) -> None:
+        self._root: Any = None
+        self._phase: Any = None
+        self._kind = kind
+        if not _enabled:
+            return
+        try:
+            from opentelemetry.trace import Link
+            caller = trace.get_current_span().get_span_context()
+            links = [Link(caller)] if caller.is_valid and caller.trace_flags.sampled else None
+            root = _tracer.start_span(name, context=otel_context.Context(), links=links,
+                                      attributes={_KIND: kind, **(attributes or {})})
+            self._context = trace.set_span_in_context(root)
+            self._root = root
+        except Exception:
+            logger.debug("tracing: run %s not started", name, exc_info=True)
+
+    # Every method below swallows tracing errors: a run traces a job, it must never fail it.
+
+    def set_attributes(self, attributes: dict) -> None:
+        try:
+            if self._root is not None and self._root.is_recording():
+                self._root.set_attributes(attributes)
+        except Exception:
+            logger.debug("tracing: run attributes failed", exc_info=True)
+
+    def start(self, phase: str) -> None:
+        if self._root is None:
+            return
+        self.end_phase()
+        try:
+            if self._root.is_recording():
+                self._phase = _tracer.start_span(f"{self._kind}.{phase}", context=self._context,
+                                                 attributes={"phase": phase})
+        except Exception:
+            logger.debug("tracing: phase %s not started", phase, exc_info=True)
+
+    def end_phase(self) -> None:
+        phase, self._phase = self._phase, None
+        if phase is not None:
+            try:
+                phase.end()
+            except Exception:
+                logger.debug("tracing: phase end failed", exc_info=True)
+
+    def fail_phase(self, reason: str) -> None:
+        try:
+            if self._phase is not None and self._phase.is_recording():
+                self._phase.set_status(Status(StatusCode.ERROR, mask_url_credentials(reason)[:200]))
+        except Exception:
+            logger.debug("tracing: phase status failed", exc_info=True)
+
+    def end(self, error: Optional[BaseException] = None) -> None:
+        """End the current phase and the run; error: recorded on both (as by traced)."""
+        root, self._root = self._root, None
+        if root is None:
+            return
+        try:
+            if error is not None and self._phase is not None:
+                _record(self._phase, error)
+        except Exception:
+            logger.debug("tracing: phase error not recorded", exc_info=True)
+        self.end_phase()
+        try:
+            if error is not None:
+                _record(root, error)
+            root.end()
+        except Exception:
+            logger.debug("tracing: run end failed", exc_info=True)
 
 
 def untraced(func: F = None, *, strict: bool = False) -> Any:
@@ -448,18 +638,8 @@ def untraced(func: F = None, *, strict: bool = False) -> Any:
     async def wrapper(*args, **kwargs):
         if not _enabled:
             return await func(*args, **kwargs)
-        from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
-        from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
-        ids = RandomIdGenerator()
-        ctx = SpanContext(ids.generate_trace_id(), ids.generate_span_id(), is_remote=False,
-                          trace_flags=TraceFlags(TraceFlags.DEFAULT))
-        token = _no_trace.set(True) if strict else None
-        try:
-            with trace.use_span(NonRecordingSpan(ctx), end_on_exit=False):
-                return await func(*args, **kwargs)
-        finally:
-            if token is not None:
-                _no_trace.reset(token)
+        with suppressed(strict=strict):
+            return await func(*args, **kwargs)
     wrapper.__traced__ = True  # type: ignore[attr-defined]  # the import hook leaves it alone
     return wrapper
 

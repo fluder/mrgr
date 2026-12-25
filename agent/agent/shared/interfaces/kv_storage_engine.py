@@ -18,6 +18,9 @@ outcome.
 - hold() takes one key for as long as its holder lives (a singleton entity's own state): nobody
   else, in this process or another one, can lock or hold it until release(). The holder edits
   hold.value and save()s it whenever it wants.
+- A key can hold a list instead of a value: append() adds items at its end without writing the
+  others again, read_all() reads them, delete_list() removes it. Nothing of a list stays in
+  memory, and keys() doesn't name it.
 """
 from __future__ import annotations
 
@@ -102,3 +105,19 @@ class IKVStorageEngine(ABC):
     async def hold(self, key: str, model: type[M]) -> IKVHold:
         """Hold key until release(): BusyError when another process holds it, or it is held or
         locked in this one (no waiting: a holder lives long)."""
+
+    @abstractmethod
+    async def append(self, key: str, *items: BaseModel | list[str], sync: bool = False) -> None:
+        """Add items at the end of the list key: each a model, or its JSON (one line, no line break)
+        in pieces of text. All or nothing when the write fails. A killed process loses at most the
+        items being written; a power loss can take those of the last seconds too, unless sync (see
+        lock()). BusyError when key is held; not inside a lock() block (RuntimeError)."""
+
+    @abstractmethod
+    async def read_all(self, key: str, model: type[M]) -> list[M]:
+        """The items of the list key, oldest first (empty when missing), without a lock. An item cut
+        short by a crash is left out."""
+
+    @abstractmethod
+    async def delete_list(self, key: str) -> None:
+        """Remove the list key with its items. Refused like append()."""

@@ -21,18 +21,22 @@ export function setInertiaParams(p: InertiaParams) {
     inertia = p;
 }
 
+const MODAL_COMPONENTS = new Set(['dialog', 'settings-modal', 'agent-auth', 'setup-agent', 'team-settings']);
+
 export class InputManager {
     // ── Raw event bus ────────────────────────────────────────────────────────
     private handlers = new Set<(e: AnyInputEvent) => boolean | void>();
 
     // ── Action registry ──────────────────────────────────────────────────────
-    private actions = new Map<string, () => void>();
+    private actions = new Map<string, { callback: () => void }[]>();
 
     // ── Binding table ────────────────────────────────────────────────────────
     private bindings: Binding[] = [];
 
-    // ── Focus stack ──────────────────────────────────────────────────────────
-    private focusStack: string[] = [];
+    // ── Focus scope ──────────────────────────────────────────────────────────
+    // Innermost marked element last clicked or focused. The focus stack is built from it when asked.
+    private scopeElement: Element | null = null;
+    private scopeResolver: (stack: string[]) => string[] = stack => stack;
 
     // ── Touch state ──────────────────────────────────────────────────────────
     private touchPhase: 'idle' | 'scroll' | 'pinch' | 'long_press' = 'idle';
@@ -75,13 +79,25 @@ export class InputManager {
     // ── Public API ───────────────────────────────────────────────────────────
 
     registerAction(componentName: string, actionName: string, callback: () => void): () => void {
+        // The same action may be registered twice (a dialog on top of a dialog): the newest one runs,
+        // and the older one is back when it goes.
         const id = `${componentName}:${actionName}`;
-        this.actions.set(id, callback);
-        return () => this.actions.delete(id);
+        const entry = { callback };
+        this.actions.set(id, [...(this.actions.get(id) ?? []), entry]);
+        return () => {
+            const left = (this.actions.get(id) ?? []).filter(e => e !== entry);
+            if (left.length) this.actions.set(id, left);
+            else this.actions.delete(id);
+        };
     }
 
     setBindings(bindings: Binding[]): void {
         this.bindings = bindings;
+    }
+
+    // Lets the app replace a stack that names nothing or something no longer on screen.
+    setScopeResolver(resolver: (stack: string[]) => string[]): void {
+        this.scopeResolver = resolver;
     }
 
     subscribe(handler: (e: AnyInputEvent) => boolean | void): () => void {
@@ -105,7 +121,6 @@ export class InputManager {
         document.addEventListener('pointerdown', this.onPointerDown);
         document.addEventListener('pointermove', this.onPointerMove);
         document.addEventListener('focusin', this.onFocusIn);
-        document.addEventListener('focusout', this.onFocusOut);
 
         const observer = new MutationObserver(mutations => {
             for (const mutation of mutations) {
@@ -136,7 +151,6 @@ export class InputManager {
             document.removeEventListener('pointerdown', this.onPointerDown);
             document.removeEventListener('pointermove', this.onPointerMove);
             document.removeEventListener('focusin', this.onFocusIn);
-            document.removeEventListener('focusout', this.onFocusOut);
             observer.disconnect();
             this.stopScrollInertia();
             this.stopLongPressTimer();
@@ -157,12 +171,28 @@ export class InputManager {
     }
 
     private updateFocusStack(el: Element | null): void {
-        const stack = this.rebuildStackFromElement(el);
-        if (stack.length > 0) this.focusStack = stack;
-        // keep last known if walk finds no marked ancestors
+        const marked = el?.closest('[data-input-component]');
+        if (marked) this.scopeElement = marked;
+        // keep last known if there is no marked ancestor
+    }
+
+    private focusStack(): string[] {
+        // Once the element is gone or hidden, a dialog that is still open takes the keys.
+        const shown = (node: Element) => node.isConnected && node.getClientRects().length > 0;
+        const el = this.scopeElement && shown(this.scopeElement)
+            ? this.scopeElement
+            : Array.from(document.querySelectorAll('[data-input-focus="move"]')).filter(shown).pop() ?? null;
+        const stack = this.scopeResolver(this.rebuildStackFromElement(el));
+        // A modal cuts off the component it sits in: its keys must not act behind it.
+        const modal = stack.findLastIndex(name => MODAL_COMPONENTS.has(name));
+        return modal > 0 ? stack.slice(modal) : stack;
     }
 
     // ── Binding dispatch ─────────────────────────────────────────────────────
+
+    private runAction(id: string): void {
+        this.actions.get(id)?.at(-1)?.callback();
+    }
 
     private matchesCondition(cond: BindingCondition, event: AnyInputEvent): boolean {
         if (cond.eventType !== event.type) return false;
@@ -173,8 +203,9 @@ export class InputManager {
     }
 
     private dispatchToBindings(event: AnyInputEvent, stack: string[], capture = false): boolean {
-        // A capture binding counts only while its action is registered, so the key stays with the page otherwise.
-        const bindings = this.bindings.filter(b => !!b.capture === capture && (!capture || this.actions.has(b.actionId)));
+        // A capture or component binding counts only while its action is registered, so the key stays with the page otherwise.
+        const bindings = this.bindings.filter(b => !!b.capture === capture
+            && ((!capture && !b.condition.focusedComponent) || this.actions.has(b.actionId)));
         // Walk top (innermost) to bottom (outermost) — first level with a match wins,
         // but all bindings at that level fire (supports multiple actions per key).
         for (let i = stack.length - 1; i >= 0; i--) {
@@ -182,14 +213,18 @@ export class InputManager {
                 b => b.condition.focusedComponent === stack[i] && this.matchesCondition(b.condition, event)
             );
             if (matched.length > 0) {
-                matched.forEach(b => this.actions.get(b.actionId)?.());
+                matched.forEach(b => this.runAction(b.actionId));
                 return true;
             }
+        }
+        // With a modal open, any other app hotkey is consumed and does nothing, so the browser does not get it either.
+        if (!capture && stack.some(name => MODAL_COMPONENTS.has(name))) {
+            return this.bindings.some(b => !b.capture && this.matchesCondition(b.condition, event));
         }
         // Fall back to global bindings — all matching globals fire.
         const globals = bindings.filter(b => !b.condition.focusedComponent && this.matchesCondition(b.condition, event));
         if (globals.length > 0) {
-            globals.forEach(b => this.actions.get(b.actionId)?.());
+            globals.forEach(b => this.runAction(b.actionId));
             return true;
         }
         return false;
@@ -316,7 +351,7 @@ export class InputManager {
         };
         this.emit(event);
         const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
     }
 
     // Release speed from timestamps, in px per reference frame: displacement from the last sample at or
@@ -412,10 +447,6 @@ export class InputManager {
         this.updateFocusStack(e.target instanceof Element ? e.target : null);
     };
 
-    private onFocusOut = (e: FocusEvent) => {
-        if (!e.relatedTarget) this.focusStack = [];
-    };
-
     // ── Input event handlers ─────────────────────────────────────────────────
 
     private onKeyDown = (e: KeyboardEvent) => {
@@ -427,7 +458,7 @@ export class InputManager {
             originalEvent: e,
         };
         this.emit(event);
-        if (this.dispatchToBindings(event, this.focusStack)) e.preventDefault();
+        if (this.dispatchToBindings(event, this.focusStack())) e.preventDefault();
     };
 
     // Capture-phase bindings run before the focused element (a code editor binds some of the same keys) and consume the key.
@@ -435,7 +466,7 @@ export class InputManager {
         if (['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) return;
         if (!this.bindings.some(b => b.capture)) return;
         const event: AnyInputEvent = { type: 'key', chord: this.buildChord(e), modifiers: this.modifiers(e), originalEvent: e };
-        if (this.dispatchToBindings(event, this.focusStack, true)) {
+        if (this.dispatchToBindings(event, this.focusStack(), true)) {
             e.preventDefault();
             e.stopPropagation();
         }
@@ -455,7 +486,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(target);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
         } else {
             const dx = this.wheelDeltaToPx(e.deltaX, e.deltaMode);
             const dy = this.wheelDeltaToPx(e.deltaY, e.deltaMode);
@@ -504,7 +535,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
             if (!stopsFling) this.longPressTimer = window.setTimeout(this.fireLongPress, LONG_PRESS_MS);
         } else if (e.touches.length === 2) {
             this.scrollPointerId = null;
@@ -534,7 +565,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
         }
     };
 
@@ -558,7 +589,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
         }
     };
 
@@ -585,7 +616,7 @@ export class InputManager {
                     startTarget: this.touchStartTarget,
                 };
                 this.emit(tapEvent);
-                this.dispatchToBindings(tapEvent, this.focusStack);
+                this.dispatchToBindings(tapEvent, this.focusStack());
             }
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
             const scrollEnd: AnyInputEvent = {
@@ -599,7 +630,7 @@ export class InputManager {
                 source: 'touch',
             };
             this.emit(scrollEnd);
-            this.dispatchToBindings(scrollEnd, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(scrollEnd, localStack.length ? localStack : this.focusStack());
             this.touchPhase = 'idle';
             if (Math.abs(this.touchVelX) > inertia.stopSpeed || Math.abs(this.touchVelY) > inertia.stopSpeed) {
                 const fling = this.flingVelocity(e.timeStamp);
@@ -620,7 +651,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
             this.touchPhase = 'idle';
         }
     };
@@ -643,7 +674,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
         } else if (this.touchPhase === 'pinch') {
             const event: AnyInputEvent = {
                 type: 'pinch',
@@ -655,7 +686,7 @@ export class InputManager {
             };
             this.emit(event);
             const localStack = this.rebuildStackFromElement(this.touchStartTarget);
-            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+            this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
         }
         this.touchPhase = 'idle';
     };
@@ -676,7 +707,7 @@ export class InputManager {
         };
         this.emit(event);
         const localStack = this.rebuildStackFromElement(this.dragStartTarget);
-        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
     };
 
     private onMouseMove = (e: MouseEvent) => {
@@ -695,7 +726,7 @@ export class InputManager {
         };
         this.emit(event);
         const localStack = this.rebuildStackFromElement(this.dragStartTarget);
-        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
     };
 
     private onMouseUp = (e: MouseEvent) => {
@@ -711,7 +742,7 @@ export class InputManager {
         };
         this.emit(event);
         const localStack = this.rebuildStackFromElement(this.dragStartTarget);
-        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack);
+        this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
     };
 
     private hasSuppressTapClick(el: Element | null): boolean {

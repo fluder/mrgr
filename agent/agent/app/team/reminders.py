@@ -243,8 +243,9 @@ class ReminderOps:
         self.reminders = current
 
     async def _save_reminders(self, member_id: str) -> None:
-        data = {"history": [r.model_dump() for r in self._reminder_history.get(member_id, [])]}
-        await asyncio.to_thread(storage.write_json, self._reminder_file(member_id), data)
+        async with self._store_lock:
+            data = {"history": [r.model_dump() for r in self._reminder_history.get(member_id, [])]}
+            await asyncio.to_thread(storage.write_json, self._reminder_file(member_id), data)
 
     # -- the guard: what the member's current agent session has read ----------------------
 

@@ -15,7 +15,7 @@ from pydantic_core import to_jsonable_python
 
 from api_interface.schemas.rpc import RpcCallSchema
 from common.router import Router
-from common.tracing import traced
+from common.tracing import traced, tracing_enabled, untraced
 
 from agent.api.handlers.rpc import _UUID, _resolve_chain
 from agent.app.deployment.deploy_caller import _caller_session_id
@@ -118,9 +118,32 @@ def _chain_name(req: RpcCallSchema, conn: CliConnection) -> str:
     return "rpc " + ".".join("N" if s.method.isdigit() or _UUID.fullmatch(s.method) else s.method for s in req.chain)
 
 
+# Reads of the deploy / log processes: `mrgr deployment … deploy|logs` follows one every 0.5 s.
+_PROCESS_READ = ["project", "deployment", "processes", "processes"]
+
+
+def _is_poll(req: RpcCallSchema) -> bool:
+    """A plain read of the processes list or of one process (navigation only, no call)."""
+    return (len(req.chain) <= len(_PROCESS_READ) + 1 and [s.method for s in req.chain[:4]] == _PROCESS_READ
+            and not any(s.args or s.kwargs for s in req.chain))
+
+
 @router.register("rpc_call")
-@traced(name=_chain_name, args=False, attrs=lambda req, conn: {"rpc.chain": ".".join(s.method for s in req.chain)})
 async def handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
+    """Polls run without a span each: counted on the command's span (cli.polls), so a follow of a long
+    deploy is not hundreds of spans."""
+    if tracing_enabled() and _is_poll(req):
+        conn.polls += 1
+        return await _untraced_cli_rpc_call(req, conn)
+    return await _traced_cli_rpc_call(req, conn)
+
+
+@untraced(strict=True)
+async def _untraced_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
+    return await _handle_cli_rpc_call(req, conn)
+
+
+async def _handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
     if not req.chain:
         raise ValueError("empty chain")
     head, *rest = req.chain
@@ -145,3 +168,7 @@ async def handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
     result = await _resolve_chain(root, rest, channel=CLI)
     # build_frames uses plain json.dumps, which can't serialize entities nested in dicts/lists.
     return to_jsonable_python(result, fallback=str)
+
+
+_traced_cli_rpc_call = traced(_handle_cli_rpc_call, name=_chain_name, args=False,
+                              attrs=lambda req, conn: {"rpc.chain": ".".join(s.method for s in req.chain)})

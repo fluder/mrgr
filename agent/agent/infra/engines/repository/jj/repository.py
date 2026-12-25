@@ -9,7 +9,7 @@ from typing import Optional
 
 from agent.log import git as logger
 from agent.shared.interfaces.managed_repository_engine import IManagedRepositoryDescriptor, IRepositoryExchange
-from agent.shared.types.repository import RepositoryFile
+from agent.shared.types.repository import ChangeType, RepositoryFile
 
 from .cli import JJError, JJManager, commit, change, bookmark, working_copy
 from .cache import LRUCache
@@ -28,6 +28,7 @@ from .workspace import JJManagedRepositoryWorkspaceDescriptor
 _TRIAL_CACHE_SIZE = 64
 _BROKEN_CACHE_SIZE = 4096
 _FILES_CACHE_SIZE = 8
+_BEHIND_CACHE_SIZE = 64
 
 
 class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
@@ -43,6 +44,9 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
         self.trial_cache: LRUCache[tuple, dict[str, list[str]]] = LRUCache(_TRIAL_CACHE_SIZE)
         self.broken_cache: LRUCache[str, list[str]] = LRUCache(_BROKEN_CACHE_SIZE)
         self.files_cache: LRUCache[str, dict[str, list[tuple[str, bool]]]] = LRUCache(_FILES_CACHE_SIZE)
+        # behind_cache: files a worktree is behind its branch by, (base commit id, branch
+        # working-copy commit id) -> diff_summary().
+        self.behind_cache: LRUCache[tuple[str, str], list[tuple[ChangeType, str]]] = LRUCache(_BEHIND_CACHE_SIZE)
         # One descriptor per branch workspace (it owns the workspace's write queue, and its
         # worktrees theirs).
         self._workspaces: dict[str, JJManagedRepositoryWorkspaceDescriptor] = {}

@@ -8,6 +8,9 @@ is exposed to handlers as `CliConnection.agent_session_id`.
 Tracing: each connection is one CLI command, traced as one root span `mrgr <command>` (trace.kind=cli). The
 CLI sends its docopt command words in the `command` query parameter (never its arguments); every request of
 the connection runs under that span, so its `rpc <chain>` span and the app/infra spans below it share the trace.
+The CLI also sends its process start time (`started_ns`, wall clock ns): the span starts then and
+`cli.startup_ms` is the time to connect (an older CLI sends none: the span starts at connect). Requests the
+handlers count instead of tracing one by one (`polls`, e.g. a deploy's output follow) end up as `cli.polls`.
 
 Jailed agents can't reach the TCP port (own network namespace). Each of them gets its own Unix
 socket instead (`add_session_socket`), bind-mounted into its jail. A connection's session is
@@ -18,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 
 from typing import AsyncIterator
 from urllib.parse import parse_qs, urlsplit
@@ -33,6 +37,7 @@ from api_interface.schemas.proto import ObservableRpcEnvelopeSchema
 from common import Observable
 from api_interface.ws_chunking import CHUNK_SIZE
 from common.router import Router
+from common.tracing import tracing_enabled
 
 from agent.log import rpc as logger
 
@@ -58,6 +63,15 @@ class WsServerTransport(RpcTransport):
 _tracer = trace.get_tracer("mrgr")
 # Command words only (as the CLI sends them): anything else is dropped, never put into a span.
 _COMMAND = re.compile(r"[a-z][a-z-]{0,30}(?: [a-z][a-z-]{0,30}){0,4}")
+_MAX_STARTUP_NS = 60 * 10**9  # a start time older than this (or in the future) is ignored
+
+
+def _started_ns(value: str, now_ns: int) -> int | None:
+    """The CLI's process start time if it is plausible (digits, within the last minute)."""
+    if not (value.isascii() and value.isdigit()):  # Unicode digits would make int() raise
+        return None
+    started = int(value)
+    return started if now_ns - _MAX_STARTUP_NS <= started <= now_ns else None
 
 
 class CliConnection(ObservableRpcConnection):
@@ -68,6 +82,7 @@ class CliConnection(ObservableRpcConnection):
         self.container: Observable | None = None
         self.span = span  # the command's root span (CliServer._handle)
         self.in_flight = 0  # requests being handled
+        self.polls = 0  # requests run without a span of their own (handlers count them; cli.polls)
         super().__init__(transport, router)
 
     async def close_container(self) -> None:
@@ -175,14 +190,23 @@ class CliServer:
         logger.debug("cli: connected agent_session_id=%s", agent_session_id)
         command = (query.get("command") or [""])[0]
         command = command if _COMMAND.fullmatch(command) else ""
-        span = _tracer.start_span(f"mrgr {command}".rstrip(), context=otel_context.Context(), attributes={
-            "trace.kind": "cli", "cli.command": command, "session_id": agent_session_id})
+        attributes = {"trace.kind": "cli", "cli.command": command, "session_id": agent_session_id}
+        started = None
+        if tracing_enabled():
+            now_ns = time.time_ns()
+            started = _started_ns((query.get("started_ns") or [""])[0], now_ns)
+        if started is not None:
+            attributes["cli.startup_ms"] = round((now_ns - started) / 1e6, 1)
+        span = _tracer.start_span(f"mrgr {command}".rstrip(), context=otel_context.Context(), attributes=attributes,
+                                  start_time=started)
         conn = CliConnection(WsServerTransport(ws), self._router, agent_session_id, span)
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 try:
                     await conn.run()
                 finally:
+                    if conn.polls:
+                        span.set_attribute("cli.polls", conn.polls)
                     if conn.in_flight:  # the CLI went away (timeout, Ctrl-C) while a request was handled
                         span.set_attribute("cli.pending_requests", conn.in_flight)
                         span.set_status(Status(StatusCode.ERROR, "connection closed with a pending request"))

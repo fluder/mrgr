@@ -22,19 +22,26 @@ bwrap needs unprivileged user namespaces: bubblewrap >= 0.12 can't run setuid (a
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import dataclasses
+import logging
 import shutil
+import signal
 import socket
 import stat
 import sys
+import tempfile
 
 from agent.infra.engines.jail.common import egress_proxy, port_helper
 from agent.infra.engines.jail.common.spawn import spawn_on_fds, spawn_piped
+from agent.infra.jail import client as nsjail_client
 from agent.infra.jail import policy
 from agent.infra.jail.env import CA_VARS
 from agent.shared.interfaces.jail_engine import Capabilities, IJailEngine, JailError, JailSpec
+
+logger = logging.getLogger(__name__)
 
 FENCE = os.getenv("MRGR_FENCE", "/usr/local/bin/fence")
 RUN_ROOT = os.getenv("MRGR_JAIL_RUN_ROOT", "/tmp/mrgr-jails")
@@ -62,21 +69,70 @@ def _ensure_root() -> None:
     os.chmod(RUN_ROOT, 0o700)
 
 
-def _bwrap_usable() -> str | None:
+# The namespaces Fence gives an agent's jail. --unshare-net must be in it: where only that fails,
+# Fence starts the jail without a network namespace instead of reporting it.
+_TRIAL = ("--die-with-parent", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/",
+          "--dev", "/dev", "--proc", "/proc", "--", "/bin/true")
+_TRIAL_TIMEOUT = 10.0  # a loaded host is slow, not blocked
+
+
+async def _bwrap_usable() -> str | None:
+    """Starts bwrap once (for up to _TRIAL_TIMEOUT); None if that works, else the reason."""
     path = shutil.which("bwrap")
     if not path:
-        return "bubblewrap (bwrap) isn't installed"
-    if os.geteuid() != 0 and not os.stat(path).st_mode & stat.S_ISUID:
-        # Fine where unprivileged user namespaces work; on hosts with
-        # kernel.apparmor_restrict_unprivileged_userns=1 bwrap then fails at start (uid map).
+        return "bubblewrap is missing in this image. Update the agent image."
+    with tempfile.TemporaryFile() as err:
         try:
-            with open("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") as f:
-                if f.read().strip() == "1":
-                    return ("bwrap isn't setuid and this host restricts unprivileged user namespaces "
-                            "(kernel.apparmor_restrict_unprivileged_userns=1)")
-        except OSError:
-            pass
-    return None
+            proc = await asyncio.create_subprocess_exec(
+                path, *_TRIAL, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                stderr=err, start_new_session=True)
+        except OSError as e:
+            return f"bubblewrap can't start here: {e.strerror}"
+        try:
+            async with asyncio.timeout(_TRIAL_TIMEOUT):
+                code = await proc.wait()
+        except TimeoutError:
+            return f"The test start of bubblewrap took too long (over {_TRIAL_TIMEOUT:.0f} seconds). Try again."
+        finally:
+            if proc.returncode is None:  # too long, or cancelled
+                with contextlib.suppress(ProcessLookupError):  # ended just now
+                    os.killpg(proc.pid, signal.SIGKILL)
+                await proc.wait()
+        if code == 0:
+            return None
+        err.seek(0)
+        lines = err.read().decode(errors="replace").strip().splitlines()
+    line = lines[-1] if lines else f"exit code {code}"
+    logger.warning("bwrap test start failed: %s", line)
+    return await asyncio.to_thread(_bwrap_reason, path, line)
+
+
+def _bwrap_reason(path: str, line: str) -> str:
+    """What to do about a failed start of bwrap, which ended with ``line`` on stderr."""
+    nsjail = ", or choose nsjail." if nsjail_client.available() else "."
+    if os.stat(path).st_mode & stat.S_ISUID:
+        return ("bubblewrap in this image has the setuid bit and refuses to start. "
+                f"Update the agent image{nsjail}")
+    if _sysctl("user/max_user_namespaces") == "0":
+        return ("This host allows no user namespaces. On the host, set user.max_user_namespaces "
+                f"above 0{nsjail}")
+    if _sysctl("kernel/unprivileged_userns_clone") == "0":
+        return ("This host blocks user namespaces. On the host, set "
+                f"kernel.unprivileged_userns_clone=1{nsjail}")
+    if "No permissions to create" in line:
+        return "The container may not create namespaces. Run it with --privileged."
+    if _sysctl("kernel/apparmor_restrict_unprivileged_userns") == "1":
+        return ("This host blocks user namespaces. On the host, set "
+                f"kernel.apparmor_restrict_unprivileged_userns=0{nsjail}")
+    return f"bubblewrap can't start here: {line.removeprefix('bwrap: ')[:200]}"
+
+
+def _sysctl(name: str) -> str | None:
+    try:
+        with open(f"/proc/sys/{name}") as f:
+            return f.read().strip()
+    except OSError:
+        return None
 
 
 def _with_aliases(paths) -> list[str]:
@@ -157,12 +213,12 @@ class FenceEngine(IJailEngine):
     )
 
     @classmethod
-    def probe(cls) -> str | None:
+    async def probe(cls) -> str | None:
         if not os.access(FENCE, os.X_OK):
-            return f"fence isn't installed at {FENCE}"
+            return "fence is missing in this image. Update the agent image."
         if not shutil.which("socat"):
-            return "socat isn't installed (Fence's proxy bridges need it)"
-        return _bwrap_usable()
+            return "socat is missing in this image. Update the agent image."
+        return await _bwrap_usable()
 
     def browser_root(self) -> str:
         return BROWSER_ROOT

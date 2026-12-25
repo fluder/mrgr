@@ -183,6 +183,9 @@ const NewTerminalModal = ({ store, onClose }: { store: DeploymentSectionStore; o
     const services = store.envList.find(e => e.name === selectedEnv)?.services ?? [];
     const agentSessions = store.agentSessions;
 
+    useEffect(() => { store.setTerminalModalEnv(selectedEnv || null); }, [selectedEnv]);
+    useEffect(() => () => store.setTerminalModalEnv(null), []);
+
     const handleOpen = async () => {
         setError(null);
         try {
@@ -368,10 +371,13 @@ export const DeploymentSection = container((props: {
         </div>
     ) : displayedServices.length === 0 ? (
         <div className="deploy_section__empty">
-            {store.services.length === 0 ? "No services discovered yet." : "No services match your search."}
+            {store.services.length > 0 ? "No services match your search."
+                // Before the first check nothing is known: the notice above says so.
+                : store.activeEnvData && !store.activeEnvData.services_at ? null
+                : "No services discovered yet."}
         </div>
     ) : (
-        <div className="deploy_section__grid">
+        <div className={"deploy_section__grid" + (store.isServicesStale ? " deploy_section__grid--stale" : "")}>
             {(() => {
                 const items: React.ReactNode[] = [];
                 let lastLetter = '';
@@ -388,8 +394,17 @@ export const DeploymentSection = container((props: {
         </div>
     );
 
+    // Laid over the top padding of the list, so the list does not move when it comes and goes.
+    const servicesNotice = store.servicesNotice && (
+        <div className="deploy_section__notice">
+            {store.servicesNotice.busy && <span className="deploy_section__env_spinner" />}
+            {store.servicesNotice.text}
+        </div>
+    );
+
     const serviceGrid = (
         <div className="deploy_section__services_scroll">
+            {servicesNotice}
             {gridContent}
         </div>
     );
@@ -549,6 +564,7 @@ export const DeploymentSection = container((props: {
                             />
                         </div>
                         <div className="deploy_section__accordion_section">
+                            {servicesNotice}
                             {gridContent}
                         </div>
                     </>

@@ -93,7 +93,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
         <Clickable onClick={() => v === "doer" ? store.openDoerView(id) : store.setMemberView(id, v)}>
             <button className={`agent_pane__toggle_btn${view === v ? " agent_pane__toggle_btn--active" : ""}`}
                     data-testid={`member-${v}-tab`}>
-                {label}
+                <span className="member_view__view_label" title={label}>{label}</span>
                 {(v === "talker" || v === "doer") && <ActivityRing session={v === "doer" ? store.doerActivity(id) : talker} />}
             </button>
         </Clickable>
@@ -111,23 +111,30 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
             </div>
             <SelectionMenu getRoot={() => stripRef.current} onQuote={quote} />
             <div ref={inputAreaRef} className={`agent_pane__input_area${locked ? " agent_pane__input_area--locked" : ""}${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`} {...fileDrop.handlers}>
-                <div className="agent_pane__controls">
-                    {viewBtn("chat", t("team_chat"))}
-                    {viewBtn("talker", t("team_talker"))}
-                    {viewBtn("doer", t("team_doer"))}
-                    {viewBtn("knowledge", t("team_knowledge"))}
-                    <span className="member_view__spacer" />
-                    <ContextUsage session={session} />
-                    <RowMenu
-                        testId="member-actions"
-                        items={[
-                            { title: "■ " + t("agent_stop"), value: "stop", isDisabled: !session?.is_streaming },
-                            { title: "⟳ " + t("team_rotate"), value: "rotate", isDisabled: !talker },
-                        ]}
-                        onSelect={(v) => v === "stop"
-                            ? session?.interrupt()
-                            : store.team?.rotate(id).catch((e: any) => setError(e?.message ?? String(e)))}
-                    />
+                <div className="member_view__row">
+                    <div className="agent_pane__controls member_view__controls">
+                        {viewBtn("chat", t("team_chat"))}
+                        {viewBtn("talker", t("team_talker"))}
+                        {viewBtn("doer", t("team_doer"))}
+                        <span className="member_view__spacer" />
+                        <ContextUsage session={session} />
+                        <RowMenu
+                            testId="member-actions"
+                            // Knowledge is a view reached from this menu, so the button stands for it while open.
+                            active={view === "knowledge"}
+                            items={[
+                                { title: "≡ " + t("team_knowledge"), value: "knowledge",
+                                  content: <span className={view === "knowledge" ? "member_view__menu_current" : undefined} data-testid="member-knowledge-entry">≡ {t("team_knowledge")}</span> },
+                                { title: "■ " + t("agent_stop"), value: "stop", isDisabled: !session?.is_streaming },
+                                { title: "⟳ " + t("team_rotate"), value: "rotate", isDisabled: !talker },
+                            ]}
+                            onSelect={(v) => {
+                                if (v === "knowledge") store.setMemberView(id, "knowledge");
+                                else if (v === "stop") session?.interrupt();
+                                else store.team?.rotate(id).catch((e: any) => setError(e?.message ?? String(e)));
+                            }}
+                        />
+                    </div>
                 </div>
                 {member.error && <div className="member_view__status member_view__status--error">{member.error}</div>}
                 {error && <div className="member_view__status member_view__status--error">{error}</div>}

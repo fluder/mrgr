@@ -55,6 +55,14 @@ export class TeamCatalogStore {
         return callRpc(this._transport, this._chainPath, "setting_value", [team_id, key, member_id], {});
     }
 
+    async kb_files(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "kb_files", [], {});
+    }
+
+    async kb_file(file_id: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "kb_file", [file_id], {});
+    }
+
     async team(team_id: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "team", [team_id], {});
     }
@@ -91,8 +99,8 @@ export class TeamCatalogStore {
         return callRpc(this._transport, this._chainPath, "remove_member", [team_id, member_id], {});
     }
 
-    async add_member(team_id: any, name: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "add_member", [team_id, name], {});
+    async add_member(team_id: any, name: any, role?: any, kb?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "add_member", [team_id, name, role, kb], {});
     }
 
     async move_member(team_id: any, member_id: any, delta: any): Promise<any> {

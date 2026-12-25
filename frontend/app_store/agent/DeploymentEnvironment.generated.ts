@@ -22,6 +22,7 @@ export interface DeploymentEnvironmentData {
     short_error: string | null;
     error: string | null;
     is_refreshing: boolean;
+    services_at: string;
 }
 
 export class DeploymentEnvironmentStore {
@@ -35,6 +36,7 @@ export class DeploymentEnvironmentStore {
     short_error: string | null;
     error: string | null;
     is_refreshing: boolean;
+    services_at: string;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -50,6 +52,7 @@ export class DeploymentEnvironmentStore {
         this.short_error = wrapEntity(data.short_error, transport, [...chainPath, "short_error"]) ?? null;
         this.error = wrapEntity(data.error, transport, [...chainPath, "error"]) ?? null;
         this.is_refreshing = wrapEntity(data.is_refreshing, transport, [...chainPath, "is_refreshing"]);
+        this.services_at = wrapEntity(data.services_at, transport, [...chainPath, "services_at"]);
         makeObservable(this, {
             id: observable,
             name: observable,
@@ -60,6 +63,7 @@ export class DeploymentEnvironmentStore {
             short_error: observable,
             error: observable,
             is_refreshing: observable,
+            services_at: observable,
         });
     }
 
@@ -71,8 +75,12 @@ export class DeploymentEnvironmentStore {
         return callRpc(this._transport, this._chainPath, "update_settings", [name, engine_type, vault_id, engine_settings], {});
     }
 
-    async refresh_services(): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "refresh_services", [], {});
+    async refresh_services(wait?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "refresh_services", [wait], {});
+    }
+
+    async refresh_old_services(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "refresh_old_services", [], {});
     }
 }
 

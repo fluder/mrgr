@@ -9,6 +9,7 @@ browsers started afterwards; running ones keep their jail until they restart.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -30,7 +31,7 @@ class JailEngineInfo(Observable):
     id: str = Field(default="")
     name: str = Field(default="")
     available: bool = Field(default=False)
-    reason: str = Field(default="")           # why it can't run here (empty when available)
+    reason: str = Field(default="")           # why it can't run here
     isolated: bool = Field(default=False)
     fs_model: str = Field(default="")
     domain_allowlist: bool = Field(default=False)
@@ -52,6 +53,7 @@ class JailSettings(ObservableRoot):
     engines: dict[str, JailEngineInfo] = Field(default_factory=dict)
 
     _storage_session: SandboxSession = PrivateAttr()
+    _first_check: asyncio.Task | None = PrivateAttr(default=None)
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -70,37 +72,51 @@ class JailSettings(ObservableRoot):
             s.engine = saved.get("engine") or ""
         except jail_engines.JailError:
             logger.warning("jail settings: ignoring invalid saved choice %r", saved, exc_info=True)
-        s._refresh()
+        # Not awaited: a slow check must not hold up the agent's start. Until it is through every engine
+        # can be chosen; set_engine and jail starts wait for the check themselves.
+        s._show({name: None for name in jail_engines.classes()})
+        s._first_check = asyncio.create_task(s._check_at_start())
         return s
 
     @ui_exposed
     async def refresh(self) -> None:
         """For the UI: re-probe the engines."""
-        self._refresh()
+        await self._refresh()
 
     @ui_exposed
     async def set_engine(self, engine: str = "") -> None:
-        """Choose the engine ("" = the container default). An engine that can't run here is
-        refused (it would only fail every agent and browser start)."""
+        """Choose the engine ("" = the container default). Changing to an engine that
+        can't run here is refused (it would only fail every agent and browser start)."""
         engine = (engine or "").strip().lower()
-        if engine and engine != "auto":
-            cls = jail_engines.classes().get(engine)
-            if cls is None:
-                raise ValueError(f"unknown jail engine {engine!r}")
-            reason = cls.probe()
-            if reason:
-                raise ValueError(f"{engine} can't run here: {reason}")
+        if engine != self.engine:
+            await jail_engines.resolve(engine or jail_engines.ENV_DEFAULT)
         jail_engines.set_override(engine)
         self.engine = engine
         await self._storage_session.write_file(_FILE, json.dumps({"engine": engine}))
         logger.info("jail settings: engine=%r", engine or "(default)")
-        self._refresh()
+        await self._refresh()
 
-    def _refresh(self) -> None:
-        """Re-probe the engines (cheap: file and setting checks, no jail is started)."""
+    async def _check_at_start(self) -> None:
+        """Nobody awaits this one: what goes wrong is only seen in the log."""
+        try:
+            await self._refresh()
+        except Exception:
+            logger.exception("jail settings: checking the engines at the start failed")
+        if self.error:
+            logger.warning("jail settings: %s", self.error)
+
+    async def _refresh(self) -> None:
+        """Re-probe the engines (Fence's probe starts bwrap once)."""
+        names = list(jail_engines.classes())
+        reasons = dict(zip(names, await asyncio.gather(
+            *(jail_engines.check(name, fresh=True) for name in names))))
+        self._show(reasons)
+        self.effective_engine = await self._effective(reasons)
+
+    def _show(self, reasons: dict[str, str | None]) -> None:
         engines = {}
         for name, cls in jail_engines.classes().items():
-            reason = cls.probe() or ""
+            reason = reasons[name] or ""
             c = cls.capabilities
             engines[name] = JailEngineInfo(
                 id=name, name=name, available=not reason, reason=reason, isolated=c.isolated,
@@ -110,11 +126,11 @@ class JailSettings(ObservableRoot):
             )
         self.engines = engines
         self.default_engine = jail_engines.ENV_DEFAULT
-        self.effective_engine = self._effective()
+        self.effective_engine = self.effective_engine or jail_engines.engine_name()
 
-    def _effective(self) -> str:
+    async def _effective(self, reasons: dict[str, str | None]) -> str:
         try:
-            name = jail_engines.get_engine().name
+            name = (await jail_engines.resolve(jail_engines.engine_name(), reasons)).name
             self.error = ""
             return name
         except jail_engines.JailError as e:

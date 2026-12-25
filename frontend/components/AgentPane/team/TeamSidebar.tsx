@@ -106,7 +106,7 @@ export const TeamSidebar = observer(function TeamSidebar(props: { store: AgentPa
                         const queue = (team?.queue ?? []).filter(i => i.member === m.member_id && (i.state === "running" || i.state === "queued" || i.state === "held"));
                         return (
                             <React.Fragment key={m.member_id}>
-                            <Clickable onClick={() => store.openMemberTab(m.member_id)}>
+                            <Clickable onClick={() => store.openMemberTab(m.member_id, true)}>
                                 <button
                                     className={`team_sidebar__member${active ? " team_sidebar__member--active" : ""}${m.on ? "" : " team_sidebar__member--off"}`}
                                     data-testid={`team-member-${m.name}`}

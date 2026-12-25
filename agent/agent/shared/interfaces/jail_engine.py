@@ -102,8 +102,9 @@ class IJailEngine(ABC):
 
     @classmethod
     @abstractmethod
-    def probe(cls) -> str | None:
-        """None if the engine can run here, else the reason it can't."""
+    async def probe(cls) -> str | None:
+        """None if the engine can run here, else the reason it can't (for the user: what is wrong and
+        what helps). May take some seconds: call it through agent.infra.engines.jail.check()."""
 
     def rpc_paths(self, spec: JailSpec) -> tuple[str | None, str] | None:
         """Where the session's CLI RPC socket goes: (host path or None for the default dir, the

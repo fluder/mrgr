@@ -37,11 +37,26 @@ export class TeamSettingsStore {
     get team(): TeamStore | null { return this.catalog?.teams.find(x => x.id === this.teamId) ?? null; }
     get teamDecl(): SettingDecl[] { return this.decl.filter(d => d.level === "team"); }
 
-    // The team's value for a key (draft, else stored, else the default).
+    // The team's value for a key: its own (draft, else stored), else what it falls back to.
     teamValue(d: SettingDecl): number {
+        return this.ownTeamValue(d) ?? this.fallbackValue(d, ALL);
+    }
+    ownTeamValue(d: SettingDecl): number | undefined {
         const draft = this.drafts.get(this.draftKey(ALL, d.key));
-        if (draft !== undefined) return draft ?? this.defaultOf(d);
-        return this.storedTeam(d.key) ?? this.defaultOf(d);
+        if (draft !== undefined) return draft ?? undefined;
+        return this.storedTeam(d.key);
+    }
+    // What a row shows in `scope` without a value of its own there (as TeamCatalog.setting_value resolves it):
+    // member scope: the team's own value; then the own value of the setting it follows; then the default.
+    fallbackValue(d: SettingDecl, scope: string = this.scope): number {
+        const own = scope === ALL ? undefined : this.ownTeamValue(d);
+        if (own !== undefined) return own;
+        const followed = d.follows ? this.teamDecl.find(x => x.key === d.follows) : undefined;
+        if (!followed) return this.defaultOf(d);
+        const mine = scope === ALL ? undefined : this.overrideValue(scope, followed);
+        const team = this.ownTeamValue(followed);
+        // a team value equal to the default is not stored, so it is not followed
+        return mine ?? (team !== undefined && team !== this.defaultOf(followed) ? team : this.defaultOf(d));
     }
     get name(): string { return this.nameEdit ?? this.team?.name ?? ""; }
     get harnesses() { return appStore.agent.session?.harnesses?.installed ?? {}; }
@@ -58,7 +73,8 @@ export class TeamSettingsStore {
     setValue(d: SettingDecl, v: number | null) {
         this.rowErrors.delete(this.draftKey(this.scope, d.key));
         this.error = null;
-        const saved = this.scope === ALL ? this.storedTeam(d.key) ?? this.defaultOf(d) : this.storedOverride(this.scope, d.key);
+        // A setting that follows another has no own value until one is typed, also one equal to the default.
+        const saved = this.scope === ALL ? this.storedTeam(d.key) ?? (d.follows ? undefined : this.defaultOf(d)) : this.storedOverride(this.scope, d.key);
         const k = this.draftKey(this.scope, d.key);
         if (v === null || v === saved) this.drafts.delete(k); else this.drafts.set(k, v);
         this.refreshRestart();
@@ -94,11 +110,12 @@ export class TeamSettingsStore {
     }
     // The value the Sessions tab shows in the current scope.
     shownValue(d: SettingDecl): number {
-        return this.scope === ALL ? this.teamValue(d) : this.overrideValue(this.scope, d) ?? this.teamValue(d);
+        return this.scope === ALL ? this.teamValue(d) : this.overrideValue(this.scope, d) ?? this.fallbackValue(d);
     }
     // Team scope: differs from the default. Member scope: has an override.
     isMarked(d: SettingDecl): boolean {
-        return this.scope === ALL ? this.teamValue(d) !== this.defaultOf(d) : this.overrideValue(this.scope, d) !== undefined;
+        if (this.scope !== ALL) return this.overrideValue(this.scope, d) !== undefined;
+        return d.follows ? this.ownTeamValue(d) !== undefined : this.teamValue(d) !== this.defaultOf(d);
     }
     // A draft not yet saved.
     isDraft(d: SettingDecl): boolean { return this.drafts.has(this.draftKey(this.scope, d.key)); }
@@ -147,7 +164,6 @@ export class TeamSettingsStore {
         catch (e: any) { this.error = e?.message ?? String(e); return false; }
         finally { this.busy = false; }
     }
-    addMember() { return this.run(() => this.catalog!.add_member(this.teamId, t("teams_new_member_name"))); }
     duplicateMember(id: string) { return this.run(() => this.catalog!.copy_member(this.teamId, id)); }
     removeMember(id: string) {
         this.asked = null;

@@ -3,6 +3,7 @@
 Key "a/b" is the file "a/b.json" under the sandbox root. A save writes "<file>.new" and puts it in
 the place of the file in one step: a crash leaves the old value or the new one. Earlier versions
 wrote "<file>.tmp" and removed the file first: a "<file>.tmp" alone is the value (a read takes it).
+A list key "a/b" is the file "a/b.jsonl", one item per line, only ever written at its end.
 """
 from __future__ import annotations
 
@@ -10,7 +11,8 @@ import asyncio
 import fcntl
 import os
 import re
-from typing import Optional
+from io import FileIO
+from typing import Iterable, Optional
 
 from agent.shared.interfaces.kv_storage_engine import BusyError
 
@@ -19,6 +21,7 @@ from agent.shared.interfaces.sandbox_engine import ISandboxEngine
 from .base import KVStorageEngine, run_write
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
+_CHUNK = 256 * 1024
 
 
 class FileKVStorageEngine(KVStorageEngine):
@@ -33,10 +36,10 @@ class FileKVStorageEngine(KVStorageEngine):
         return self._sandbox.cwd
 
     @staticmethod
-    def _file(key: str) -> str:
+    def _file(key: str, suffix: str = ".json") -> str:
         if not _KEY_RE.match(key) or ".." in key.split("/"):
             raise ValueError(f"kv: bad key {key!r}")
-        return key + ".json"
+        return key + suffix
 
     def _load_sync(self, key: str) -> Optional[str]:
         path = os.path.join(self.root, self._file(key))
@@ -95,11 +98,7 @@ class FileKVStorageEngine(KVStorageEngine):
                 os.fsync(f.fileno())
         os.replace(path + ".new", path)
         if sync:
-            fd = os.open(os.path.dirname(path), os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+            self._sync_folder(path)
 
     def _remove(self, key: str) -> None:
         path = os.path.join(self.root, self._file(key))
@@ -108,6 +107,59 @@ class FileKVStorageEngine(KVStorageEngine):
                 os.remove(p)
             except FileNotFoundError:
                 pass
+
+    def _append(self, key: str, lines: list[list[str]], sync: bool) -> None:
+        path = os.path.join(self.root, self._file(key, ".jsonl"))
+        self._make_folder(path)
+        with open(path, "a+b", buffering=0, opener=self._open) as f:
+            size = f.seek(0, os.SEEK_END)
+            buf = bytearray()
+            if size:
+                f.seek(size - 1)
+                if f.read(1) != b"\n":
+                    buf += b"\n"  # an item cut short by a crash stays a line of its own
+            try:
+                for pieces in lines:
+                    for piece in (*pieces, "\n"):  # never one big text: joining it would stop the event loop
+                        buf += piece.encode(errors="replace")
+                        if len(buf) >= _CHUNK:
+                            self._write_out(f, buf)
+                            buf = bytearray()
+                self._write_out(f, buf)
+                if sync:
+                    os.fsync(f.fileno())
+            except BaseException:
+                f.truncate(size)  # e.g. the disk is full: no half of an item stays
+                raise
+        if sync and not size:
+            self._sync_folder(path)
+
+    def _read_lines(self, key: str) -> Iterable[bytes]:
+        try:
+            with open(os.path.join(self.root, self._file(key, ".jsonl")), "rb") as f:
+                yield from f
+        except FileNotFoundError:
+            return
+
+    def _remove_list(self, key: str) -> None:
+        try:
+            os.remove(os.path.join(self.root, self._file(key, ".jsonl")))
+        except FileNotFoundError:
+            pass
+
+    @staticmethod
+    def _write_out(f: FileIO, data: bytearray) -> None:
+        rest = memoryview(data)
+        while rest:
+            rest = rest[f.write(rest):]
+
+    @staticmethod
+    def _sync_folder(path: str) -> None:
+        fd = os.open(os.path.dirname(path), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
     def _make_folder(self, path: str) -> None:
         os.makedirs(os.path.dirname(path), mode=0o700 if self._private else 0o777, exist_ok=True)

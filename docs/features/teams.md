@@ -34,7 +34,7 @@ There is no built-in lead role: a "lead" is just a member whose persona says it 
 
 ## Talking to members
 
-- **One chat per member.** The team sidebar lists the members with their state; open one to see its **Chat**, its **Activity** (every tool call) and its **Knowledge**.
+- **One chat per member.** The team sidebar lists the members with their state; open one to see its **Chat**, its **Talker** and **Doer** (every tool call of each) and, from the ⋯ menu, its **Knowledge**.
 - **Your messages come first.** A message from you interrupts the member's current turn; messages between members wait until the member's turn ends.
 - Members write to you with `mrgr msg send user "…"`. You see an unread mark in the sidebar and get a push notification.
 - **Rotate** asks a member to write down where it is and start a fresh session, when its context gets long.

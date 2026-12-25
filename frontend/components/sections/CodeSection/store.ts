@@ -358,7 +358,6 @@ export class CodeSectionStore {
     pumlPreviewActive: boolean = false;
     showDecorations: boolean = true;
     wordWrap: boolean = false;
-    collapseLevel: 0 | 1 = 0;
 
     private _tabsLoaded!: boolean;
     private _vaultSessionId: string | null = null;
@@ -625,7 +624,6 @@ export class CodeSectionStore {
         if (!container || container instanceof SandboxStore) return this.selectedProjectRelativePath;
         return "";
     }
-    toggleCollapseLevel() { this.collapseLevel = this.collapseLevel === 0 ? 1 : 0; }
 
     toggleEditMode(path: string | null) {
         if (!path) return;

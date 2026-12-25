@@ -8,6 +8,10 @@
     z-index: 1100;
 }
 
+.dialog__overlay--top {
+    z-index: 2100;
+}
+
 .dialog__box {
     background: var(--color-bg-2);
     border: 1px solid var(--color-border);

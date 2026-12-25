@@ -34,7 +34,7 @@ The command copied in step 2 already has your token in place of `<your-token>`.
 
 ### Ubuntu 23.10 and newer: allow the sandbox
 
-These versions can block the sandbox of the coding agents. Setting up an agent then fails with `this host restricts unprivileged user namespaces` or `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`. Run the commands below on the host, not in the container.
+These versions can block the sandbox of the coding agents. Setting up an agent then fails with `This host blocks user namespaces` or `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`. Run the commands below on the host, not in the container.
 
 Check the setting; `1` means the sandbox is blocked:
 

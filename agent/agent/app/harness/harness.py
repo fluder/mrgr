@@ -75,6 +75,8 @@ class Harness(Observable):
     status_message: Optional[str] = Field(default=None)
     models: list[AgentOption] = Field(default_factory=list)
     efforts: list[AgentOption] = Field(default_factory=list)
+    # What the agent reports it uses when nothing is picked (None = unknown).
+    current_model: Optional[str] = Field(default=None)
     auth_methods: list[HarnessAuthMethod] = Field(default_factory=list)
     # What authenticate() runs without a method id; the client offers the rest as alternatives.
     default_auth_method: Optional[str] = Field(default=None)
@@ -308,6 +310,7 @@ class Harness(Observable):
                 self._sync_default_auth()
             opts = await engine.options()
             self.models, self.efforts = opts.models, opts.efforts
+            self.current_model = opts.current_model
             self.status, self.status_message = "ready", None
         finally:
             await engine.close()

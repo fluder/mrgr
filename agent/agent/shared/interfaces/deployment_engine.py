@@ -2,6 +2,19 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
+from typing import Protocol
+
+
+class DeployPhases(Protocol):
+    """Receives the steps of a deploy run as the engine sees them (common.tracing.SpanRun is one): start(name)
+    ends the current step and starts the next, end_phase() ends it, fail_phase(reason) marks it failed. An
+    engine reports only steps it can tell apart reliably; output it does not recognise starts no step."""
+
+    def start(self, phase: str) -> None: ...
+
+    def end_phase(self) -> None: ...
+
+    def fail_phase(self, reason: str) -> None: ...
 
 
 class IDeploymentEngine(ABC):
@@ -53,4 +66,5 @@ class IDeploymentEngine(ABC):
     def stream_logs(self, services: list[str], vault_data: dict, lines: int = 100, follow: bool = False, env: str | None = None) -> AsyncIterator[str]: ...
 
     @abstractmethod
-    def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None) -> AsyncIterator[str]: ...
+    def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None,
+                      phases: DeployPhases | None = None) -> AsyncIterator[str]: ...

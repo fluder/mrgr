@@ -1,5 +1,5 @@
-"""Migrate a managed repository's storage folder from the layout of versions up to 3df1a2b4
-("ManagedRepository flow refactoring") to the current one.
+"""Migrate a managed repository's storage folder from the old layout (task worktrees inside
+their holder's member folder, a session's records in keys of their own) to the current one.
 
 The agent runs it on start, before any repository is opened (migrate_all(): every storage
 folder under LOCAL_STORAGE_FOLDER holding a repository). By hand, with the agent stopped:
@@ -174,7 +174,7 @@ def plan(root: str, state: dict, store: Optional[IKVStorageEngine] = None) -> Pl
         if (state.get("ops") or {}) or (state.get("branch_ops") or {}):
             p.notes.append(f"operations cut short are dropped: {json.dumps({**(state.get('ops') or {}), **(state.get('branch_ops') or {})})}")
         if any((r or {}).get("decisions") for r in (state.get("reviews") or {}).values() if isinstance(r, dict)):
-            p.notes.append("legacy review decisions are dropped (unused since before 3df1a2b4)")
+            p.notes.append("legacy review decisions are dropped (the old layout did not use them either)")
     return p
 
 

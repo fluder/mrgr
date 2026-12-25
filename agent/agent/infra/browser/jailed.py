@@ -196,7 +196,7 @@ class BrowserJail:
     # ── lifecycle ────────────────────────────────────────────────────────────
 
     async def start(self) -> None:
-        self.engine = jail_engines.get_engine()
+        self.engine = await jail_engines.get_engine()
         root = self.engine.browser_root()
         os.makedirs(root, mode=0o700, exist_ok=True)
         self.dir = os.path.join(root, self.safe_id)
@@ -221,7 +221,12 @@ class BrowserJail:
                         browser_dir=self.dir, label=f"browser-{self.session_id}")
         try:
             out, stdin, self.proc = await self.engine.spawn(spec)
-        except jail_engines.JailError as e:
+        except Exception as e:
+            reason = await jail_engines.recheck(self.engine.name)
+            if reason:
+                raise RuntimeError(reason) from e
+            if not isinstance(e, jail_engines.JailError):
+                raise
             raise RuntimeError(f"can't start the browser jail ({self.engine.name}): {e}") from None
         stdin.close()
         self._drain(out, "host"), self._drain(self.proc.stderr, "host")
@@ -232,7 +237,8 @@ class BrowserJail:
             if os.path.exists(ctl):
                 break
             if self.proc.returncode is not None:
-                raise RuntimeError(f"the browser jail exited early (code {self.proc.returncode})")
+                raise RuntimeError(await jail_engines.recheck(self.engine.name)
+                                   or f"the browser jail exited early (code {self.proc.returncode})")
             await asyncio.sleep(0.05)
         else:
             raise RuntimeError("the browser jail didn't become ready in 15s")

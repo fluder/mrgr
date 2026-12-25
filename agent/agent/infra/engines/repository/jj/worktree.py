@@ -194,7 +194,7 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
         key = ("chain", self.session_id, await self.jj.id(self.W), tuple(ids)) if rebased else None
         found = self.repo.trial_cache.get(key) if key else None
         if found is None:
-            if rebased and await self.jj.diff_summary(self.BASE, self.W):
+            if rebased and await self._behind():
                 # Behind the workspace: a trial copy of the commits onto a frozen copy of it,
                 # off the operation log (nobody sees it, nothing to roll back).
                 trial = await self._trial()
@@ -231,7 +231,7 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
         await self._snapshot_workspace()
         await self._snapshot()
         changes = await self.jj.diff_summary(f"{self.SW}-", self.SW)
-        behind = await self.jj.diff_summary(self.BASE, self.W)
+        behind = await self._behind()
         return SessionStatus(
             branch=self.branch,
             changes=len(changes),
@@ -416,7 +416,7 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
         await self._refuse_if_resolving()
         found = [c for c in await self._conflicted_now()]
         if not found:
-            behind = await self.jj.diff_summary(self.BASE, self.W)
+            behind = await self._behind()
             raise ValueError("no change is conflicted: nothing to resolve"
                              + (" (the branch changed since: `mrgr worktree sync` brings it in)" if behind else ""))
         if change_id:
@@ -580,7 +580,7 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
         await self._snapshot()
         if await self.resolving():
             return []  # a commit is being fixed: the branch comes in after done / abort
-        if not await self.jj.diff_summary(self.BASE, self.W):
+        if not await self._behind():
             return []
         # On a trial: kept by integrate(), dropped when strict finds a conflict.
         t = await self._trial()
@@ -641,6 +641,26 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
             # working copy `workspace add` made on top of it goes away when left).
             await jj.edit(at)
             await jj.bookmark_delete(kept_name)
+
+    async def _behind(self) -> list[tuple[ChangeType, str]]:
+        """(type, path) of the files that changed on the branch since the worktree's base, as the
+        branch folder was last recorded (_snapshot_workspace() first). Read by git, by jj when one
+        of the two commits carries a conflict or git fails."""
+        states = await self.jj.conflict_states(self.BASE, self.W)
+        if len(states) != 2:
+            return await self.jj.diff_summary(self.BASE, self.W)
+        (base, base_conflict), (tip, tip_conflict) = states
+        found = self.repo.behind_cache.get((base, tip))
+        if found is None:
+            if not (base_conflict or tip_conflict):
+                try:
+                    found = await self.jj.diff_summary_git(self.repo._git_dir(), base, tip)
+                except (JJError, OSError) as e:
+                    logger.warning("reading the changed files with git failed, using jj: %s", e)
+            if found is None:
+                found = await self.jj.diff_summary(commit(base), commit(tip))
+            self.repo.behind_cache.put((base, tip), found)
+        return found
 
     async def _exists(self) -> bool:
         """Whether jj knows the session's workspace (its folder may be gone)."""

@@ -16,6 +16,7 @@ export interface SettingDecl {
     max: number | null;
     member_override: boolean;
     needs_restart: boolean;
+    follows?: string;            // while it has no value of its own: this setting's own value, if set
 }
 
 let cached: SettingDecl[] | null = null;

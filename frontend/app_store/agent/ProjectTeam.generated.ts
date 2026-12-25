@@ -452,6 +452,18 @@ export class ProjectTeamStore {
         return callRpc(this._transport, this._chainPath, "ui_kb_remove", [member_id, entry_id], {});
     }
 
+    async ui_kb_export(member_id: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "ui_kb_export", [member_id], {});
+    }
+
+    async ui_kb_import_check(member_id: any, text: any, mode?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "ui_kb_import_check", [member_id, text, mode], {});
+    }
+
+    async ui_kb_import(member_id: any, text: any, mode?: any, state?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "ui_kb_import", [member_id, text, mode, state], {});
+    }
+
     async reminder_text(member_id: any, event: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "reminder_text", [member_id, event], {});
     }

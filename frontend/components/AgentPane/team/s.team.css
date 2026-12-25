@@ -243,6 +243,76 @@
     flex: 1;
 }
 
+/* The member's view row stays one line at any width and UI size: the Talker and Doer labels
+   give way (ellipsis), the ring and the menu button keep their place at the right end. */
+.member_view__controls {
+    flex-wrap: nowrap;
+}
+
+.member_view__controls .agent_pane__toggle_btn {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.member_view__controls > :first-child {
+    flex-shrink: 0;
+}
+
+.member_view__view_label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.25;
+}
+
+.member_view__controls .team_settings__more {
+    flex: none;
+    height: 1.5rem;
+    padding-block: 0;
+}
+
+/* The open menu's empty anchor must not add a gap and push the button. */
+.member_view__controls > .context_menu {
+    position: absolute;
+}
+
+.member_view__menu_current {
+    color: var(--color-accent);
+}
+
+/* The wrapper is what the narrow-row query below measures. */
+.member_view__row {
+    container-type: inline-size;
+}
+
+/* A narrow row (phones, large UI sizes): tighter spacing and slightly smaller words, so that they read
+   in full where possible. */
+@container (max-width: 23rem) {
+    .member_view__controls {
+        gap: 0.1875rem;
+    }
+
+    .member_view__controls .agent_pane__toggle_btn {
+        padding-inline: 0.25rem;
+        font-size: 0.75rem;
+    }
+
+    .member_view__controls .agent_pane__tab_spinner {
+        margin-left: 0.25rem;
+    }
+
+    .member_view__controls .context_usage {
+        padding: 0;
+    }
+
+    .member_view__controls .team_settings__more {
+        padding-inline: 0.25rem;
+    }
+}
+
 .member_view__status {
     font-size: 0.75rem;
     color: var(--color-text-muted);
@@ -391,6 +461,17 @@
     align-self: center;
 }
 
+/* A setting row whose control is a select: it takes the input, unit and reset columns. */
+.project_team_dialog__notice {
+    grid-column: 2 / -1;
+}
+
+@media (max-width: 640px) {
+    .project_team_dialog__notice {
+        grid-column: 1 / -1;
+    }
+}
+
 .project_team_dialog__empty {
     display: flex;
     flex-direction: column;
@@ -401,6 +482,11 @@
 }
 
 /* Member knowledge (mrgr kb) */
+.member_knowledge__heading {
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
 .member_knowledge {
     flex: 1;
     min-height: 0;

@@ -42,7 +42,7 @@ async def _main(ns: argparse.Namespace) -> int:
         proc = await jail_engines.enter(ns.enter, (0, 1, 2), ns.name)
         return await _wait(proc)
     spec = JailSpec.from_json(ns.spec, os.environ)
-    engine = jail_engines.get_engine()
+    engine = await jail_engines.get_engine()
     argv = list(spec.argv)
     exe = argv[0] if os.path.isabs(argv[0]) else shutil.which(argv[0], path=spec.env.get("PATH"))
     if not exe:

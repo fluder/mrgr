@@ -2,7 +2,7 @@ import React from "react";
 import { observer } from "mobx-react-lite";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
-import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
+import { ContextMenuStore, ContextMenuOption } from "@/components/toolkit/ContextMenu/store";
 import { t } from "@/i18n";
 import "./s.team_settings.css";
 
@@ -10,7 +10,9 @@ import "./s.team_settings.css";
 // Optional items/onSelect replace the default two options (used e.g. by the dashboard with a single "Delete").
 export const RowMenu = observer(function RowMenu(props: {
     onDuplicate?: () => void; onRemove?: () => void; testId?: string;
-    items?: { title: string; value: string; isDisabled?: boolean }[]; onSelect?: (value: string) => void; disabled?: boolean;
+    items?: ContextMenuOption[]; onSelect?: (value: string) => void; disabled?: boolean;
+    // Outlines the button (and marks it aria-current) while what one of its entries opens is on screen.
+    active?: boolean;
 }) {
     const [menu] = React.useState(() => new ContextMenuStore());
     const open = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -24,7 +26,7 @@ export const RowMenu = observer(function RowMenu(props: {
     };
     return (
         <>
-            <button className="team_settings__more" title={t("ts_actions")} data-testid={props.testId} disabled={props.disabled} onClick={open}>⋯</button>
+            <button className={`team_settings__more${props.active ? " team_settings__more--active" : ""}`} aria-current={props.active || undefined} title={t("ts_actions")} data-testid={props.testId} disabled={props.disabled} onClick={open}>⋯</button>
             <ContextMenu store={menu} options={menu.options ?? []} />
         </>
     );

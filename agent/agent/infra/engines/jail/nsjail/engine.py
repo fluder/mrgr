@@ -8,6 +8,7 @@ has proven itself.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
 
@@ -28,10 +29,9 @@ class NsjailEngine(IJailEngine):
     )
 
     @classmethod
-    def probe(cls) -> str | None:
-        if not client.available():
-            return (f"the jail launcher (mrgr-jaild) isn't running: no socket at {client.SOCKET_PATH}. "
-                    "Run the container with --privileged.")
+    async def probe(cls) -> str | None:
+        if not await asyncio.to_thread(client.available):
+            return "The nsjail launcher isn't running. Run the container with --privileged."
         return None
 
     def browser_root(self) -> str:

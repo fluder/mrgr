@@ -64,6 +64,11 @@ def _kind(kind: str) -> str:
     return kind
 
 
+def pin_tokens(entries: list) -> int:
+    """About how many tokens pinned entries take in a doer seed."""
+    return sum(len(e.text) + len(e.why) for e in entries) // 4
+
+
 class KnowledgeOps:
     """Mixed into ProjectTeam: personal knowledge storage, commands, prompt context."""
 
@@ -134,8 +139,8 @@ class KnowledgeOps:
         pm = self._member(member_id)
         entry = self._kb_entry(member_id, entry_id)
         if on and not entry.pinned:
-            used = sum(len(e.text) + len(e.why) for e in self._kb_of(member_id) if e.pinned) // 4
-            size = (len(entry.text) + len(entry.why)) // 4
+            used = pin_tokens([e for e in self._kb_of(member_id) if e.pinned])
+            size = pin_tokens([entry])
             budget = self._setting("pinned_kb_tokens", member_id)
             if used + size > budget:
                 raise ValueError(f"pinned entries would take about {used + size} tokens; the budget is "
@@ -207,20 +212,28 @@ class KnowledgeOps:
 
     def _kb_context(self, member_id: str) -> dict:
         """Entries for templates: rules and preferences first; all up to kb_seed_chars characters,
-        the rest as titles only."""
-        cap = self._setting("kb_seed_chars", member_id)
+        the rest as titles only. `rules` (the persona reminder) has its own limit."""
         order = {k: i for i, k in enumerate(KINDS)}
         entries = sorted(self._kb_of(member_id), key=lambda e: (order.get(e.kind, 9), e.created_at))
+        full, more = self._kb_fit(entries, self._setting("kb_seed_chars", member_id))
+        rules, _ = self._kb_fit([e for e in entries if e.kind in ("rule", "preference")],
+                                self._setting("reminder_rules_chars", member_id))
+        return {"entries": [self.kb_info(e) for e in full],
+                "more": [{"id": e.id, "kind": e.kind, "title": e.text.splitlines()[0][:80]} for e in more],
+                "rules": [self.kb_info(e) for e in rules], "count": len(entries)}
+
+    @staticmethod
+    def _kb_fit(entries: list[KbEntry], cap: int) -> tuple[list[KbEntry], list[KbEntry]]:
+        """(the entries that fit into cap characters, the others)."""
         full, more, used = [], [], 0
         for e in entries:
             size = len(e.text) + len(e.why) + 40
             if used + size <= cap:
-                full.append(self.kb_info(e))
+                full.append(e)
                 used += size
             else:
-                more.append({"id": e.id, "kind": e.kind, "title": e.text.splitlines()[0][:80]})
-        rules = [x for x in full if x["kind"] in ("rule", "preference")]
-        return {"entries": full, "more": more, "rules": rules, "count": len(entries)}
+                more.append(e)
+        return full, more
 
     async def _load_knowledge(self) -> None:
         entries: list[KbEntry] = []
@@ -237,8 +250,9 @@ class KnowledgeOps:
         self.knowledge = entries
 
     async def _save_knowledge(self, member_id: str) -> None:
-        data = [e.model_dump() for e in self.knowledge if e.member == member_id]
-        await asyncio.to_thread(storage.write_json, self._kb_file(member_id), data)
+        async with self._store_lock:
+            data = [e.model_dump() for e in self.knowledge if e.member == member_id]
+            await asyncio.to_thread(storage.write_json, self._kb_file(member_id), data)
 
     # -- commands (members via the CLI facade, the user via ui_* methods) ---------------
 

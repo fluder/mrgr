@@ -171,7 +171,7 @@ export const AgentPane = container((props: {
 
     const pane = (
         <div className="agent_pane" {...(memberTabActive ? {} : swipeHandlers)}
-             onPointerDownCapture={() => store.closeTeamListOnPaneClick()}>
+             onPointerDownCapture={() => store.closeTeamList()}>
             <TabList className="agent_pane__tabs" fades activeKey={store.activeMemberId ?? store.activeTabId}>
                 {store.teamAvailable && (
                     <Clickable onClick={() => store.toggleTeamList()}>

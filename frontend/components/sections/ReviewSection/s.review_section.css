@@ -708,6 +708,12 @@
     border-left-color: var(--color-accent);
 }
 
+/* A header right under a closed one shares that one's bottom line. Its own top border stays, unpainted: the header
+   keeps its height when the section above opens or closes. */
+.review_section__mode_accordion .accordion__section:not(.active) + .accordion__section > .review_section__mode_header {
+    border-top-color: transparent;
+}
+
 /* Phone landscape: the headers are side strips, like the outer accordion's. The line above a header turns into
    the line at its left, between the list and the next strip; the open strip has its accent edge there. */
 .review_section__mode_accordion .accordion--horizontal .review_section__mode_header {

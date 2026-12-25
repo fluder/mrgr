@@ -2,23 +2,15 @@
 the same protocol as the frontend↔agent link (see agent/infra/transport/cli_server.py).
 
 Calls are `rpc_call` chains rooted at the agent session's `project` or `container`
-(see agent/api/handlers/cli.py), e.g. `rpc(TERMINALS, terminal_id, call("send_keys", "ls\\n"))`."""
+(see agent/api/handlers/cli.py), e.g. `rpc(TERMINALS, terminal_id, call("send_keys", "ls\\n"))`.
 
-import asyncio
+The connection itself is one of two: SocketClient (socket_client.py, standard library only, set by
+quick.py for the simple commands) or WsClient (ws_client.py, everything else). Importing this module
+stays cheap: ws_client and its libraries load with the first call that needs them."""
+
 import atexit
 import os
 import sys
-import uuid
-from typing import AsyncIterator
-from urllib.parse import quote
-
-from websockets.asyncio.client import ClientConnection, connect, unix_connect
-from websockets.exceptions import ConnectionClosed, InvalidHandshake
-
-from api_interface.errors import RemoteRpcError as CallError
-from api_interface.rpc_connection import ObservableRpcConnection, RpcTransport
-from api_interface.ws_chunking import CHUNK_SIZE
-from common.router import Router
 
 from .output import fail, print_added
 
@@ -33,6 +25,9 @@ SESSION_DEPLOYMENT = "session_deployment"  # deploys of this session's own workt
 # The docopt command words of this invocation ("task show"), sent in the connect query: mrgr-agent names
 # the command's trace after them. Never raw argv: arguments carry message text, paths, ids.
 _command = ""
+# Wall clock (ns) when this process started (scripts/mrgr sets it): sent at connect, so mrgr-agent starts the
+# command's trace then and shows the start-up time. 0: not sent (the agent then starts the trace at connect).
+started_ns = 0
 
 
 def set_command(args: dict, argv: list[str]) -> None:
@@ -46,10 +41,33 @@ def set_command(args: dict, argv: list[str]) -> None:
     _command = " ".join(words)
 
 
+class CallError(RuntimeError):
+    """An error reported by mrgr-agent, or a lost connection."""
+
+    def __init__(self, code: str, message: str, fields: dict | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.fields = fields or {}
+
+
+def connect_query(session_id: str | None) -> str:
+    """The query of the connect request (empty values left out)."""
+    from urllib.parse import quote
+    return "&".join(f"{k}={quote(v)}" for k, v in (("session_id", session_id), ("command", _command),
+                                                   ("started_ns", str(started_ns or ""))) if v)
+
+
+def connect_failed(base: str, exc: Exception):
+    print(f"error: cannot connect to mrgr-agent at {base}: {exc}", file=sys.stderr)
+    print("       is mrgr-agent running? check MRGR_RPC_URL env var", file=sys.stderr)
+    sys.exit(1)
+
+
 def agent_session_id() -> str:
     sid = os.environ.get("MRGR_AGENT_SESSION_ID")
     if sid:
         return sid
+    import uuid
     cwd_name = os.path.basename(os.getcwd())
     try:
         uuid.UUID(cwd_name)
@@ -74,77 +92,25 @@ def _chain(steps) -> list[dict]:
     return chain
 
 
-class _WsTransport(RpcTransport):
-    def __init__(self, ws: ClientConnection):
-        self._ws = ws
-
-    async def send_text(self, text: str) -> None:
-        await self._ws.send(text)
-
-    async def close(self) -> None:
-        await self._ws.close()
-
-    async def __aiter__(self) -> AsyncIterator[str]:
-        try:
-            async for message in self._ws:
-                yield message
-        except ConnectionClosed:
-            return
+_client = None  # the connection of this invocation: a SocketClient or WsClient
 
 
-class _Client:
-    """One connection per CLI invocation, driven from sync code on a private event loop."""
-
-    def __init__(self) -> None:
-        self._loop = asyncio.new_event_loop()
-        self._ws: ClientConnection | None = None
-        self._conn: ObservableRpcConnection | None = None
-        self._reader: asyncio.Task | None = None
-
-    def request(self, chain: list[dict], timeout: float | None):
-        try:
-            return self._loop.run_until_complete(self._request(chain, timeout))
-        except asyncio.TimeoutError:
-            raise CallError("TimeoutError", f"no reply from mrgr-agent within {timeout:g}s") from None
-
-    def close(self) -> None:
-        if self._ws is not None:
-            self._loop.run_until_complete(self._ws.close())
-            if self._reader is not None:
-                self._loop.run_until_complete(asyncio.gather(self._reader, return_exceptions=True))
-        self._loop.close()
-
-    async def _connect(self) -> None:
-        base = os.environ.get("MRGR_RPC_URL", "ws://127.0.0.1:7771").rstrip("/")
-        try:
-            if base.startswith("unix:"):
-                # Jailed agents: a per-session socket; the server knows the session from it.
-                path = base[len("unix:"):].lstrip("/")
-                sid = os.environ.get("MRGR_AGENT_SESSION_ID")
-                query = "&".join(f"{k}={quote(v)}" for k, v in (("session_id", sid), ("command", _command)) if v)
-                uri = "ws://localhost/" + (f"?{query}" if query else "")
-                self._ws = await unix_connect("/" + path, uri=uri, max_size=CHUNK_SIZE + 4096)
-            else:
-                url = f"{base}/?session_id={quote(agent_session_id())}" + (f"&command={quote(_command)}" if _command else "")
-                self._ws = await connect(url, max_size=CHUNK_SIZE + 4096)
-        except (OSError, InvalidHandshake) as exc:
-            print(f"error: cannot connect to mrgr-agent at {base}: {exc}", file=sys.stderr)
-            print("       is mrgr-agent running? check MRGR_RPC_URL env var", file=sys.stderr)
-            sys.exit(1)
-        self._conn = ObservableRpcConnection(_WsTransport(self._ws), Router(), disconnect_error="mrgr-agent closed the connection")
-        self._reader = asyncio.create_task(self._conn.run())
-
-    async def _request(self, chain: list[dict], timeout: float | None):
-        if self._conn is None:
-            await self._connect()
-        try:
-            return await self._conn.request({"type": "rpc_call", "chain": chain}, timeout=timeout)
-        except ConnectionClosed as exc:
-            raise CallError("RpcError", f"mrgr-agent closed the connection: {exc}") from exc
+def use_client(client) -> None:
+    global _client
+    _client = client
 
 
-_client = _Client()
-atexit.register(_client.close)
+def _get_client():
+    if _client is None:
+        from .ws_client import WsClient
+        use_client(WsClient())
+    return _client
+
+
+@atexit.register
+def _close() -> None:
+    if _client is not None:
+        _client.close()
 
 
 def rpc_raw(*steps, timeout: float | None = 30.0):
@@ -152,22 +118,24 @@ def rpc_raw(*steps, timeout: float | None = 30.0):
 
     Steps are dotted attribute paths / list item ids (str) or `call(...)` steps.
     Raises CallError (code + fields) for errors reported by mrgr-agent."""
-    return _client.request(_chain(steps), timeout)
+    return _get_client().request(_chain(steps), timeout)
 
 
 def run_async(main) -> object:
     """Run ``main(rpc_async, closed)`` on the CLI's event loop, for commands that serve connections
     (`mrgr browser cdp`): ``await rpc_async(*steps)`` is rpc_raw without blocking the loop, ``closed``
     a future done when mrgr-agent closes the connection."""
+    client = _get_client()
+
     async def _run():
-        if _client._conn is None:
-            await _client._connect()
+        if not client.connected:
+            await client.connect()
 
         async def rpc_async(*steps, timeout: float | None = 30.0):
-            return await _client._request(_chain(steps), timeout)
+            return await client.request_async(_chain(steps), timeout)
 
-        return await main(rpc_async, _client._reader)
-    return _client._loop.run_until_complete(_run())
+        return await main(rpc_async, client.reader)
+    return client.loop.run_until_complete(_run())
 
 
 def rpc(*steps, timeout: float | None = 30.0):
@@ -181,7 +149,7 @@ def rpc(*steps, timeout: float | None = 30.0):
 def _preview_messages() -> None:
     """Team members: messages that arrived during the turn, after any command that reached
     mrgr-agent (see ProjectTeam.preview). Silent for sessions that aren't members."""
-    if _client._conn is None:
+    if _client is None or not _client.connected:
         return
     try:
         text = _client.request(_chain([TEAM, call("preview")]), 2.0)  # never holds a command up
@@ -192,4 +160,4 @@ def _preview_messages() -> None:
 
 
 TEAM = "team"
-atexit.register(_preview_messages)  # runs before _client.close (atexit is last-in, first-out)
+atexit.register(_preview_messages)  # runs before _close (atexit is last-in, first-out)

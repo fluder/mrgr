@@ -20,6 +20,7 @@ import { ChatHistory } from "./history";
 import { forgetItemOpen } from "./c.ItemOpen";
 import type { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
 import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
+import { t } from "@/i18n";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 
 // Member tabs have ids "member:<member id>"; raw tabs use the agent session id.
@@ -425,25 +426,26 @@ export class AgentPaneStore {
         this.setMemberView(memberId, "doer");
     }
 
-    // Queue item click in the members panel: open the member's tab in the Doer view on that item.
+    // Queue item click in the members panel: open the member's tab in the Doer view on that item, then close the panel.
     openDoerItem(memberId: string, itemId: string) {
         this.setDoerPick(memberId, itemId);
         if (this.activeTabId === MEMBER_TAB_PREFIX + memberId) {
-            this.setMemberView(memberId, "doer");
-            this.closeTeamListOnPhone();
+            this.setMemberView(memberId, "doer", () => this.closeTeamList());
         } else {
             this._tabOpenView = { memberId, view: "doer" };
-            this.openMemberTab(memberId);
+            this.openMemberTab(memberId, true);
         }
     }
 
-    openMemberTab(memberId: string) {
+    // pickedInList: a click on the member in the panel closes it in both layouts, other openers only in the narrow one.
+    openMemberTab(memberId: string, pickedInList = false) {
         this._leaveActiveTab(MEMBER_TAB_PREFIX + memberId, () => {
             const ids = this._openMemberIds;
             if (!ids.includes(memberId)) this._saveOpenMembers([...ids, memberId]);
             this.activeTabId = MEMBER_TAB_PREFIX + memberId;
             this.pendingPromptText = null;
-            this.closeTeamListOnPhone();
+            if (pickedInList) this.closeTeamList();
+            else this.closeTeamListOnPhone();
         });
     }
 
@@ -473,9 +475,37 @@ export class AgentPaneStore {
         if (width > 0) this.layoutWidth = width;
     }
 
-    setMemberView(memberId: string, view: MemberViewKind) {
-        if (this.memberView(memberId) === view) return;
-        unsavedGuard.guardLeave(() => { this.memberViews = { ...this.memberViews, [memberId]: view }; });
+    // `shown` runs once the view is on screen (not when leaving unsaved edits is cancelled).
+    setMemberView(memberId: string, view: MemberViewKind, shown?: () => void) {
+        if (this.memberView(memberId) === view) {
+            shown?.();
+            return;
+        }
+        unsavedGuard.guardLeave(() => {
+            this.memberViews = { ...this.memberViews, [memberId]: view };
+            shown?.();
+        });
+    }
+
+    // "Who gets the notice" of the budget tab: the stored receivers and the choices. "" = none stored (or none of
+    // them is a member any more): then the default gets it, same rule as the agent's ProjectTeam._budget_notify.
+    budgetNotice(notify: string[]): { value: string; options: { value: string; title: string }[] } {
+        const members = this.team?.members ?? [];
+        const fallback = members.find(m => m.member_id === "lead") ?? members.find(m => m.on);
+        const options = [
+            {
+                value: "",
+                title: fallback
+                    ? t("team_dialog_budget_notice_default").replace("{name}", fallback.name)
+                    : t("team_dialog_budget_notice_only_you"),
+            },
+            ...members.map(m => ({ value: m.member_id, title: m.name })),
+        ];
+        const stored = notify.flatMap(id => members.filter(m => m.member_id === id));
+        const value = stored.map(m => m.member_id).join(",");
+        // Several receivers can only be set outside this dialog: shown as one more choice, so none is hidden.
+        if (stored.length > 1) options.push({ value, title: stored.map(m => m.name).join(", ") });
+        return { value, options };
     }
 
     setTeamDialogOpen(open: boolean) {
@@ -515,13 +545,13 @@ export class AgentPaneStore {
         return clampOverlayWidth(this.teamListWidth, this.layoutWidth);
     }
 
-    // Narrow layout: the overlay list closes (after picking a member, or on a swipe).
+    // Narrow layout: the overlay list closes (on a swipe, or when a member is opened from outside the list).
     closeTeamListOnPhone() {
         if (this.narrowLayout && this.teamListOpen) this.toggleTeamList();
     }
 
-    // A pointer press anywhere in the agent pane (outside the list) closes the list, in both layouts.
-    closeTeamListOnPaneClick() {
+    // Closes the list in both layouts: a pick in it, or a pointer press in the agent pane outside it.
+    closeTeamList() {
         if (this.teamListOpen) this.toggleTeamList();
     }
 

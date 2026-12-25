@@ -34,6 +34,8 @@ _READONLY_DENIED_KINDS = {"edit", "delete", "move"}
 _STREAM_LIMIT = 10 * 1024 * 1024  # large tool results arrive as single JSON lines
 _OUTPUT_LIMIT = 8000  # chars of tool output kept per event; it is persisted and streamed
 _STDERR_TAIL = 20  # lines quoted in the crash report
+_START_ERROR_LIMIT = 300  # chars of the stderr line quoted when the agent dies at the start
+_MASK_MIN = 8  # env values shorter than this aren't masked in it: they'd garble the text
 _SELF_TURN_QUIET = 5.0  # s without an update: a turn the agent started by itself is over
 _SELF_TURN_TOOL_WAIT = 600.0  # s a tool call still open (a long command) keeps it open without updates
 # ACP tool kind -> existing frontend widget, for agents that don't report Claude tool names.
@@ -74,6 +76,7 @@ class AcpAgentEngine(IAgentEngine):
         self._stack = contextlib.AsyncExitStack()
         self._conn: Any = None  # acp ClientSideConnection
         self._proc = None  # JailHandle (process-like)
+        self._jail_engine = ""  # name of the engine that runs it
         self._exited: asyncio.Task | None = None  # resolves when the process exits
         self._cgroup: JailCgroup | None = None  # this process tree's cgroup (accounting, OOM notices)
         self._stderr_tail: collections.deque[str] = collections.deque(maxlen=_STDERR_TAIL)
@@ -374,7 +377,8 @@ class AcpAgentEngine(IAgentEngine):
     @contextlib.asynccontextmanager
     async def _spawn_jailed(self, env: dict[str, str]):
         """The agent in a jail of the configured engine (agent.infra.engines.jail; `none` = unjailed)."""
-        engine = jail_engines.get_engine()
+        engine = await jail_engines.get_engine()
+        self._jail_engine = engine.name
         argv = list(self._command)
         exe = shutil_which(argv[0], env.get("PATH"))
         if exe is None:
@@ -402,9 +406,12 @@ class AcpAgentEngine(IAgentEngine):
             spec.env["MRGR_RPC_URL"] = jail_url
         try:
             reader, writer, proc = await engine.spawn(spec, limit=_STREAM_LIMIT)
-        except BaseException:
+        except BaseException as e:
             if rpc_path and server is not None:
                 await server.remove_session_socket(self.session_id)
+            reason = await jail_engines.recheck(engine.name) if isinstance(e, Exception) else None
+            if reason:
+                raise jail_engines.JailError(reason) from e
             raise
         logger.info("acp: %s started in %s jail %s", argv[0], engine.name, proc.jail_id)
         conn = acp.ClientSideConnection(self, writer, reader)
@@ -436,6 +443,7 @@ class AcpAgentEngine(IAgentEngine):
             env.setdefault("HOME", "/home/mrgr")
         if self.session_id:
             env["MRGR_AGENT_SESSION_ID"] = self.session_id  # read by the `mrgr` CLI the agent may call
+        drain = None
         try:
             self._conn, self._proc = await self._stack.enter_async_context(self._spawn_jailed(env))
             # The handle owns its cgroup (removed when the jail exits); this is a read-only view.
@@ -456,8 +464,20 @@ class AcpAgentEngine(IAgentEngine):
                 ),
                 client_info=s.Implementation(name="mrgr", version="0"),
             )
-        except BaseException:
-            await self._stack.aclose()
+        except BaseException as e:
+            line = ""
+            reason = None
+            try:
+                if drain is not None and isinstance(e, ConnectionError):
+                    line = await self._start_error(drain, env)
+                    if self._proc.returncode is not None:
+                        reason = await jail_engines.recheck(self._jail_engine)
+            finally:
+                await self._stack.aclose()
+            if reason:
+                raise jail_engines.JailError(reason) from e
+            if line:
+                raise RuntimeError(f"The agent stopped at start: {line}") from e
             raise
         self.auth_methods = list(getattr(init, "auth_methods", None) or [])
         meta = getattr(init, "field_meta", None) or {}
@@ -467,6 +487,22 @@ class AcpAgentEngine(IAgentEngine):
         self.supports_images = bool(getattr(caps, "image", False))
         scaps = getattr(getattr(init, "agent_capabilities", None), "session_capabilities", None)
         self._can_resume = getattr(scaps, "resume", None) is not None
+
+    async def _start_error(self, drain: asyncio.Task, env: dict[str, str]) -> str:
+        """The stderr line that says why the process died at the start ("" if it didn't): bwrap's
+        when the jail couldn't start, else the last one. Without the values of ``env`` (keys)."""
+        assert self._proc and self._exited
+        await asyncio.wait({drain, self._exited}, timeout=1.0)  # the last lines may still be on their way
+        if self._proc.returncode is None or not self._stderr_tail:
+            return ""
+        tail = list(self._stderr_tail)
+        line = next((x for x in reversed(tail) if x.startswith("bwrap:")), tail[-1])
+        values = {part.strip() for v in env.values() for part in v.splitlines()}
+        for value in sorted(values, key=len, reverse=True):
+            # Existing paths (HOME) are no secrets, and bwrap's errors are about paths.
+            if len(value) >= _MASK_MIN and not (os.path.isabs(value) and os.path.exists(value)):
+                line = line.replace(value, "***")
+        return line[:_START_ERROR_LIMIT]
 
     async def _drain_stderr(self) -> None:
         # Undrained stderr fills the pipe buffer and blocks the agent mid-write.

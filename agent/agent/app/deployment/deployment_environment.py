@@ -5,7 +5,9 @@ import asyncio
 import json
 import logging
 import os
+import time
 import traceback
+from datetime import datetime, timezone
 from typing import Callable
 
 from pydantic import Field, PrivateAttr
@@ -15,12 +17,12 @@ from agent.shared.interfaces.vault import IVault
 from common import Observable
 from .deployment_service import DeploymentService, WORKTREE_SOURCE_PREFIX
 from agent.app.sandbox_session import SandboxSession
-from agent.utils.poll import poll
-from agent.shared.exposure import ui_exposed
+from agent.shared.exposure import cli_exposed, ui_exposed
 
 logger = logging.getLogger(__name__)
 
-_MONITOR_INTERVAL = 30
+_MIN_AGE = 30  # pages that show the environment get a new check this long after the last one
+_REFRESH_TIMEOUT = 60  # a check that hangs would block everybody who waits for it
 
 # engine_settings flag: agents may deploy their own (unreviewed) worktree to this env.
 ALLOW_WORKTREE_DEPLOY = "allow_worktree_deploy"
@@ -65,6 +67,8 @@ class DeploymentEnvironment(Observable):
     error: str | None = None
     # True while a refresh for the current settings is in flight (UI shows a preloader).
     is_refreshing: bool = False
+    # Start (UTC ISO) of the check that gave services; "" = none yet for these settings.
+    services_at: str = ""
 
     _engine: IDeploymentEngine | None = PrivateAttr(default=None)
     _get_vault: Callable[[str | None], IVault | None] = PrivateAttr(default=None)
@@ -77,9 +81,9 @@ class DeploymentEnvironment(Observable):
     # Bumped on every settings change; a refresh that started under an older
     # version discards its result so stale data never overwrites fresh data.
     _settings_version: int = PrivateAttr(default=0)
-    # Refreshes in flight for the current settings version; reset on version bump
-    # so discarded stale refreshes don't keep is_refreshing on.
-    _inflight_refreshes: int = PrivateAttr(default=0)
+    # The check running for the current settings: whoever wants one meanwhile waits for it.
+    _refresh_task: asyncio.Task | None = PrivateAttr(default=None)
+    _checked_at: float | None = PrivateAttr(default=None)  # end of the last check, good or not
     # Per service: one lock serialising its deploys, and the source of its last good deploy
     # ({"source": ..., "path": worktree path or None}, plus "failed" / "unfinished": the source of a
     # later deploy that did not end well / whose end was not seen). Kept here, not on the services,
@@ -125,7 +129,6 @@ class DeploymentEnvironment(Observable):
         self._storage_session = storage_session
         self._finish_notifier = finish_notifier
         self._rebuild_engine()
-        self.create_task(poll(self.refresh_services, _MONITOR_INTERVAL, label=name))
 
     @ui_exposed
     def update_settings(
@@ -145,16 +148,16 @@ class DeploymentEnvironment(Observable):
             self._rebuild_engine()
         if engine_changed or vault_changed:
             self._settings_version += 1
-            self._inflight_refreshes = 0
-            self.is_refreshing = False  # the refresh started below turns it back on
             # Drop services (and the engine/vault they hold) from the old settings;
             # the immediate refresh below repopulates them.
             self.services = []
+            self.services_at = ""
             self.short_error = None
             self.error = None
-            # Refresh now rather than waiting for the next poll tick. Safe to overlap
-            # with an in-flight poll: that one sees the version bump and discards its result.
-            self.create_task(self.refresh_services())
+            # Safe to overlap with a refresh in flight: that one sees the version bump and
+            # discards its result.
+            self._refresh_task = None
+            self._start_refresh()
         self.create_task(self._persist())
 
     @property
@@ -168,8 +171,26 @@ class DeploymentEnvironment(Observable):
         self._sync_engine_path()
 
     @ui_exposed
+    @cli_exposed
+    async def refresh_services(self, wait: float | None = None) -> None:
+        """Check the services now, for at most wait seconds (the check itself goes on)."""
+        await asyncio.wait({self._start_refresh()}, timeout=wait)
+
+    @ui_exposed
+    def refresh_old_services(self) -> None:
+        """Called again and again by every page that shows this environment, nothing else checks it
+        regularly. Returns at once: a check starts when the last one is old enough."""
+        if self._checked_at is None or time.monotonic() - self._checked_at >= _MIN_AGE:
+            self._start_refresh()
+
+    def _start_refresh(self) -> asyncio.Task:
+        if self._refresh_task is None or self._refresh_task.done():
+            self._refresh_task = self.create_task(self._refresh_services())
+        return self._refresh_task
+
     @traced(kind="background")
-    async def refresh_services(self) -> None:
+    async def _refresh_services(self) -> None:
+        started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         # Snapshot settings up front so the whole refresh uses one consistent config.
         self._sync_engine_path()
         version = self._settings_version
@@ -177,17 +198,19 @@ class DeploymentEnvironment(Observable):
         if engine is None:
             if self.engine_type == "dtool" and not self._engine_path:
                 self.short_error = "Project files are not available yet (repository not opened)"
+            self._checked_at = time.monotonic()
+            self.is_refreshing = False
             return
         env_name = self.engine_settings.get("env") or None
-        self._inflight_refreshes += 1
         self.is_refreshing = True
         try:
-            vault = self._get_vault(self.vault_id)
-            vault_data = (
-                await vault.resolve(engine.get_vault_requirements())
-                if vault else {"keys": {}, "files": {}}
-            )
-            service_data = await engine.list_services(vault_data, env=env_name)
+            async with asyncio.timeout(_REFRESH_TIMEOUT):
+                vault = self._get_vault(self.vault_id)
+                vault_data = (
+                    await vault.resolve(engine.get_vault_requirements())
+                    if vault else {"keys": {}, "files": {}}
+                )
+                service_data = await engine.list_services(vault_data, env=env_name)
             if version != self._settings_version:
                 return  # settings changed mid-refresh; a newer refresh is already running
             existing = {svc.name: svc for svc in self.services}
@@ -204,17 +227,18 @@ class DeploymentEnvironment(Observable):
                 svc.status = status
                 services.append(svc)
             self.services = services
+            self.services_at = started_at
             self.short_error = None
             self.error = None
         except Exception as e:
             if version != self._settings_version:
                 return
-            self.short_error = str(e)
+            self.short_error = str(e) or f"{type(e).__name__}: the status check did not finish"
             self.error = traceback.format_exc()
         finally:
             if version == self._settings_version:
-                self._inflight_refreshes -= 1
-                self.is_refreshing = self._inflight_refreshes > 0
+                self._checked_at = time.monotonic()
+                self.is_refreshing = False
 
     def _rebuild_engine(self) -> None:
         self._engine_path = self._project_path

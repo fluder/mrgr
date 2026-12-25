@@ -7,7 +7,7 @@ like an ``asyncio.subprocess.Process``. The process's lifetime is tied to the la
 closing it kills the jail.
 
 ``connect_port()`` returns a socket connected to 127.0.0.1:<port> inside a running jail.
-``available()`` says whether the launcher socket exists. Engine selection lives in
+``available()`` says whether the launcher answers. Engine selection lives in
 agent.infra.engines.jail (``MRGR_JAIL_ENGINE``); this module is the nsjail engine's transport.
 """
 
@@ -29,7 +29,13 @@ _CONNECT_TIMEOUT = 20.0  # the launcher may still be starting when mrgr-agent co
 
 def available() -> bool:
     """Whether the root launcher is up (the nsjail engine's probe)."""
-    return os.path.exists(SOCKET_PATH)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(1.0)
+        try:
+            s.connect(SOCKET_PATH)
+        except OSError:
+            return False
+    return True
 
 
 class JailError(RuntimeError):

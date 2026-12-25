@@ -915,7 +915,7 @@ class TaskOps:
             if party == actor:
                 continue
             if party == USER:
-                await self._add(actor, USER, summary, read=False, kind="task_event", task=task.id, event=event, at=at,
+                await self._add(actor, USER, summary, kind="task_event", task=task.id, event=event, at=at,
                                 about=[] if actor != "mrgr" else [m for m in (task.holder, task.owner) if m and m != USER])
                 if actor not in (USER, "mrgr"):
                     try:

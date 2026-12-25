@@ -161,7 +161,7 @@ export const FileBrowser = container((props: {
     onBackgroundContextMenu?: (x: number, y: number) => void;
     // Path of the row a context menu is currently open for: shown with an outline.
     contextMenuTarget?: string | null;
-    collapseRef?: React.MutableRefObject<((maxDepth: number) => void) | null>;
+    collapseRef?: React.MutableRefObject<(() => void) | null>;
 }) => {
     const store = props.store;
     const clickMode = props.clickMode ?? "double";
@@ -176,7 +176,7 @@ export const FileBrowser = container((props: {
     }, [selectedPath, enableAutoScroll]);
 
     if (props.collapseRef) {
-        props.collapseRef.current = (maxDepth: number) => store.collapseToDepth(maxDepth);
+        props.collapseRef.current = () => store.fold();
     }
 
     const handleBack = useCallback(() => store.back(), []);

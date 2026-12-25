@@ -884,8 +884,12 @@
     max-width: 8.125rem;
 }
 
-.agent_pane__control--model {
-    max-width: 15rem;
+/* 11rem while loading and for usual names, so nothing beside it moves; a longer pick grows into
+   the free room of its row (ahead of the spacer) and is cut only after that. */
+.agent_pane__control.agent_pane__control--model {
+    flex: 100 1 11rem;
+    min-width: min(11rem, 100%);
+    max-width: max-content;
 }
 
 .agent_pane__control .select_input_wrapper {
@@ -896,6 +900,18 @@
 
 .agent_pane__control .select_input__value {
     font-size: 0.75rem;
+}
+
+.agent_pane__model_spinner {
+    display: inline-block;
+    margin-right: 0.375rem;
+    vertical-align: -0.125em;
+}
+
+/* The usual ring colour is lost on a field: only the arc showed, like a cut sign. */
+.agent_pane__tab_spinner.agent_pane__model_spinner {
+    border-color: var(--color-text-muted);
+    border-top-color: var(--color-accent);
 }
 
 .agent_pane__control--error .select_input_wrapper {

@@ -19,7 +19,7 @@ Engines:
 
 ## Services
 
-**Deploy → Services** lists the services of the selected environment with their status, refreshed every 30 seconds. For each service:
+**Deploy → Services** lists the services of the selected environment with their status, checked about every 30 seconds while you look at it. A state older than a minute is shown with its time. For each service:
 
 - **Deploy** builds and starts it.
 - **Logs** streams its recent output.

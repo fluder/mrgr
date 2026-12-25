@@ -14,11 +14,13 @@ import { TeamSection } from "@/components/sections/TeamSection";
 import { AgentPane } from "@/components/AgentPane";
 import { Split, SplitPane } from "@/components/toolkit/Split";
 import { useSwipe } from "@/utils/swipe";
-import { useAction } from "@/components/toolkit/InputProvider";
+import { useAction, useInputManager } from "@/components/toolkit/InputProvider";
 import { AppViewStore } from "./store";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import { AgentSetup } from "@/components/AgentSetup";
 import type { Section } from "@/app_store/state";
+
+const SECTION_SCOPES: Partial<Record<Section, string>> = { code: "codesection", review: "reviewsection" };
 
 export const App = container((props: {
     store: AppViewStore
@@ -39,6 +41,17 @@ export const App = container((props: {
         document.addEventListener("contextmenu", handleContextMenu);
         return () => document.removeEventListener("contextmenu", handleContextMenu);
     }, []);
+
+    // Section hotkeys follow the visible section when the last click or focus points at none, or at a hidden one.
+    const inputManager = useInputManager();
+    useEffect(() => {
+        inputManager?.setScopeResolver(stack => {
+            if (stack.length && !Object.values(SECTION_SCOPES).includes(stack[0])) return stack;
+            const visible = SECTION_SCOPES[store.section];
+            if (stack[0] === visible) return stack;
+            return visible ? [visible] : [];
+        });
+    }, [inputManager, store]);
 
     useAction('app', 'go-to-code-and-search', () => { store.setSection("code"); appStore.state.openSearch(); }, [store]);
     useAction('app', 'toggle-agent', () => store.toggleAgent(), [store]);

@@ -14,7 +14,7 @@ export const VaultBrowser = observer((props: {
     onContextMenu?: (path: string, isDir: boolean, x: number, y: number, loadedItemCount?: number | null) => void;
     onBackgroundContextMenu?: (x: number, y: number) => void;
     contextMenuTarget?: string | null;
-    collapseRef?: React.MutableRefObject<((maxDepth: number) => void) | null>;
+    collapseRef?: React.MutableRefObject<(() => void) | null>;
 }) => {
     const [showModal, setShowModal] = useState(false);
     const [activeId, setActiveId] = useState<string | null>(null);

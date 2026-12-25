@@ -36,12 +36,13 @@ class Setting(BaseModel):
     max: Optional[int] = None
     member_override: bool = False  # a member may have its own value (team Sessions settings)
     needs_restart: bool = False    # read when a session starts: changes reach a fresh session
+    follows: str = ""              # while it has no value of its own: this setting's own value, if set
 
 
 def _team(key: str, group: str, name: str, desc: str, default: int, unit: str = "", min: int = 0,
-          max: Optional[int] = None, needs_restart: bool = False) -> Setting:
+          max: Optional[int] = None, needs_restart: bool = False, follows: str = "") -> Setting:
     return Setting(key=key, level="team", group=group, name=name, desc=desc, default=default, unit=unit,
-                   min=min, max=max, member_override=True, needs_restart=needs_restart)
+                   min=min, max=max, member_override=True, needs_restart=needs_restart, follows=follows)
 
 
 def _project(key: str, group: str, name: str, desc: str, default: int, unit: str = "", min: int = 0,
@@ -69,8 +70,11 @@ SETTINGS: list[Setting] = [
     _team("reminder_tokens", "Talker", "Reminder interval",
           "Context growth between two persona reminders.", 40, "k tokens", min=1),
     _team("kb_seed_chars", "Talker", "KB size in the seed",
-          "Knowledge entries in a fresh session's seed; beyond it, titles only.", 8000, "characters",
+          "Knowledge entries in a fresh session's seed; beyond it, titles only.", 60000, "characters",
           needs_restart=True),
+    _team("reminder_rules_chars", "Talker", "Rules in the persona reminder",
+          "Rules and preferences repeated with a persona reminder. Not set: your own KB size in the seed, if you set one.",
+          8000, "characters", follows="kb_seed_chars"),
     _team("reminder_note_chars", "Talker", "Reminder note size",
           "Longest text of one reminder note (event or timed).", 500, "characters", min=50),
     _team("timers_per_member", "Talker", "Timed reminders per member",

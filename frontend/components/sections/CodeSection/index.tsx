@@ -69,14 +69,14 @@ export const CodeSection = container((props: {
         },
     ] : [];
 
-    const collapseRef = React.useRef<((maxDepth: number) => void) | null>(null);
+    const collapseRef = React.useRef<(() => void) | null>(null);
 
     useAction('codesection', 'close-tab',        () => { if (store.activeTabPath) store.closeTab(store.activeTabPath); }, [store]);
     useAction('codesection', 'prev-tab',         () => store.navigateTab(-1), [store]);
     useAction('codesection', 'next-tab',         () => store.navigateTab(1), [store]);
     useAction('codesection', 'move-tab-left',    () => store.moveActiveTab(-1), [store]);
     useAction('codesection', 'move-tab-right',   () => store.moveActiveTab(1), [store]);
-    useAction('codesection', 'collapse-tree',    () => { const next: 0 | 1 = store.collapseLevel === 0 ? 1 : 0; collapseRef.current?.(next); store.toggleCollapseLevel(); }, [store]);
+    useAction('codesection', 'collapse-tree',    () => collapseRef.current?.(), []);
     useAction('codesection', 'close-other-tabs', () => store.closeAllTabsExceptActive(), [store]);
     useAction('codesection', 'save-file',        () => { if (store.activeTabPath) store.saveFile(store.activeTabPath); }, [store]);
 
@@ -97,9 +97,7 @@ export const CodeSection = container((props: {
     }, [appStore.state.isSearchOpen, store.isMobile]);
 
     const handleExplorerCollapse = useCallback(() => {
-        const next: 0 | 1 = store.collapseLevel === 0 ? 1 : 0;
-        collapseRef.current?.(next);
-        store.toggleCollapseLevel();
+        collapseRef.current?.();
     }, []);
 
     const handleFileContextMenu = useCallback((path: string, isDir: boolean, x: number, y: number, loadedItemCount?: number | null) => {

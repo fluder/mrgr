@@ -282,6 +282,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker compose version \
     && docker buildx version
 
+# ── bytecode of the Python stdlib ─────────────────────────────────────────────
+# The base image ships almost none and /usr/local is read-only in the jails, so without
+# this every command there compiles the stdlib modules it imports again.
+RUN python3 -m compileall -q /usr/local/lib/python3.12
+
 # ── agent ─────────────────────────────────────────────────────────────────────
 COPY . /opt/mrgr/agent
 # Strip local editable paths before building the wheel (setup.py passes

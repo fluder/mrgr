@@ -1,5 +1,5 @@
 """Locking, waiting and the cache of a key-value storage engine (see the interface's doc);
-subclasses store the values (_load, _store, _remove)."""
+subclasses store the values (_load, _store, _remove) and the lists (_append, _read_lines, _remove_list)."""
 from __future__ import annotations
 
 import asyncio
@@ -9,9 +9,10 @@ import logging
 import time
 from abc import abstractmethod
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Callable, Mapping, Optional
+from typing import AsyncIterator, Callable, Iterable, Mapping, Optional
 
 from pydantic import BaseModel
+from pydantic_core import PydanticSerializationError
 
 from agent.shared.interfaces.kv_storage_engine import BusyError, IKVHold, IKVStorageEngine, IKVTransaction, M
 
@@ -22,7 +23,11 @@ _HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("kv_held", default
 
 
 def _dump(value: BaseModel) -> str:
-    return value.model_dump_json()
+    try:
+        return value.model_dump_json()
+    except PydanticSerializationError:  # half a surrogate pair in a text: it becomes "?", the rest is kept
+        text = json.dumps(value.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+        return text.encode(errors="replace").decode()
 
 
 async def run_write(job: Callable[[], None], written: Callable[[], None]) -> None:
@@ -138,6 +143,7 @@ class KVStorageEngine(IKVStorageEngine):
     def __init__(self) -> None:
         self._cache: dict[str, Optional[str]] = {}  # key -> raw json (None: missing)
         self._locks: dict[str, asyncio.Lock] = {}
+        self._held: set[str] = set()  # keys under a hold(), or about to be
         self._versions: dict[str, int] = {}
         self._changed: Optional[asyncio.Condition] = None
 
@@ -160,10 +166,7 @@ class KVStorageEngine(IKVStorageEngine):
     async def lock(self, keys: Mapping[str, type[BaseModel]],
                    wait_for: Optional[Callable[[IKVTransaction], Optional[str]]] = None,
                    timeout: Optional[float] = None, sync: bool = False) -> AsyncIterator[IKVTransaction]:
-        task = asyncio.current_task()
-        held = _HELD.get()
-        if held and held[0] is self and held[1] is task:
-            raise RuntimeError("kv: a lock of this engine is already held by this task: take all keys at once")
+        self._check_no_lock()
         order = sorted(keys)
         deadline = time.monotonic() + (self.default_timeout if timeout is None else timeout)
         while True:
@@ -179,7 +182,7 @@ class KVStorageEngine(IKVStorageEngine):
             seen = [self._versions.get(k, 0) for k in order]
             self._release(order)
             await self._wait_change(order, seen, deadline, waiting)
-        token = _HELD.set((self, task))
+        token = _HELD.set((self, asyncio.current_task()))
         try:
             yield tx
             for key, raw in tx.changes().items():
@@ -191,10 +194,15 @@ class KVStorageEngine(IKVStorageEngine):
     # -- hold ------------------------------------------------------------------------------------
 
     async def hold(self, key: str, model: type[M]) -> _Hold:
-        lock = self._locks.setdefault(key, asyncio.Lock())
-        if lock.locked():
+        lock = self._locks.get(key)
+        if key in self._held or (lock is not None and lock.locked()):
             raise BusyError(f"busy: {key} is held or locked")
-        await lock.acquire()
+        self._held.add(key)
+        try:
+            await self._take(key)
+        except BaseException:
+            self._held.discard(key)
+            raise
         try:
             await self._claim(key)
         except BaseException:
@@ -209,6 +217,40 @@ class KVStorageEngine(IKVStorageEngine):
             await self._unhold(key)
             raise
         return _Hold(self, key, value)
+
+    # -- lists -----------------------------------------------------------------------------------
+
+    async def append(self, key: str, *items: BaseModel | list[str], sync: bool = False) -> None:
+        lines = [[json.dumps(i.model_dump(mode="json"), ensure_ascii=False)] if isinstance(i, BaseModel) else i
+                 for i in items]
+        await self._take_list(key)
+        try:
+            await run_write(lambda: self._append(key, lines, sync), lambda: None)
+        finally:
+            self._release([key])
+
+    async def read_all(self, key: str, model: type[M]) -> list[M]:
+        def read() -> list[M]:
+            out: list[M] = []
+            skipped = 0
+            for line in self._read_lines(key):
+                try:
+                    out.append(model.model_validate_json(line))
+                except ValueError:
+                    skipped += 1
+            if skipped:
+                logger.warning("kv: %d unreadable item(s) of %s left out", skipped, key)
+            return out
+        return await asyncio.to_thread(read)
+
+    async def delete_list(self, key: str) -> None:
+        await self._take_list(key)
+        lock = self._locks[key]
+        try:
+            await run_write(lambda: self._remove_list(key), lambda: None)
+            del self._locks[key]  # who waits for it takes the next one (_take())
+        finally:
+            lock.release()
 
     # -- storage (subclasses) --------------------------------------------------------------------
 
@@ -233,6 +275,18 @@ class KVStorageEngine(IKVStorageEngine):
     def _remove(self, key: str) -> None:
         """Runs in a thread (_write())."""
 
+    @abstractmethod
+    def _append(self, key: str, lines: list[list[str]], sync: bool) -> None:
+        """Add lines (each in pieces) to the list key. Runs in a thread."""
+
+    @abstractmethod
+    def _read_lines(self, key: str) -> Iterable[bytes]:
+        """The lines of the list key (none when missing). Runs in a thread."""
+
+    @abstractmethod
+    def _remove_list(self, key: str) -> None:
+        """Runs in a thread."""
+
     # -- reads -----------------------------------------------------------------------------------
 
     def _raw_sync(self, key: str) -> Optional[str]:
@@ -244,6 +298,7 @@ class KVStorageEngine(IKVStorageEngine):
         try:
             await self._unclaim(key)
         finally:
+            self._held.discard(key)
             lock = self._locks.get(key)
             if lock is not None and lock.locked():
                 lock.release()
@@ -281,11 +336,33 @@ class KVStorageEngine(IKVStorageEngine):
         taken: list[str] = []
         try:
             for key in order:
-                await self._locks.setdefault(key, asyncio.Lock()).acquire()
+                await self._take(key)
                 taken.append(key)
         except BaseException:
             self._release(taken)
             raise
+
+    async def _take(self, key: str, wait_hold: bool = True) -> None:
+        """Acquire key's lock. delete_list() drops it: then the one that is there now.
+        wait_hold: False raises BusyError when key is held."""
+        while True:
+            if not wait_hold and key in self._held:
+                raise BusyError(f"busy: {key} is held")
+            lock = self._locks.setdefault(key, asyncio.Lock())
+            await lock.acquire()
+            if self._locks.get(key) is lock:
+                return
+            lock.release()
+
+    async def _take_list(self, key: str) -> None:
+        """Acquire key's lock for one write of its list: never waits for a hold (it lives long)."""
+        self._check_no_lock()
+        await self._take(key, wait_hold=False)
+
+    def _check_no_lock(self) -> None:
+        held = _HELD.get()
+        if held and held[0] is self and held[1] is asyncio.current_task():
+            raise RuntimeError("kv: a lock of this engine is already held by this task: take all keys at once")
 
     def _release(self, order: list[str]) -> None:
         for key in reversed(order):

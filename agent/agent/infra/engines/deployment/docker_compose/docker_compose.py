@@ -10,6 +10,9 @@ import yaml
 _ANSI = re.compile(r'\x1b\[[0-9;]*m')
 _USAGE_LINE = re.compile(r"\s*(Usage:|(Run|See) '.*--help')")
 _INVALID_PROJECT_CHARS = re.compile(r"[^-_a-z0-9]")
+# What reading a compose file raises when it can't be used. A tag its value doesn't fit is no YAMLError:
+# '!!bool x' is a KeyError, '!!int x' a ValueError, '!!int ""' an IndexError, '!!timestamp x' an AttributeError.
+_UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError)
 
 from agent.shared.interfaces.deployment_engine import IDeploymentEngine
 
@@ -38,7 +41,7 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
                 name = (yaml.safe_load(f) or {}).get("name")
             if name:
                 return str(name)
-        except (OSError, yaml.YAMLError, AttributeError):
+        except _UNREADABLE:
             pass
         folder = os.path.basename(os.path.dirname(os.path.abspath(self._compose_file)))
         return _INVALID_PROJECT_CHARS.sub("", folder.lower()).lstrip("-_")
@@ -67,7 +70,7 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
         try:
             with open(compose_file) as f:
                 config = yaml.safe_load(f) or {}
-        except (OSError, yaml.YAMLError):
+        except _UNREADABLE:
             return {}
         profiles: list[str] = []
         services: list[str] = []
@@ -95,7 +98,7 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
         try:
             with open(self._compose_file) as f:
                 config = yaml.safe_load(f) or {}
-        except (OSError, yaml.YAMLError):
+        except _UNREADABLE:
             return []
 
         envs: list[str] = []
@@ -146,7 +149,8 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
         code, out, err = await self._run(["logs", f"--tail={lines}"] + services, vault_data, env)
         return {"returncode": code, "stdout": out, "stderr": err}
 
-    async def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None):
+    async def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None, phases=None):
+        # phases: no steps reported (compose prints no fixed step markers).
         environment = {**os.environ}
         for key, value in vault_data.get("keys", {}).items():
             environment[key] = value

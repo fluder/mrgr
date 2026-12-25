@@ -211,7 +211,7 @@ class BrowserSession(Observable):
                 raise ValueError("this session's agent isn't running (send it a prompt to start it)")
             back = await jail_engines.connect_port(entry.jail_id, port)
         else:  # unjailed: the CLI shares this host's localhost
-            back = await jail_engines.get_engine().connect_port("", port)
+            back = await (await jail_engines.get_engine()).connect_port("", port)
         bw = None
         try:
             br, bw = await asyncio.open_connection(sock=back)

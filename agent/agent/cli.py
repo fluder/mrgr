@@ -23,7 +23,7 @@ from agent.app.team import project_links as project_links_module
 from agent.app.harness import initialize_harness_catalog
 from agent.app.language_server import initialize_language_server_catalog
 from agent.app.session import Session
-from agent.log import ALL_ASPECTS, ENABLED_ASPECTS, aspect_logger_config
+from agent.log import ALL_ASPECTS, ENABLED_ASPECTS, SafeFormatter, aspect_logger_config
 import agent.settings as settings
 from common.tracing import install_task_factory, setup_tracing
 
@@ -71,6 +71,7 @@ def main(root_folder: str, api_url: str, token: str, agent_sessions_root: str | 
         "version": 1,
         "formatters": {
             "standard": {
+                "()": SafeFormatter,
                 "format": "%(asctime)s %(levelname)s [%(name)s] [%(filename)s:%(lineno)d] %(message)s"
             },
         },
@@ -79,8 +80,10 @@ def main(root_folder: str, api_url: str, token: str, agent_sessions_root: str | 
                 "level": "DEBUG",
                 "class": "logging.StreamHandler",
                 "formatter": "standard",
-            }
+            },
+            "libraries": {"level": "WARNING", "class": "logging.StreamHandler", "formatter": "standard"},
         },
+        "root": {"handlers": ["libraries"], "level": "WARNING"},  # libraries: their errors in the same format
         "loggers": {
             "agent": {
                 "handlers": ["default"],

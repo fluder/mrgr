@@ -2,6 +2,7 @@
 
 import sys
 import time
+from datetime import datetime, timezone
 
 from .client import DEPLOYMENT, PROCESSES, SESSION_DEPLOYMENT, CallError, call, rpc, rpc_raw
 from .output import col, fail
@@ -9,6 +10,7 @@ from .output import col, fail
 
 _FOLLOW_POLL = 0.5
 _LOGS_IDLE = 2.0  # `logs` without --follow: stop once output goes quiet (safety net; the engine exits itself)
+_REFRESH_WAIT = 20.0  # for a new status check; below the 30 s limit of a call
 _DOT_INTERVAL = 15.0  # quiet deploy: one '.' per this many seconds
 
 
@@ -19,6 +21,26 @@ def _env(name: str) -> tuple[str, dict]:
         names = ", ".join(sorted(e["name"] for e in envs.values())) or "none configured"
         fail(f"deployment environment {name!r} not found (available: {names})")
     return match
+
+
+def _fresh_env(name: str) -> tuple[str, dict]:
+    """The environment after a new status check; the state before when that gives no answer in time."""
+    env_id, _ = _env(name)
+    rpc(DEPLOYMENT, "envs", env_id, call("refresh_services", wait=_REFRESH_WAIT))
+    _, env = _env(name)
+    state = "no state yet"
+    if env["services_at"]:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(env["services_at"])
+        state = f"state from {age.total_seconds():.0f} s ago"
+    print(state + (", the check is still running" if env["is_refreshing"] else ""), file=sys.stderr)
+    return env_id, env
+
+
+def _env_with(name: str, services: list[str]) -> tuple[str, dict]:
+    """The environment, checked anew when it does not list all the services (yet)."""
+    env_id, env = _env(name)
+    known = {s["name"] for s in env["services"]}
+    return (env_id, env) if known and known.issuperset(services) else _fresh_env(name)
 
 
 def _service_step(env: dict, service: str) -> str:
@@ -111,7 +133,7 @@ def cmd_deployment_envs() -> None:
 
 
 def cmd_deployment_status(env_name: str, services: list[str]) -> None:
-    _, env = _env(env_name)
+    _, env = _fresh_env(env_name)
     if env.get("short_error"):
         print(f"error: {env['short_error']}", file=sys.stderr)
     rows = [s for s in env["services"] if not services or s["name"] in services]
@@ -120,7 +142,7 @@ def cmd_deployment_status(env_name: str, services: list[str]) -> None:
     for svc in rows:
         build = _build_label(svc.get("source"), svc.get("failed_source"), svc.get("unfinished_source"))
         print(f"{col(svc['name'], 32)}  {col(svc.get('status') or '-', 12)}  {build}".rstrip())
-    if env.get("short_error"):
+    if env.get("short_error") or env["is_refreshing"]:
         sys.exit(1)
 
 
@@ -146,7 +168,7 @@ def _source_label(source: str) -> str:
 def cmd_deployment_stream(action: str, env_name: str, services: list[str], *, verbose: bool = True, **kwargs) -> None:
     """deploy / logs: start the service's process (shown in the UI too) and follow its output.
     Every service is deployed; exits non-zero when one of the deploys did not end well."""
-    env_id, env = _env(env_name)
+    env_id, env = _env_with(env_name, services)
     failed = []
     for service in _service_names(env, services):
         rpc(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
@@ -170,7 +192,7 @@ def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbos
     """deploy (default): deploy this session's own worktree - a team member's active task's
     folder - and follow the output. Every service is deployed; exits non-zero when one of the
     deploys did not end well."""
-    env_id, env = _env(env_name)
+    env_id, env = _env_with(env_name, services)
     names = _service_names(env, services)
     for service in names:
         _service_step(env, service)  # fails early on an unknown service
@@ -190,7 +212,7 @@ def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbos
 
 def cmd_deployment_deploy_branch(env_name: str, services: list[str], *, verbose: bool = True) -> None:
     """deploy --branch: deploy the project's branch (reviewed work) and follow the output."""
-    env_id, env = _env(env_name)
+    env_id, env = _env_with(env_name, services)
     names = _service_names(env, services)
     for service in names:
         _service_step(env, service)
@@ -201,7 +223,7 @@ def cmd_deployment_deploy_branch(env_name: str, services: list[str], *, verbose:
 
 def cmd_deployment_control(action: str, env_name: str, services: list[str]) -> None:
     """stop / restart: run per service and exit with the first non-zero return code."""
-    env_id, env = _env(env_name)
+    env_id, env = _env_with(env_name, services)
     rc = 0
     for service in services:
         result = rpc(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action), timeout=None)

@@ -22,7 +22,7 @@ class Budget(BaseModel):
     daily_limit_non_cached: int = 0                              # team, non-cached tokens per UTC day
     requester_limits: dict[str, int] = Field(default_factory=dict)  # "user" | "tg:<id>" -> tokens per day
     default_requester_limit: int = 0                             # Telegram people without their own entry
-    notify: list[str] = Field(default_factory=list)              # members told besides the user ([] = "lead")
+    notify: list[str] = Field(default_factory=list)              # members told besides the user ([] = "lead", else the first on)
     warn_percent: int = 80                                       # share of a limit that warns (budget_warn_percent)
 
     @model_validator(mode="before")

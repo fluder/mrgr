@@ -1,10 +1,11 @@
 """On-disk history of an agent session: a small meta file plus an append-only prompt log.
 
-    <id>.json            meta: id, name, cwd, ..., first_prompt, done_count, current (the prompt
-                         still running, if any). Rewritten atomically on every save.
+    <id>.json            meta: id, name, cwd, ..., first_prompt, done_count. Rewritten atomically when
+                         it changed. (current: the running prompt, as earlier versions stored it.)
     <id>.history.jsonl   one finished prompt per line, {"seq": n, ...prompt}, appended once
-                         (a running prompt's events are still refined in place, so it is kept
-                         in the meta file until it is done).
+    <id>.running.jsonl   the prompt still running, event by event (RunningLine): one refined in place
+                         is appended again and the last one counts. Deleted when the prompt is in the
+                         log and the meta file is saved; put_aside() when not all of it could be read.
 
 Loading reads the log backwards and keeps only the newest prompts holding `min_items` timeline
 items, so opening a project doesn't read whole histories. Old files (<id>.json with a full
@@ -13,11 +14,17 @@ The functions are blocking: call them through asyncio.to_thread.
 """
 from __future__ import annotations
 
+import glob
 import json
+import logging
 import os
 import re
 import tempfile
 from typing import BinaryIO, Callable, Iterator, Optional
+
+from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 FORMAT = 2
 # A timeline item's number: its prompt's seq * PROMPT_STEP + its place in the prompt (0: the prompt itself).
@@ -25,6 +32,23 @@ PROMPT_STEP = 1_000_000
 WINDOW = 150  # items in one window of older ones, at most
 _NUMBER = re.compile(rb'\{"(?:seq|n)": (\d+),')  # with the comma: a number cut short is none
 _CHUNK = 256 * 1024
+
+
+class RunningLine(BaseModel):
+    seq: int
+    i: int  # the event's place in the prompt; -1: the prompt's other fields
+    event: Optional[dict] = None
+    prompt: Optional[dict] = None
+    took: list[str] = []  # the waiting messages the prompt was made of: no longer waiting
+
+
+def running_key(session_id: str) -> str:
+    """The key of <id>.running.jsonl in the key-value storage engine."""
+    return f"{session_id}.running"
+
+
+def log_key(session_id: str) -> str:
+    return f"{session_id}.history"
 
 
 def meta_path(root: str, session_id: str) -> str:
@@ -39,7 +63,7 @@ def write_atomic(path: str, text: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -52,12 +76,6 @@ def write_atomic(path: str, text: str) -> None:
         raise
 
 
-def append_prompts(root: str, session_id: str, lines: list[dict]) -> None:
-    if not lines:
-        return
-    append_lines(log_path(root, session_id), lines, sync=True)
-
-
 def append_lines(path: str, records: list[dict], sync: bool = False) -> None:
     text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
     try:
@@ -67,15 +85,28 @@ def append_lines(path: str, records: list[dict], sync: bool = False) -> None:
                 text = "\n" + text  # a torn last line stays alone (skipped on load)
     except OSError:
         pass  # no log yet, or empty
-    with open(path, "a", encoding="utf-8") as f:
+    with open(path, "a", encoding="utf-8", errors="replace") as f:
         f.write(text)
         if sync:
             f.flush()
             os.fsync(f.fileno())
 
 
+def put_aside(root: str, session_id: str) -> None:
+    """Rename the running list, if there is one: kept for a person to look at, never read again."""
+    path = os.path.join(root, f"{running_key(session_id)}.jsonl")
+    if not os.path.exists(path):
+        return
+    n = 1
+    while os.path.lexists(f"{path}.aside-{n}"):
+        n += 1
+    os.rename(path, f"{path}.aside-{n}")
+    logger.warning("Not all of the running prompt of an agent session was read, kept in %s.aside-%d", path, n)
+
+
 def remove(root: str, session_id: str) -> None:
-    for path in (meta_path(root, session_id), log_path(root, session_id)):
+    kept = glob.glob(glob.escape(os.path.join(root, f"{running_key(session_id)}.jsonl")) + ".*")  # .aside-<n>, .moved-back-<time>
+    for path in (meta_path(root, session_id), log_path(root, session_id), *kept):
         try:
             os.remove(path)
         except FileNotFoundError:
@@ -137,7 +168,7 @@ def prompts_before(root: str, session_id: str, seq: int) -> Iterator[dict]:
 def _read_tail(path: str, enough: Callable[[list[dict]], bool]) -> tuple[list[dict], Optional[int]]:
     """Prompt lines from the end of the log (oldest first) until enough(lines) holds, and the
     seq of the very last line (None for an empty log). A torn last line (crash mid-append) is
-    skipped: its prompt is still in the meta file's "current"."""
+    skipped: its prompt is still in the running list."""
     try:
         f = open(path, "rb")
     except FileNotFoundError:
@@ -162,14 +193,6 @@ def _read_tail(path: str, enough: Callable[[list[dict]], bool]) -> tuple[list[di
         return list(reversed(lines)), last_seq
 
 
-def load(root: str, session_id_file: str, enough: Callable[[list[dict]], bool]) -> Optional[dict]:
-    """Read one session: its meta dict with "history" = the newest prompt dicts (oldest first,
-    the running one last) and "done_count" = prompts in the log. Converts the old format.
-    session_id_file: the meta file name (<id>.json)."""
-    meta = load_meta(root, session_id_file)
-    return None if meta is None else load_history(root, meta, enough)
-
-
 def load_meta(root: str, session_id_file: str) -> Optional[dict]:
     """Read only the meta file of a session (converted to the current format); load_history adds
     its history later."""
@@ -184,21 +207,60 @@ def load_meta(root: str, session_id_file: str) -> Optional[dict]:
     return meta
 
 
-def load_history(root: str, meta: dict, enough: Callable[[list[dict]], bool]) -> dict:
-    """The meta dict of load_meta with "history", "saved" and "done_count" (see load)."""
+def load_history(root: str, meta: dict, running: list[RunningLine],
+                 enough: Callable[[list[dict]], bool]) -> dict:
+    """The meta dict of load_meta with "history" = the newest prompt dicts (oldest first, those not
+    in the log last), "saved" = how many of them are in the log and "done_count" = prompts in the
+    log. running: the lines of <id>.running.jsonl; "unused": not all of that file is in the history."""
     meta = dict(meta)
     lines, last_seq = _read_tail(log_path(root, meta["id"]), enough)
     done = int(meta.get("done_count") or 0)
-    current = meta.get("current")
     if last_seq is not None and last_seq + 1 > done:
         # Crashed after appending, before the meta file was saved: the log is right.
         done = last_seq + 1
-    if current is not None and current.get("seq") is not None and current["seq"] < done:
-        current = None  # already in the log
-    meta["history"] = lines if current is None else [*lines, current]
+    prompts = _running_prompts(running)
+    current = meta.get("current")
+    meta["unused"] = _whole_lines(root, meta["id"]) > len(running)  # damaged ones
+    for seq, prompt in prompts.items():
+        if current is not None and current.get("seq") == seq:
+            other = current
+        elif seq < done:
+            other = next(prompts_before(root, meta["id"], seq + 1), {}) if last_seq is not None else {}
+        else:
+            continue
+        if any(prompt.get(k) != other.get(k) for k in ("text", "sent_at")):
+            meta["unused"] = True  # an earlier version ran another prompt with this number
+    if current is not None and current.get("seq") is not None:
+        prompts[current["seq"]] = current  # an earlier version ran last
+    took = {id for line in running for id in line.took}
+    if meta.get("waiting") and took:
+        meta["waiting"] = [m for m in meta["waiting"] if m.get("id") not in took]
+    meta["history"] = [*lines, *(prompts[seq] for seq in sorted(prompts) if seq >= done)]
     meta["saved"] = len(lines)  # the first `saved` of history are in the log
     meta["done_count"] = done
     return meta
+
+
+def _whole_lines(root: str, session_id: str) -> int:
+    """How many lines the running list has, without a last one cut short by a crash."""
+    try:
+        with open(os.path.join(root, f"{running_key(session_id)}.jsonl"), "rb") as f:
+            return sum(line.endswith(b"\n") for line in f)
+    except FileNotFoundError:
+        return 0
+
+
+def _running_prompts(lines: list[RunningLine]) -> dict[int, dict]:
+    """{seq: prompt dict} of the running list."""
+    heads: dict[int, dict] = {}
+    events: dict[int, dict[int, dict]] = {}
+    for line in lines:
+        if line.i < 0:
+            heads[line.seq] = line.prompt or {}
+        elif line.event is not None:
+            events.setdefault(line.seq, {})[line.i] = line.event
+    return {seq: {"seq": seq, **head, "events": [e for _, e in sorted(events.get(seq, {}).items())]}
+            for seq, head in heads.items()}
 
 
 def _migrate(root: str, session_id: str, meta: dict) -> dict:

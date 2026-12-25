@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-from agent.infra.mrgr_cli import main
+import time
+
+_started_ns = time.time_ns()  # before the imports: mrgr-agent starts the command's trace here (cli.startup_ms)
+
+import sys  # noqa: E402
+
+from agent.infra.mrgr_cli import client  # noqa: E402
+
+
+def _run_quick() -> bool:
+    try:
+        from agent.infra.mrgr_cli import quick
+    except Exception:  # a broken quick way must not take the full client with it
+        return False
+    return quick.run(sys.argv[1:])
+
 
 if __name__ == "__main__":
-    main()
+    client.started_ns = _started_ns
+    if not _run_quick():
+        from agent.infra.mrgr_cli.main import main
+        main()

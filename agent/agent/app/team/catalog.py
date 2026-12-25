@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from common import Observable, ObservableRoot
 from agent.app.agent import prompts
-from . import settings_decl, storage
+from . import knowledge_file, settings_decl, storage
 from agent.shared.exposure import ui_exposed
 
 logger = logging.getLogger(__name__)
@@ -144,7 +144,7 @@ class TeamCatalog(ObservableRoot):
         else:
             values = dict(team.settings)
             stored = None if value is None else settings_decl.validate(key, value)
-            if stored is None or stored == decl.default:
+            if stored is None or (stored == decl.default and not decl.follows):
                 values.pop(key, None)
             else:
                 values[key] = stored
@@ -187,15 +187,30 @@ class TeamCatalog(ObservableRoot):
 
     @ui_exposed
     def setting_value(self, team_id: str, key: str, member_id: Optional[str] = None):
-        """The value in effect: the member's override, else the team's value, else the default."""
+        """The value in effect: the member's override, else the team's value, else the same of the
+        setting it follows, else the default."""
         decl = settings_decl.setting(key)
         try:
             team = self.team(team_id)
         except ValueError:
             return decl.default
-        if member_id and key in (team.member_overrides.get(member_id) or {}):
-            return team.member_overrides[member_id][key]
-        return team.settings.get(key, decl.default)
+        mine = team.member_overrides.get(member_id) or {}
+        for k in filter(None, (key, decl.follows)):
+            if k in mine or k in team.settings:
+                return mine.get(k, team.settings.get(k))
+        return decl.default
+
+    # -- built-in knowledge files (knowledge_file.py) ---------------------------------------
+
+    @ui_exposed
+    async def kb_files(self) -> list[dict]:
+        """The built-in knowledge files a new member can start with: [{"id", "name"}]."""
+        return await asyncio.to_thread(knowledge_file.builtin_files)
+
+    @ui_exposed
+    async def kb_file(self, file_id: str) -> str:
+        """The text of a built-in knowledge file."""
+        return await asyncio.to_thread(knowledge_file.builtin_text, file_id)
 
     # -- lookups -------------------------------------------------------------------------
 
@@ -297,11 +312,26 @@ class TeamCatalog(ObservableRoot):
     # -- members -------------------------------------------------------------------------
 
     @ui_exposed
-    async def add_member(self, team_id: str, name: str) -> TeamMember:
+    async def add_member(self, team_id: str, name: str, role: str = "", kb: str = "") -> TeamMember:
+        """`kb`: the text of a knowledge file (knowledge_file.py). The member starts with it in every
+        project of the team. A file that can't be read is an error, and no member is added."""
         team = self.team(team_id)
-        member = TeamMember(id=uuid.uuid4().hex[:12], name=(name or "").strip() or "New member")
-        team.members = [*team.members, member]
-        await self._persist()
+        for field, value in (("name", name), ("role", role), ("kb", kb)):
+            if not isinstance(value or "", str):
+                raise ValueError(f"{field} must be text")
+        if kb:
+            await asyncio.to_thread(knowledge_file.read, kb)
+        member = TeamMember(id=uuid.uuid4().hex[:12], name=(name or "").strip() or "New member", role=(role or "").strip())
+        path = storage.member_knowledge_file(team_id, member.id)
+        try:
+            if kb:
+                await asyncio.to_thread(storage.write_text, path, kb)
+            team.members = [*team.members, member]
+            await self._persist()
+        except BaseException:
+            team.members = [m for m in team.members if m.id != member.id]
+            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+            raise
         return member
 
     @ui_exposed
@@ -393,7 +423,8 @@ class TeamCatalog(ObservableRoot):
             await self._persist()
 
     async def _copy_member_into(self, src: Team, member: TeamMember, target: Team) -> TeamMember:
-        """A copy of the member in target, with its templates and its setting overrides.
+        """A copy of the member in target, with its templates, its setting overrides and the knowledge
+        file it was added with.
         Inside the same team: named '<name> copy' and placed right below the original;
         in another team: the same name unless taken, placed at the end."""
         src_team_id = src.id
@@ -411,6 +442,8 @@ class TeamCatalog(ObservableRoot):
             target.member_overrides = {**target.member_overrides, copy.id: dict(src.member_overrides[member.id])}
         await asyncio.to_thread(_copy_dir, storage.member_templates_dir(src_team_id, member.id),
                                 storage.member_templates_dir(target.id, copy.id))
+        await asyncio.to_thread(_copy_file, storage.member_knowledge_file(src_team_id, member.id),
+                                storage.member_knowledge_file(target.id, copy.id))
         return copy
 
     # -- templates -----------------------------------------------------------------------
@@ -458,6 +491,12 @@ def _copy_name(name: str, taken: set[str]) -> str:
     while candidate.lower() in taken:
         candidate, n = f"{name} copy {n}", n + 1
     return candidate
+
+
+def _copy_file(src: str, dst: str) -> None:
+    if os.path.isfile(src):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
 
 
 def _copy_dir(src: str, dst: str) -> None:

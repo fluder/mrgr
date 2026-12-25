@@ -25,6 +25,7 @@ from . import message_log, note_sections, project_links as project_links_module,
 from .catalog import TeamCatalog
 from .project_links import LinkableProject, ProjectLink, contact_of, linkable_project
 from .knowledge import KbChange, KbEntry, KnowledgeOps
+from .knowledge_import import KnowledgeImportOps
 from .reminders import Reminder, ReminderChange, ReminderOps, item_event
 from .tasks import TaskOps, TeamTask
 from .doers import DoerOps, QueueItem
@@ -55,9 +56,11 @@ _TAIL = 50
 
 def in_member_chat(m: "TeamMessage", member_id: str) -> bool:
     """Whether the message shows in the user's chat with this member (direct messages both ways,
-    system messages about it, Telegram people and linked projects talking to it). Task events the user caused go to
-    the member only, not back to the user."""
-    return ((m.sender == USER and m.recipient == member_id and m.kind != "task_event") or (m.sender == member_id and m.recipient == USER)
+    system messages about it, Telegram people and linked projects talking to it). Task events and review copies are
+    not shown there, whoever sent them: the member still gets them."""
+    if m.kind in ("task_event", "review"):
+        return False
+    return ((m.sender == USER and m.recipient == member_id) or (m.sender == member_id and m.recipient == USER)
             or (m.sender == SYSTEM and member_id in m.about)
             or (m.sender.startswith((TG, PROJECT)) and m.recipient == member_id)
             or (m.sender == member_id and m.recipient.startswith((TG, PROJECT))))
@@ -203,7 +206,7 @@ class _Runtime:
         self.drafts: dict = {}            # party -> _Draft: its first message of the turn to them, held
         self.cleared: set = set()         # parties its messages go to directly this turn (draft sent)
         self.owed: dict = {}              # party -> ids of the messages it got from them, not answered yet
-        self.acked: set = set()           # ids of delivered messages it marked handled (`msg ack`)
+        self.acked: set = set()           # ids of delivered messages it marked handled (`msg ack`, `msg react`)
         self.reminded: set = set()        # draft / message ids its one send reminder named already
         self.rotate_phase: Optional[str] = None   # None | "requested" | "noting"
         self.last_batch: set = set()      # ids of the messages in the request in flight
@@ -230,7 +233,7 @@ async def _no_worktree(container) -> None:
     return None
 
 
-class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, TelegramOps, ProjectMessageOps, Observable):
+class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOps, TimerOps, TelegramOps, ProjectMessageOps, Observable):
     team_id: Optional[str] = None
     team_name: str = ""
     branch: Optional[str] = None
@@ -265,12 +268,14 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
     _msg_lock: Any = PrivateAttr(default=None)
     _persist_lock: Any = PrivateAttr(default_factory=asyncio.Lock)
     _project_lock: Any = PrivateAttr(default=None)           # one send to a linked project at a time: keeps their order
+    _store_lock: Any = PrivateAttr(default=None)  # one save of knowledge and reminders at a time, the newest state last
     _log_lines: int = PrivateAttr(default=0)
     _project: Any = PrivateAttr(default=None)
     _root: str = PrivateAttr(default="")
     _off: set = PrivateAttr(default_factory=set)
     _sessions: dict = PrivateAttr(default_factory=dict)       # member_id -> session id
     _runtime: dict = PrivateAttr(default_factory=dict)        # member_id -> _Runtime
+    _starting: dict = PrivateAttr(default_factory=dict)       # member_id -> task: its starting knowledge (once per run)
     _active: dict = PrivateAttr(default_factory=dict)         # member_id -> active task id
     _pairs: dict = PrivateAttr(default_factory=dict)          # frozenset({a, b}) -> count
     _container: Any = PrivateAttr(default=None)
@@ -319,8 +324,11 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         except Exception:
             team.settings = TeamSettings()
         team._msg_lock, team._project_lock = asyncio.Lock(), asyncio.Lock()
+        team._store_lock = asyncio.Lock()
         msgs, team._log_lines = await asyncio.to_thread(message_log.load, team._root)
-        for m in msgs:
+        for i, m in enumerate(msgs):
+            if i % 250 == 0:
+                await asyncio.sleep(0)  # not all in one piece on the event loop
             try:
                 team._remember(TeamMessage(**m))
             except Exception:
@@ -331,7 +339,6 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         await team._load_timers()
         await team._load_queue()
         team.usage = await asyncio.to_thread(team._load_usage)
-        await team._budget_check()
         team._refresh_members()
         team._refresh_links()
         _catalog_listeners.append(team._refresh_members)
@@ -358,6 +365,9 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 team._kick(pm.member_id)
         team._restore_doers()
         team._arm_timers()
+        # Last: a notice due now needs the members and their sessions. It sets the budget before it first
+        # yields, so the deliveries started above already see it.
+        await team._budget_check()
         return team
 
     @property
@@ -714,7 +724,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         UI: the user's, on any message. From the CLI (`mrgr msg react`): the calling
         member's (taken from the CLI connection), on a message it sent or got. Added by the user (or
         a Telegram person), it wakes the members of the message; a member's reaction never wakes
-        anyone: they see it with their next delivery."""
+        anyone: they see it with their next delivery. On a message it got it counts as `ack` (taking
+        it off again doesn't undo that), unless Telegram was to show it and didn't."""
         from agent.app.deployment.deploy_caller import _caller_session_id
         caller = _caller_session_id.get()
         by = USER
@@ -734,12 +745,18 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             raise ValueError(f"no message {msg_id!r} to react to")
         mine = await self._toggle_reaction(by, msg, emoji)
         done = f"{'removed' if mine else 'reacted'} {emoji} {'from' if mine else 'to'} message {msg.id}"
+        shown = True
         if by != USER and (msg.sender.startswith(TG) or msg.recipient.startswith(TG)):
-            await self._tg_react(by, msg)
-            if not mine and tg_emoji(emoji) != emoji.replace("\ufe0f", ""):
+            shown = await self._tg_react(by, msg)
+            if not mine and not shown:
+                done += " (not shown in Telegram: the message still needs an answer or `mrgr msg ack`)"
+            elif not mine and tg_emoji(emoji) != emoji.replace("\ufe0f", ""):
                 done += f" (in Telegram {tg_emoji(emoji)}: {emoji} is not a Telegram reaction)"
         if by != USER and (is_project(msg.sender) or is_project(msg.recipient)):
             done += " (seen in this project only)"
+        if (not mine and shown and msg.recipient == by and msg.kind == "message" and msg.sender != SYSTEM
+                and msg.state not in ("held", "dropped")):
+            await self.ack(by, msg.id)
         return done
 
     async def _toggle_reaction(self, by: str, msg: TeamMessage, emoji: str) -> bool:
@@ -777,10 +794,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
 
     async def _react_silent_acks(self, member_id: str) -> None:
         """At its turn end: each message from the user or a Telegram person it acked gets its ✅,
-        unless it wrote to that person after the message came (then the reply says it)."""
+        unless it reacted to it or wrote to that person after the message came (then that says it)."""
         for msg_id in self._rt(member_id).acked:
             msg = self._msgs.get(msg_id)
-            if msg is None or not is_human(msg.sender) or any(r.by == member_id and r.emoji == ACK_EMOJI for r in msg.reactions):
+            if msg is None or not is_human(msg.sender) or any(r.by == member_id for r in msg.reactions):
                 continue
             if any(m.sender == member_id and m.recipient == msg.sender and m.at >= msg.at for m in self._msgs.values()):
                 continue
@@ -913,6 +930,9 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         contact = contact_of(team, self._off, self.picked_contact)
         self.contact = contact.id if contact else None
         self._move_to_contact()
+        for pm in members:
+            if pm.member_id not in self._starting:
+                self._starting[pm.member_id] = self.create_task(self._start_knowledge(pm.member_id))
         if set(existing) != {m.member_id for m in members}:
             self._ui_messages()  # the UI's share is per member chat
         self._timers_view()
@@ -951,7 +971,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 inbox[m.recipient] = inbox.get(m.recipient, 0) + 1
             if m.recipient == USER and not m.read:
                 for member_id in {m.sender, *m.about}:
-                    unread[member_id] = unread.get(member_id, 0) + 1
+                    if in_member_chat(m, member_id):
+                        unread[member_id] = unread.get(member_id, 0) + 1
         for pm in self.members:
             pm.inbox = inbox.get(pm.member_id, 0)
             pm.unread = unread.get(pm.member_id, 0)
@@ -1204,9 +1225,11 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             rt.retries = 0
         rt.last_batch = set()
         # Its final text goes to nobody: only `mrgr msg send` reaches people.
-        if rt.soft and not interrupted:
+        if rt.soft and not interrupted and rt.rotate_phase != "noting":
             rt.soft = rt.interrupting = False  # it ended before the cancel landed
-        rt.owed = {p: ids for p, ids in rt.owed.items() if p not in rt.sent_to and not ids & rt.acked}
+        elif rt.interrupting and interrupted and not failure and not self._interrupt_due(member_id):
+            rt.soft = True  # what it was interrupted for is handled meanwhile: it goes on with its work
+        rt.owed = {p: ids - rt.acked for p, ids in rt.owed.items() if p not in rt.sent_to and ids - rt.acked}
         if interrupted and not failure:
             pass  # its drafts and the people it owes an answer carry over to the continued turn
         elif not failure and await self._send_reminder(member_id, session):
@@ -1238,7 +1261,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
 
         if rt.soft or any(m.id not in rt.quiet for m in self._queued(member_id)):
             await self._deliver(member_id)
+            if not session.is_streaming and not rt.delivering:
+                rt.interrupting = False  # no turn started
             return
+        rt.interrupting = False
         if self._idle_prompt_due(member_id):
             # Debounced: sent only if the member is still idle with an empty inbox after
             # idle_prompt_minutes; a delivery in between cancels it (_deliver).
@@ -1332,7 +1358,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             if note:
                 block += f"\nReminder ({ev}): {note}"
             blocks.append(block)
-        return ("\n\n".join(blocks) + "\n\n(Reply to the sender, or `mrgr msg ack <id>` if handled; "
+        return ("\n\n".join(blocks) + "\n\n(Reply to the sender, or `mrgr msg react <id> <emoji>` / `mrgr msg ack <id>` if handled; "
                 "otherwise you get it again after this turn.)")
 
     def _steer_soon(self, member_id: str, session: AgentSession) -> None:
@@ -1371,6 +1397,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 await session.interrupt()
                 return
         except Exception:
+            rt.soft = rt.interrupting = False
             logger.warning("team: soft steering %s failed", member_id, exc_info=True)
 
     @staticmethod
@@ -1550,9 +1577,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         except Exception:
             logger.debug("team: notification failed", exc_info=True)
 
-    async def _send_system_message(self, member_id: str, text: str) -> None:
-        """Send a mrgr system message to a member and wake them if idle (private: not reachable over RPC)."""
-        await self._add(sender=SYSTEM, recipient=member_id, text=text)
+    async def _send_system_message(self, member_id: str, text: str, about: Optional[list[str]] = None) -> None:
+        """Send a mrgr system message to a member and wake them if idle (private: not reachable over RPC).
+        It shows only in the chats of the members in `about`."""
+        await self._add(sender=SYSTEM, recipient=member_id, text=text, about=about)
         self._kick(member_id)
 
     # -- scheduler -----------------------------------------------------------------------
@@ -1612,13 +1640,14 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 # Delivered at its turn end; the user, Telegram people and --urgent end the turn now
                 # (not while it writes its note before a restart).
                 if (not rt.interrupt_pending and not rt.interrupting and rt.rotate_phase != "noting"
-                        and any(is_human(m.sender) or m.urgent for m in queued)):
+                        and self._interrupt_due(member_id)):
                     rt.interrupt_pending = True
                     self.create_task(self._interrupt_when_safe(member_id, session))
                 elif not rt.interrupt_pending and not rt.interrupting:
                     self._steer_soon(member_id, session)
                 return
             try:
+                await asyncio.shield(self._starting[member_id])  # the seed holds what the member starts with
                 session = await self._ensure_session(pm)
                 await session._get_infra_session()  # the agent process runs: its generation is known
             except Exception as e:
@@ -1710,6 +1739,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             rt.delivering = False
 
 
+    def _interrupt_due(self, member_id: str) -> bool:
+        """The user, a Telegram person or an --urgent message waits: they end the turn now."""
+        return any(is_human(m.sender) or m.urgent for m in self._queued(member_id))
+
     async def _interrupt_when_safe(self, member_id: str, session: AgentSession) -> None:
         """Interrupt the member's turn, but not in the middle of a tool call (a command or an edit
         cut off half-way): wait until none runs. If the turn ends first, it isn't interrupted."""
@@ -1719,13 +1752,17 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             for waited in range(wait + 1):
                 if not session.is_streaming:
                     return
+                if not self._interrupt_due(member_id):  # handled meanwhile: the turn goes on
+                    self._kick(member_id)  # others may wait for a soft steer
+                    return
                 if not self._tool_running(session) or waited == wait:
-                    rt.interrupting = True
+                    rt.interrupting = not session._interrupted  # stopped by the user already: stays a stop
                     self._log(member_id, "interrupt", waited=waited)
                     await session.interrupt()
                     return
                 await asyncio.sleep(1)
         except Exception:
+            rt.interrupting = False
             logger.warning("team: interrupting %s failed", member_id, exc_info=True)
         finally:
             rt.interrupt_pending = False
@@ -1856,6 +1893,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
         pm = self._member(member_id)
         rt = self._rt(member_id)
         rt.rotate_phase = "noting"
+        rt.interrupting = False
         text = self._render_for(member_id, "note_request.md.j2", member=self._ctx(pm)["member"], reason=reason)
         self._log(member_id, "rotate_requested", reason=reason)
         self._guard(member_id, "note_request", len(text))
@@ -1944,7 +1982,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
                 await self._add(SYSTEM, USER, text, read=False)
                 self._notify_budget(text)
                 for member_id in self._budget_notify():
-                    await self._send_system_message(member_id, text)
+                    await self._send_system_message(member_id, text, about=[member_id])
             if noted:
                 await self._save_usage()
             free = {m.id for m in self._open_messages() if m.state == "paused" and not paused(st, m.sender)}
@@ -1960,9 +1998,14 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, ReminderOps, TimerOps, Telegra
             logger.warning("team: budget check failed", exc_info=True)
 
     def _budget_notify(self) -> list[str]:
+        """The members of the `notify` setting; without any, the member "lead", else the first one that is on."""
         ids = {pm.member_id for pm in self.members}
-        wanted = self.settings.budget.notify or ["lead"]
-        return [m for m in wanted if m in ids]
+        wanted = [m for m in self.settings.budget.notify if m in ids]
+        if wanted:
+            return wanted
+        if "lead" in ids:
+            return ["lead"]
+        return [pm.member_id for pm in self.members if pm.on][:1]
 
     async def _budget_wake(self, delay: float) -> None:
         try:

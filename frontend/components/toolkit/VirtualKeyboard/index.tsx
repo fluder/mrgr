@@ -1,10 +1,16 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { container } from "@/utils/mobx";
 import { VirtualKeyboardStore } from "./store";
 import { CursorDisplay } from "@/components/toolkit/CursorDisplay";
 import { setKeyboardTop } from "./overlay";
 import "./s.virtual_keyboard.css";
 
+
+// Enter closes the keyboard before the browser dispatches the tap's click, which would then hit whatever was under
+// the key. Cancelling touchstart means no click is made for this touch at all; pointer events still arrive.
+function cancelEnterClick(e: TouchEvent) {
+    if ((e.target as Element).closest(".vkb__key--enter")) e.preventDefault();
+}
 
 export const VirtualKeyboard = container((props: {
     store: VirtualKeyboardStore;
@@ -34,13 +40,12 @@ export const VirtualKeyboard = container((props: {
     lines?: number;
 }) => {
     const store = props.store;
-    const rootRef = useRef<HTMLDivElement>(null);
-    // The click-swallowing listener armed by Enter; dropped when the keyboard hides or unmounts.
-    const swallowRef = useRef<((ev: Event) => void) | null>(null);
-    useEffect(() => () => {
-        if (swallowRef.current) document.removeEventListener("click", swallowRef.current, true);
-        swallowRef.current = null;
-    }, [store.visible]);
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    // Native listener: React registers touchstart as passive, where preventDefault is ignored.
+    const setRoot = useCallback((el: HTMLDivElement | null) => {
+        rootRef.current = el;
+        el?.addEventListener("touchstart", cancelEnterClick, { passive: false });
+    }, []);
 
     // Notify parent of keyboard height so the editor can resize to avoid overlap.
     useEffect(() => {
@@ -94,7 +99,7 @@ export const VirtualKeyboard = container((props: {
 
     return (
         <div
-            ref={rootRef}
+            ref={setRoot}
             className={"vkb" + (store.collapsed ? " vkb--collapsed" : "")}
             onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
         >
@@ -142,19 +147,7 @@ export const VirtualKeyboard = container((props: {
                             onPointerUp={(e) => {
                                 (e.currentTarget as HTMLElement).classList.remove("vkb__key--pressed");
                                 store.stopRepeat();
-                                if (key === "Enter") {
-                                    // Swallow the click that follows this pointerUp so it doesn't
-                                    // fall through to elements exposed when the keyboard closes.
-                                    const swallow = (ev: Event) => {
-                                        ev.stopPropagation();
-                                        ev.preventDefault();
-                                        document.removeEventListener("click", swallow, true);
-                                        swallowRef.current = null;
-                                    };
-                                    swallowRef.current = swallow;
-                                    document.addEventListener("click", swallow, true);
-                                    store.handleKey(key);
-                                }
+                                if (key === "Enter") store.handleKey(key);
                             }}
                             onPointerLeave={(e) => { (e.currentTarget as HTMLElement).classList.remove("vkb__key--pressed"); store.stopRepeat(); }}
                             onPointerCancel={(e) => { (e.currentTarget as HTMLElement).classList.remove("vkb__key--pressed"); store.stopRepeat(); }}

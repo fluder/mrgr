@@ -5,6 +5,7 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { unsavedGuard, useUnsavedChanges } from "@/components/toolkit/UnsavedGuard";
 import { AgentPaneStore } from "../store";
 import { MemberReminders } from "./MemberReminders";
+import { KbTransfer } from "./c.KbTransfer";
 import type { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
 import type { KbEntryData } from "@/app_store/agent/KbEntry.generated";
 import { t } from "@/i18n";
@@ -60,6 +61,7 @@ export const MemberKnowledge = observer(function MemberKnowledge(props: { store:
     const isolation = member.memory_isolation;
     return (
         <div className="member_knowledge" data-testid="member-knowledge">
+            <div className="member_knowledge__heading">{t("team_knowledge")}</div>
             {isolation && (
                 <div className={`member_knowledge__isolation member_knowledge__isolation--${isolation}`} data-testid="member-isolation">
                     {t(`team_isolation_${isolation}` as any)}
@@ -71,20 +73,23 @@ export const MemberKnowledge = observer(function MemberKnowledge(props: { store:
                     <ul>{member.memory_hidden.map(p => <li key={p}><code>{p}</code></li>)}</ul>
                 </details>
             )}
-            {allEntries.length > 0 && (
-                <div className="member_knowledge__search">
-                    <TextInput className="teams_settings__input member_knowledge__search_input" testId="kb-search"
-                           placeholder={t("team_kb_search_placeholder")} value={query} onChange={setQuery} />
-                    {q && <span className="member_knowledge__search_count" data-testid="kb-search-count">
-                        {t("team_kb_search_count").replace("{n}", String(entries.length)).replace("{total}", String(allEntries.length))}
-                    </span>}
-                    {query && (
-                        <Clickable onClick={() => setQuery("")}>
-                            <button className="member_knowledge__search_clear" title={t("team_kb_search_clear")} data-testid="kb-search-clear">×</button>
-                        </Clickable>
-                    )}
-                </div>
-            )}
+            <div className="member_knowledge__search">
+                {allEntries.length > 0 && (
+                    <>
+                        <TextInput className="teams_settings__input member_knowledge__search_input" testId="kb-search"
+                               placeholder={t("team_kb_search_placeholder")} value={query} onChange={setQuery} />
+                        {q && <span className="member_knowledge__search_count" data-testid="kb-search-count">
+                            {t("team_kb_search_count").replace("{n}", String(entries.length)).replace("{total}", String(allEntries.length))}
+                        </span>}
+                        {query && (
+                            <Clickable onClick={() => setQuery("")}>
+                                <button className="member_knowledge__search_clear" title={t("team_kb_search_clear")} data-testid="kb-search-clear">×</button>
+                            </Clickable>
+                        )}
+                    </>
+                )}
+                <KbTransfer key={id} team={team} member={member} />
+            </div>
             {q && entries.length === 0 && <div className="member_chat__empty">{t("team_kb_search_none")}</div>}
             {KINDS.map(k => {
                 const list = entries.filter(e => e.kind === k);

@@ -4,7 +4,7 @@ from enum import StrEnum
 from uuid import uuid4
 
 from common import Observable
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from .attachment import Attachment
 from .context_ref import ContextRef
@@ -80,3 +80,12 @@ class PromptEvent(Observable):
     # changes; None on a notice outside a turn, which is not saved.
     n: Optional[int] = None
     event_datetime: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+    # (set, place): every write to a field adds place to the set, for whoever saves the events. Assign
+    # tool_input as a whole: a change inside it is not noted.
+    _noted: Optional[tuple] = PrivateAttr(default=None)
+
+    def _register_dirty(self) -> None:
+        if self._noted is not None:
+            self._noted[0].add(self._noted[1])
+        super()._register_dirty()

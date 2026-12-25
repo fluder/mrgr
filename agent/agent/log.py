@@ -10,6 +10,8 @@ import os
 import traceback
 from collections.abc import Sequence
 
+from common.tracing import limited_text, without_parsed_content
+
 ALL_ASPECTS = (
     "claude",
     "git",
@@ -71,6 +73,22 @@ def error_origin(error: BaseException) -> str:
     """Type of the error and the innermost places it went through, without its text (it may hold an address or a token)."""
     places = [f"{os.path.basename(f.filename)}:{f.lineno}" for f in traceback.extract_tb(error.__traceback__)[-3:]]
     return f"{type(error).__name__} at {' > '.join(places)}"
+
+
+class SafeFormatter(logging.Formatter):
+    """Leaves out what a logged error quotes of the content it failed to parse (see without_parsed_content),
+    for an error given as an argument or as exc_info, not for one inside a dict or list. Cuts a very long line."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        try:
+            text = super().format(record)
+        except Exception as broken:  # an argument that can't be printed
+            return (f"{self.formatTime(record)} {record.levelname} [{record.name}] [{record.filename}:{record.lineno}] "
+                    f"log line can't be printed: {type(broken).__name__}")
+        for error in (*(record.args or ()), record.exc_info[1] if record.exc_info else None):
+            if isinstance(error, BaseException):
+                text = without_parsed_content(text, error)
+        return limited_text(text)
 
 
 def aspect_logger_config(

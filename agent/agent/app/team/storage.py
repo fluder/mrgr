@@ -9,6 +9,7 @@ reachable from an agent's sandbox (agents change it only through the `mrgr` CLI)
         templates/                                  template overrides, all teams
         teams/<team-id>/templates/                  template overrides, one team
         teams/<team-id>/members/<member-id>/templates/   template overrides, one member
+        teams/<team-id>/members/<member-id>/knowledge.yaml   what it starts with in each project
     <local_storage>/<project hash>/team/
         project_team.json                           team, members off, contact, branch, settings, sessions
         inbox.jsonl                                 every message of the project's team
@@ -63,6 +64,11 @@ def member_templates_dir(team_id: str, member_id: str) -> str:
     return os.path.join(global_root(), "teams", safe_id(team_id), "members", safe_id(member_id), "templates")
 
 
+def member_knowledge_file(team_id: str, member_id: str) -> str:
+    """The knowledge file a member was added with: each project starts the member with it."""
+    return os.path.join(os.path.dirname(member_templates_dir(team_id, member_id)), "knowledge.yaml")
+
+
 def project_root(location: str) -> str:
     # Same hashing as get_local_storage_sandbox_engine: next to the project's agent sessions.
     project_hash = hashlib.sha256(location.encode()).hexdigest()[:16]
@@ -80,9 +86,31 @@ def read_json(path: str, default: Any) -> Any:
 def write_json(path: str, data: Any) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
+    with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+
+
+def write_json_all(files: dict[str, Any]) -> None:
+    """Write several files (path -> data), all or none: an error leaves every file as it was."""
+    ready: list[tuple[str, str]] = []
+    old: dict[str, str | None] = {}
+    try:
+        for path, data in files.items():
+            new = f"{path}.new"
+            ready.append((new, path))
+            write_json(new, data)
+        for new, path in ready:
+            before = read_text(path) if os.path.exists(path) else None
+            os.replace(new, path)
+            old[path] = before
+    except BaseException:
+        for path, text in old.items():
+            os.remove(path) if text is None else write_text(path, text)
+        for new, _ in ready:
+            if os.path.exists(new):
+                os.remove(new)
+        raise
 
 
 def read_text(path: str) -> str:
@@ -103,7 +131,7 @@ def write_text(path: str, text: str) -> None:
 
 def append_jsonl(path: str, record: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
+    with open(path, "a", encoding="utf-8", errors="replace") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 

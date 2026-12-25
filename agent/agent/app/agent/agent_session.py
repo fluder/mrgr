@@ -1,12 +1,13 @@
 # TODO: needs refactoring
 import asyncio
+import itertools
 import json
 import logging
 import os
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Iterable, Optional
 
 from common import Observable
 from pydantic import BaseModel, Field, PrivateAttr
@@ -15,6 +16,7 @@ from agent.app.harness import harness_catalog
 from agent.app.jails import jails
 from agent.infra.engines.agent.acp import registry as acp_registry
 from agent.infra.engines.agent.acp import mrgr_allow
+from agent.infra.engines import jail as jail_engines
 from agent.infra.engines.agent.acp.acp import AcpAgentEngine
 from agent.shared.interfaces.agent_engine import ContextUsageChanged, EngineCrashed, EngineNotice, EngineOptions, IAgentEngine, OptionsChanged, SelfStartedTurn, ToolCallFinished
 from . import history_store, prompts
@@ -22,6 +24,7 @@ from agent.app import attachments as attachments_store
 from agent.shared.types import AgentOption, Attachment, ContextRef, ContextRefType, IncomingItem, PromptEvent, PromptEventType
 from agent.shared.types.repository import ConflictMarkersError, SyncConflictError
 from agent.utils import error_text, is_auth_error
+from agent.infra.engines.kv import KVStorageEngine, get_file_kv_storage_engine
 from agent.infra.logging import status_log
 from agent.shared.exposure import ui_exposed
 
@@ -48,6 +51,13 @@ class Prompt(Observable):
     incoming: list[IncomingItem] = Field(default_factory=list)
 
     _seq: int = PrivateAttr(default=0)  # its number in the session's log (history_store)
+    # While it is not in the log yet: the places of the events that changed since the last save, the
+    # JSON of those dumped so far, the JSON of its other fields as saved, and the ids of the waiting
+    # messages it was made of.
+    _unsaved: set[int] = PrivateAttr(default_factory=set)
+    _texts: dict[int, str] = PrivateAttr(default_factory=dict)
+    _saved_head: str = PrivateAttr(default="")
+    _took: list[str] = PrivateAttr(default_factory=list)
 
     @ui_exposed
     def user_item(self) -> PromptEvent:
@@ -61,6 +71,8 @@ class Prompt(Observable):
         if event.type not in (PromptEventType.PROGRESS, PromptEventType.USER) or event.source == "steer":
             self.events.append(event)
             event.n = self._seq * history_store.PROMPT_STEP + len(self.events)
+            event._noted = (self._unsaved, len(self.events) - 1)
+            self._unsaved.add(len(self.events) - 1)
 
     def number(self, seq: int) -> None:
         """Number a prompt read from disk and its events (n is not saved: it is their place)."""
@@ -71,6 +83,28 @@ class Prompt(Observable):
     def items(self) -> list[PromptEvent]:
         """The prompt's timeline items, oldest first."""
         return [self.user_item(), *(e for e in self.events if e.type not in _NOT_SHOWN)]
+
+    def dump_events(self, places: Iterable[int]) -> set[int]:
+        """Dump the events at places as they are now; from here on their changes are noted anew."""
+        places = set(places)
+        self._unsaved -= places
+        for i in places:
+            self._texts[i] = json.dumps(_stored(self.events[i].model_dump(mode="json")), ensure_ascii=False)
+        return places
+
+    def dump_head(self) -> str:
+        return json.dumps(_stored(self.model_dump(mode="json", exclude={"events"})), ensure_ascii=False)
+
+    def log_line(self, seq: int) -> list[str]:
+        """Its line in the log, in pieces: put together from the dumped events."""
+        out = [f'{{"seq": {seq}, ', self.dump_head()[1:-1], ', "events": [']
+        for i in range(len(self.events)):
+            out += [", ", self._texts[i]] if i else [self._texts[i]]
+        return [*out, "]}"]
+
+
+def _stored(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k not in ("_entity_class_name", "n")}  # n: see Prompt.number
 
 
 def _plain(item: PromptEvent) -> dict:
@@ -173,6 +207,10 @@ class AgentSession(Observable):
     _done_count: int = PrivateAttr(default=0)
     _saved: int = PrivateAttr(default=0)
     _persist_lock: asyncio.Lock = PrivateAttr(default_factory=asyncio.Lock)
+    _saved_meta: str = PrivateAttr(default="")  # the meta file's text, written only when it changed
+    _running_left: bool = PrivateAttr(default=True)  # the running list may exist (a crash can leave it)
+    _keep_running: bool = PrivateAttr(default=False)  # not all of the running list was read: put it aside
+    _deleted: bool = PrivateAttr(default=False)  # delete_files() ran: nothing is saved any more
     # Set once the history is in (at once unless loaded=False): saving waits for it, so the log's
     # seq numbers and done_count stay right.
     _history_ready: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
@@ -247,6 +285,10 @@ class AgentSession(Observable):
             self._history_ready.set()
 
     @property
+    def _kv(self) -> KVStorageEngine:
+        return get_file_kv_storage_engine(self._storage_session._engine.cwd, private=True)
+
+    @property
     def prompts(self) -> list[Prompt]:
         """The session's newest prompts (server-only; the UI sees flat_history): those loaded
         from disk (at least HISTORY_SHOWN timeline items) and every prompt since."""
@@ -300,6 +342,7 @@ class AgentSession(Observable):
     def history_failed(self) -> None:
         """Reading the history in the background failed: show the session without it (new prompts
         are still saved after the log's done_count from the meta file)."""
+        self._keep_running = True
         self.loaded = True
         self._history_ready.set()
 
@@ -351,9 +394,18 @@ class AgentSession(Observable):
         self.loaded = True
         self._history_ready.set()
 
+    async def delete_files(self) -> None:
+        """Delete what is stored of the session; a save under way ends first, a later one does nothing."""
+        async with self._persist_lock:
+            self._deleted = True
+            await self._kv.delete_list(history_store.running_key(self.id))
+            await asyncio.to_thread(history_store.remove, self._storage_session._engine.cwd, self.id)
+
     @ui_exposed
     def start_in_background(self) -> None:
         if self.tab_settings.backend:
+            # Set here, not only in the task: the client must not see the empty lists as the answer.
+            self.options_loading = True
             self._start_task = self.create_task(self._execute_engine())
 
     @ui_exposed
@@ -396,6 +448,7 @@ class AgentSession(Observable):
                 raise RuntimeError("Can't switch backend while the agent is running.")
             # Model/effort ids are backend-specific; carrying them over would just be rejected.
             model = effort = None
+            self.options_loading = True  # before the new backend is seen, see start_in_background
         self.tab_settings = TabSettings(
             model=model or None,
             effort=effort or None,
@@ -485,36 +538,30 @@ class AgentSession(Observable):
         return found[:count]
 
     async def _persist(self) -> None:
+        """Save what changed since the last save. A task of its own: a cancelled caller doesn't stop it halfway."""
         await self._history_ready.wait()
-        try:
-            async with self._persist_lock:
-                await self._persist_locked()
-        except Exception:
-            logger.warning("Failed to persist agent session %s", self.id, exc_info=True)
+        await asyncio.shield(asyncio.create_task(self._save()))
 
-    async def _persist_locked(self) -> None:
-        def _strip(d: dict) -> dict:
-            return {k: v for k, v in d.items() if k not in ("_entity_class_name", "n")}  # n: see Prompt.number
+    async def _save(self) -> None:
+        async with self._persist_lock:
+            if self._deleted:
+                return
+            try:
+                if self._keep_running:  # before a new prompt writes there: it can have the same number
+                    await self._save_locked(aside=True)
+                await self._save_locked()
+            except Exception:
+                logger.warning("Failed to persist agent session %s", self.id, exc_info=True)
 
-        def _dump(p: Prompt) -> dict:
-            pd = _strip(p.model_dump(mode="json"))
-            pd["events"] = [_strip(e) for e in pd.get("events", [])]
-            return pd
-
-        # Finished prompts go to the log once, in order; the running one stays in the meta file.
-        done_lines = []
-        seq = self._done_count
-        saved = self._saved
-        while saved < len(self._prompts) and not self._prompts[saved].in_progress:
-            done_lines.append({"seq": seq, **_dump(self._prompts[saved])})
-            seq += 1
-            saved += 1
-        current = None
-        if saved < len(self._prompts):
-            current = {"seq": seq, **_dump(self._prompts[saved])}
-
+    async def _save_locked(self, aside: bool = False) -> None:
+        """aside: only the prompts that are over, then the running list is put aside, not deleted."""
+        # The prompts and the settings as they are at one moment: a waiting message is in one of them.
+        running = history_store.running_key(self.id)
+        prompts = self._prompts[self._saved:]
+        if aside:
+            prompts = list(itertools.takewhile(lambda p: not p.in_progress, prompts))
         ts = self.tab_settings
-        meta = json.dumps({
+        settings = {
             "id": self.id,
             "name": self.name,
             "cwd": self.cwd,
@@ -533,17 +580,61 @@ class AgentSession(Observable):
             "format": history_store.FORMAT,
             "first_prompt": self.first_prompt,
             **({"waiting": [m.model_dump(mode="json") for m in self.waiting_messages]} if self.waiting_messages else {}),
-            "done_count": seq,
-            "current": current,
-        }, ensure_ascii=False)
-        root = self._storage_session._engine.cwd
+            "done_count": 0,
+            "current": None,
+        }
+        # The running prompt: its new and changed events only. One that took waiting messages is noted
+        # there before they leave the meta file, even if it is over by now.
+        lines: list[list[str]] = []
+        written: list[tuple[Prompt, set[int], str]] = []
+        for seq, prompt in enumerate(prompts, self._done_count):
+            if not aside and (prompt.in_progress or prompt._took):
+                places, head = prompt.dump_events(prompt._unsaved), prompt.dump_head()
+                if head != prompt._saved_head:
+                    lines.append([f'{{"seq": {seq}, "i": -1, "took": {json.dumps(prompt._took)}, "prompt": ', head, "}"])
+                lines += [[f'{{"seq": {seq}, "i": {i}, "event": ', prompt._texts[i], "}"] for i in sorted(places)]
+                written.append((prompt, places, head))
+        if lines:
+            self._running_left = True
+            try:
+                await self._kv.append(running, *lines)
+            except BaseException:
+                for prompt, places, _ in written:
+                    prompt._unsaved.update(places)
+                raise
+            for prompt, _, head in written:
+                prompt._saved_head = head
 
-        def _write() -> None:
-            history_store.append_prompts(root, self.id, done_lines)
-            history_store.write_atomic(history_store.meta_path(root, self.id), meta)
+        # Finished prompts go to the log once, in order.
+        for prompt in prompts:
+            if prompt.in_progress:
+                break
+            missing = [i for i in range(len(prompt.events)) if i not in prompt._texts]  # read from disk
+            for n in range(0, len(missing), 50):
+                prompt.dump_events(missing[n:n + 50])
+                await asyncio.sleep(0)
+            places = prompt.dump_events(prompt._unsaved)
+            try:
+                await self._kv.append(history_store.log_key(self.id), prompt.log_line(self._done_count), sync=True)
+            except BaseException:
+                prompt._unsaved.update(places)
+                raise
+            self._done_count += 1
+            self._saved += 1
+            prompt._texts = {}
 
-        await asyncio.to_thread(_write)
-        self._done_count, self._saved = seq, saved
+        settings["done_count"] = self._done_count
+        meta = json.dumps(settings, ensure_ascii=False)
+        if meta != self._saved_meta:
+            root = self._storage_session._engine.cwd
+            await asyncio.to_thread(history_store.write_atomic, history_store.meta_path(root, self.id), meta)
+            self._saved_meta = meta
+        if aside:
+            await asyncio.to_thread(history_store.put_aside, self._storage_session._engine.cwd, self.id)
+            self._keep_running = False
+        elif self._running_left and self._saved == len(self._prompts):
+            await self._kv.delete_list(running)
+            self._running_left = False
 
     async def _execute_engine(self) -> None:
         """Lifecycle loop: start engine, sync options, relay events; restart on crash."""
@@ -565,7 +656,8 @@ class AgentSession(Observable):
                     hidden: list[str] = []
                     if self.member_id:
                         # Team member: its agent's own memory is hidden in the jail (mrgr keeps its memory).
-                        hidden, info = await asyncio.to_thread(self._member_memory, backend)
+                        isolated = (await jail_engines.get_engine()).capabilities.isolated
+                        hidden, info = await asyncio.to_thread(self._member_memory, backend, isolated)
                         self._member_memory_info = info
                         if self._member_memory_hook is not None:
                             try:
@@ -638,14 +730,9 @@ class AgentSession(Observable):
             self._engine_ready.set()  # unblock any waiters on cancel or failure
 
     @staticmethod
-    def _member_memory(backend: str) -> tuple[list[str], dict]:
+    def _member_memory(backend: str, isolated: bool) -> tuple[list[str], dict]:
         """(paths to hide in the member's jail, {"isolation": hidden | unknown | no_jail, "hidden": [~/...]})."""
         from agent.app.agent import agent_home
-        from agent.infra.engines import jail as jail_engines
-        try:
-            isolated = jail_engines.get_engine().capabilities.isolated
-        except Exception:
-            isolated = False
         paths = agent_home.memory_paths(backend)
         home = agent_home.home_dir(backend)
         shown = ["~/" + os.path.relpath(p, home) + ("/" if os.path.isdir(p) else "") for p in paths]
@@ -775,6 +862,7 @@ class AgentSession(Observable):
             files = await self._prompt_files([a.id for m in batch for a in m.attachments])
             await self._start_prompt("\n\n".join(m.text for m in batch), context_files or None, list(refs.values()),
                                      user_session, files, handoff=True, cut=cut)
+            self._prompts[-1]._took = [m.id for m in batch]
         except Exception as e:
             logger.exception("waiting messages of agent session %s could not be sent", self.id)
             # Kept: they go with the next message the user sends (or can be removed).

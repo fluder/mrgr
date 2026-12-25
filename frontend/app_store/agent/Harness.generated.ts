@@ -23,6 +23,7 @@ export interface HarnessData {
     status_message: string | null;
     models: AgentOptionData[];
     efforts: AgentOptionData[];
+    current_model: string | null;
     auth_methods: HarnessAuthMethodData[];
     default_auth_method: string | null;
     auth_method: string | null;
@@ -38,6 +39,7 @@ export class HarnessStore {
     status_message: string | null;
     models: AgentOptionData[];
     efforts: AgentOptionData[];
+    current_model: string | null;
     auth_methods: HarnessAuthMethodData[];
     default_auth_method: string | null;
     auth_method: string | null;
@@ -55,6 +57,7 @@ export class HarnessStore {
         this.status_message = wrapEntity(data.status_message, transport, [...chainPath, "status_message"]) ?? null;
         this.models = wrapEntity(data.models, transport, [...chainPath, "models"]);
         this.efforts = wrapEntity(data.efforts, transport, [...chainPath, "efforts"]);
+        this.current_model = wrapEntity(data.current_model, transport, [...chainPath, "current_model"]) ?? null;
         this.auth_methods = wrapEntity(data.auth_methods, transport, [...chainPath, "auth_methods"]);
         this.default_auth_method = wrapEntity(data.default_auth_method, transport, [...chainPath, "default_auth_method"]) ?? null;
         this.auth_method = wrapEntity(data.auth_method, transport, [...chainPath, "auth_method"]) ?? null;
@@ -67,6 +70,7 @@ export class HarnessStore {
             status_message: observable,
             models: observable,
             efforts: observable,
+            current_model: observable,
             auth_methods: observable,
             default_auth_method: observable,
             auth_method: observable,

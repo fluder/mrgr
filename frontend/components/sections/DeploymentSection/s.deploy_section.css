@@ -223,9 +223,35 @@
 /* Services scrollable area */
 
 .deploy_section__services_scroll {
+    position: relative;
     height: 100%;
     padding: 0.875rem 1rem;
     box-sizing: border-box;
+}
+
+/* Loading, not checked yet, or the time of an old state: inside the list's top padding */
+.deploy_section__notice {
+    position: absolute;
+    top: 0.1875rem;
+    right: 1rem;
+    height: 0.875rem;
+    line-height: 0.875rem;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.6875rem;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.deploy_section__notice .deploy_section__env_spinner {
+    width: 0.5rem;
+    height: 0.5rem;
+}
+
+.deploy_section__grid--stale .deploy_section__card_status_badge {
+    opacity: 0.45;
 }
 
 /* ── Service cards (like extension cards) ── */
@@ -656,11 +682,18 @@
 
 /* Accordion section: padding inside each accordion item */
 .deploy_section__accordion_section {
+    position: relative;
     padding: 0.75rem 0.625rem;
 }
 
 .deploy_section__services_scroll--accordion {
     padding: 0;
+}
+
+.deploy_section__accordion_section .deploy_section__notice {
+    right: 0.625rem;
+    height: 0.75rem;
+    line-height: 0.75rem;
 }
 
 /* Mobile log pane inside accordion: fill the accordion content area */

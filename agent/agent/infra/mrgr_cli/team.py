@@ -14,6 +14,75 @@ from .output import col
 TEAM = "team"
 
 
+def run_command(args: dict) -> None:
+    """Run a team-member command. `args` as docopt gives them; the groups that aren't called may be missing."""
+    if args.get("team"):
+        if args["list"]:
+            cmd_team_list()
+        elif args["settings"]:
+            cmd_team_settings()
+
+    elif args.get("usage"):
+        cmd_usage()
+
+    elif args.get("now"):
+        cmd_now()
+
+    elif args.get("msg"):
+        if args["send"]:
+            cmd_msg_send(args["<to>"], " ".join(args["<text>"]), urgent=bool(args["--urgent"]),
+                         files=args["--file"])
+        elif args["confirm"]:
+            cmd_msg_confirm(args["<id>"])
+        elif args["ack"]:
+            cmd_msg_ack(args["<id>"])
+        elif args["react"]:
+            cmd_msg_react(args["<id>"], args["<emoji>"])
+
+    elif args.get("notes"):
+        if args["write"]:
+            cmd_notes_write(" ".join(args["<text>"]))
+        elif args["set"] or args["append"]:
+            cmd_notes_section(args["<section>"], " ".join(args["<text>"]), append=bool(args["append"]))
+        else:
+            cmd_notes_show()
+
+    elif args.get("inbox"):
+        if args["list"]:
+            cmd_inbox_list()
+
+    elif args.get("queue"):
+        for action in ("add", "list", "remove", "priority", "hold", "release", "kb", "stats"):
+            if args[action]:
+                cmd_queue(action, args)
+                break
+
+    elif args.get("submit"):
+        cmd_submit(" ".join(args["<words>"]), bool(args.get("--blocked")), list(args.get("--file") or []))
+
+    elif args.get("kb"):
+        for action in ("list", "search", "add", "update", "remove", "pin", "unpin"):
+            if args[action]:
+                cmd_kb(action, args)
+                break
+
+    elif args.get("reminder"):
+        for action in ("list", "show", "set", "in", "at", "every", "on", "off", "remove"):
+            if args[action]:
+                cmd_reminder(action, args)
+                break
+
+    elif args.get("task"):
+        for action in ("list", "search", "show", "new", "start", "switch", "assign", "done", "own", "parent", "watch",
+                       "unwatch", "comment", "note", "description", "rename", "tag", "close", "reopen", "pause", "resume", "transfer", "deliver", "withdraw", "drop",
+                       "describe", "squash", "split", "move", "dropped", "restore", "reset", "resolve"):
+            if args[action]:
+                cmd_task(action, args)
+                if action in ("deliver", "transfer"):
+                    print_command_reminder(f"task.{action}")
+                break
+
+
 def cmd_team_list() -> None:
     members = rpc(TEAM, call("members"))
     # The task id is never cut (the column is as wide as the longest id); the role is cut instead.

@@ -40,6 +40,24 @@ EXCLUDE = [
 
     # Per streamed event: volume, the parent span covers it.
     "agent.app.agent.agent_session.AgentSession._show",
+    "agent.app.agent.agent_session.AgentSession._save",
+    "agent.app.agent.agent_session.Prompt.dump_events",
+    "agent.app.agent.agent_session.Prompt.dump_head",
+    "agent.app.agent.agent_session.Prompt.log_line",
+    "agent.app.agent.agent_session._stored",
+    "agent.app.agent.history_store.running_key",
+    "agent.app.agent.history_store.log_key",
+
+    # Run for every message of the log at a project open: volume, the restore span covers them.
+    "agent.app.team.message_log.is_open",
+    "agent.app.team.project_team.in_member_chat",
+    "agent.app.team.project_team.ProjectTeam._forget_if_unused",
+    "agent.app.team.project_team.ProjectTeam._is_open",
+    "agent.app.team.project_team.ProjectTeam._remember",
+    "agent.app.team.project_team.ProjectTeam._tail_keys",
+    "agent.app.team.project_messages.is_project",
+    "agent.app.team.project_team._is_member",
+    "agent.app.team.telegram.is_human",
 
     # Trivial lookups/appends called on their own from untraced loops: would be 1-span roots.
     "agent.app.agent.agent_session.AgentSession._apply_options",
@@ -48,6 +66,8 @@ EXCLUDE = [
     "agent.app.session.Session._vault_info",
     "agent.app.team.timers._utcnow",
     "agent.app.deployment.terminal_session.TerminalSession._append_output",  # per output chunk
+    # Starts the deploy's own trace, linked to the current span: a span around it would be the link target.
+    "agent.app.deployment.deployment_service.DeploymentService._deploy_run",
     # Pure helpers inside the refresh tick (cached reads, many calls per tick, < 1 ms).
     "agent.app.repository.managed.state.RepositoryStateData",
     "agent.app.repository.managed.state.WorktreeStateData",
@@ -56,7 +76,16 @@ EXCLUDE = [
     "agent.infra.engines.kv.base.KVStorageEngine.exists",
     "agent.infra.engines.kv.base.KVStorageEngine._raw_sync",
     "agent.infra.engines.kv.file.FileKVStorageEngine._load_sync",
+    "agent.infra.engines.kv.base.KVStorageEngine._take",
+    "agent.infra.engines.kv.base.KVStorageEngine._check_no_lock",
+    "agent.infra.engines.kv.base.KVStorageEngine._take_list",
+    "agent.infra.engines.kv.base.KVStorageEngine._release",
+    "agent.infra.engines.kv.base.run_write",
+    "agent.infra.engines.kv.get_file_kv_storage_engine",
     "agent.infra.engines.kv.file.FileKVStorageEngine._file",
+    "agent.infra.engines.kv.file.FileKVStorageEngine._write_out",
+    "agent.infra.engines.kv.file.FileKVStorageEngine._make_folder",
+    "agent.infra.engines.kv.file.FileKVStorageEngine._open",
 
     # ---- infra ----
     # The package imported before the hook (tracing itself is common.tracing, outside INCLUDE).
@@ -112,6 +141,7 @@ EXCLUDE = [
     # Opens / enters the command's 'mrgr <command>' span itself: an auto span around it would be a stray root.
     "agent.infra.transport.cli_server.CliServer._handle",
     "agent.infra.transport.cli_server.CliConnection._dispatch_and_reply",
+    "agent.infra.transport.cli_server._started_ns",  # runs before the command's span exists: would be a 1-span root
     "agent.infra.transport.browser_session.BrowserSession.send_change_event",
     "agent.infra.jail.client._send",
     "agent.infra.jail.client._LineReader.read",
@@ -128,6 +158,7 @@ EXCLUDE = [
     "agent.infra.transport.browser_session_registry.BrowserSessionRegistry.get",  # lookup per rpc / session message
     "agent.infra.transport.browser_session.BrowserSession.flush_pending_changes",  # per message
     "agent.infra.terminal.session.TerminalSession.is_alive",  # per output chunk
+    "agent.infra.engines.deployment.dtool.dtool._report_phase",  # per deploy output line (the deploy's step spans)
 
     # Tiny pure helpers called per path / per line (and per-line helpers see file contents).
     "agent.infra.engines.repository.jj.cli.run",  # retry wrapper around _run, whose span (with jj.command) is the command
@@ -205,7 +236,7 @@ SPAN_CAP_SECONDS = 120
 # Per-pattern caps in seconds (None = no cap), only for operations shown to take longer than the default.
 SPAN_CAPS: dict[str, float | None] = {
     # CLI calls without a client timeout (worktree commit / sync / status, deployment stop / restart / deploy).
-    "agent.api.handlers.cli.handle_cli_rpc_call": 1800,
+    "agent.api.handlers.cli._handle_cli_rpc_call": 1800,
     # A language server install runs npm/pip/go/cargo/gem or a download: minutes (mason_registry._INSTALL_TIMEOUT).
     "agent.app.language_server.language_server_catalog.LanguageServerCatalog._run_install": 1800,
     "agent.infra.engines.lsp.mason_registry.install": 1800,

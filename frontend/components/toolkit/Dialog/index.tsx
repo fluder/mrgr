@@ -1,4 +1,5 @@
 import React, { useRef } from "react";
+import { createPortal } from "react-dom";
 import { useAction } from "@/components/toolkit/InputProvider";
 import "./s.dialog.css";
 
@@ -9,15 +10,20 @@ export function Dialog(props: {
     wide?: boolean;
     /** Phone width: the box fills almost the whole screen (a body child may then use the height). */
     fillOnPhone?: boolean;
+    /** Render in the body, above the settings overlay (z-index 2000) and outside the pane it is opened from. */
+    onTop?: boolean;
     children: React.ReactNode;
 }) {
     const overlayRef = useRef<HTMLDivElement>(null);
 
-    useAction('dialog', 'close', props.onClose, [props.onClose]);
+    // Registered once per dialog, so a re-render of a lower dialog does not take Escape from the one on top.
+    const onCloseRef = useRef(props.onClose);
+    onCloseRef.current = props.onClose;
+    useAction('dialog', 'close', () => onCloseRef.current(), []);
 
-    return (
+    const overlay = (
         <div
-            className="dialog__overlay"
+            className={`dialog__overlay${props.onTop ? " dialog__overlay--top" : ""}`}
             data-input-component="dialog"
             data-input-focus="move"
             ref={overlayRef}
@@ -34,4 +40,5 @@ export function Dialog(props: {
             </div>
         </div>
     );
+    return props.onTop ? createPortal(overlay, document.body) : overlay;
 }

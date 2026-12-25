@@ -7,6 +7,7 @@ import { DialogFrame } from "./c.DialogFrame";
 import { InlineConfirm, RowMenu } from "./c.RowMenu";
 import { SettingRow } from "./c.SettingRow";
 import { ModelsMatrix } from "./c.ModelsMatrix";
+import { AddMemberDialog } from "./c.AddMemberDialog";
 import { useDeclaration } from "./declaration";
 import { ALL, ApplyMode, TeamSettingsStore, TeamTab } from "./store";
 import "./s.team_settings.css";
@@ -18,6 +19,7 @@ const tabs = (): [TeamTab, string][] => [["general", t("ts_tab_general")], ["mod
 const Members = observer(function Members(props: { store: TeamSettingsStore }) {
     const { store } = props;
     const team = store.team!;
+    const [adding, setAdding] = React.useState(false);
     return (
         <div className="activity_bar__settings_section">
             <div className="activity_bar__settings_section_title">{t("teams_members")}</div>
@@ -34,10 +36,11 @@ const Members = observer(function Members(props: { store: TeamSettingsStore }) {
                 </div>
             ))}
             <div className="teams_settings__actions teams_settings__actions--left">
-                <Clickable onClick={() => store.addMember()}>
+                <Clickable onClick={() => setAdding(true)}>
                     <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel" data-testid="add-member">+ {t("teams_add_member")}</button>
                 </Clickable>
             </div>
+            {adding && <AddMemberDialog store={store} onClose={() => setAdding(false)} />}
         </div>
     );
 });
@@ -55,8 +58,8 @@ const Sessions = observer(function Sessions(props: { store: TeamSettingsStore })
                     <div className="activity_bar__settings_section_title">{g}</div>
                     {rows(g).map(d => {
                         const marked = store.isMarked(d);
-                        const note = member && marked ? t("ts_replaces").replace("{value}", `${store.teamValue(d)} ${d.unit}`.trim())
-                            : !member && marked ? t("ts_default_is").replace("{value}", `${d.default} ${d.unit}`.trim()) : undefined;
+                        const note = member && marked ? t("ts_replaces").replace("{value}", `${store.fallbackValue(d)} ${d.unit}`.trim())
+                            : !member && marked ? t("ts_default_is").replace("{value}", `${store.fallbackValue(d)} ${d.unit}`.trim()) : undefined;
                         return (
                             <SettingRow key={d.key} decl={d} testId={d.key} value={store.shownValue(d)} marked={marked} muted={member && !marked}
                                         note={note} error={store.rowError(d)} onChange={v => store.setValue(d, v)}

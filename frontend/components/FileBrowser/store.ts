@@ -207,7 +207,17 @@ export class FileBrowserStore {
         this._updateWatchers();
     }
 
-    collapseToDepth(maxDepth: number) {
+    // One press of "collapse tree": folds the nested folders while one is open on screen, else
+    // everything. Folders still marked open under a closed parent don't count: nothing would move.
+    fold() {
+        const openFolders = (dir: string) => this.getSortedDirectoryFiles(dir)
+            .filter(e => e.is_dir && this.expandedPaths.has(e.path));
+        const nestedShown = openFolders(this.rootPath)
+            .some(top => !this.isDirectoryLoading(top.path) && openFolders(top.path).length > 0);
+        this.collapseToDepth(nestedShown ? 1 : 0);
+    }
+
+    private collapseToDepth(maxDepth: number) {
         const rootSegments = this.rootPath.split("/").filter(Boolean).length;
         for (const path of Array.from(this.expandedPaths)) {
             const pathDepth = path.split("/").filter(Boolean).length - rootSegments - 1;

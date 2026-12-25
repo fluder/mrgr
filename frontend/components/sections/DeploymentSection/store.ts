@@ -9,6 +9,7 @@ import { DeploymentProcessStore } from "@/app_store/agent/DeploymentProcess.gene
 import { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
 import { TOUCH_MEDIA_QUERY, isTouchDevice } from "@/utils/device";
 import type { AndroidSession } from "./android";
+import { t } from "@/i18n";
 
 export type { DeploymentServiceStore as DeploymentService };
 export type { BrowserSessionStore as BrowserSession };
@@ -29,6 +30,11 @@ export interface LogTab {
 export type SubTab = "services" | "browser" | "android" | "terminal";
 
 const LANDSCAPE_QUERY = "(min-aspect-ratio: 1)";
+
+// How often the shown environment is asked for its services; the agent decides whether a check is due.
+const SERVICES_ASK_MS = 5000;
+// A state older than this is shown with its time.
+const SERVICES_STALE_MS = 60_000;
 
 // Chip label of a browser: its name, else the host of the current page (never the session id).
 function browserChipLabel(s: { id: string; name: string | null; current_url: string | null }): string {
@@ -62,13 +68,23 @@ export class DeploymentSectionStore {
     activeSubTab: SubTab = "services";
     // A refresh requested from the UI is in flight.
     isRefreshRequested: boolean = false;
+    // The browser tab is visible.
+    isPageVisible: boolean = !document.hidden;
+    // Clock for the age of the shown state, moved on with every ask.
+    now: number = Date.now();
+    // Environment picked in the open "New Terminal" dialog: it is the one shown then.
+    terminalModalEnv: string | null = null;
     // Not observable: ids of processes whose tab was already shown (see constructor)
     _seenProcessIds: Set<string> = new Set();
     // Not observable — disposer of the process-tab reaction
     _processTabsDisposer: (() => void) | null = null;
+    // Not observable: the asking for the services of the shown environment
+    _askDisposer: (() => void) | null = null;
+    _askTimer: number | undefined = undefined;
 
     constructor() {
-        initComponentStore(this, { _seenProcessIds: false, _processTabsDisposer: false });
+        initComponentStore(this, { _seenProcessIds: false, _processTabsDisposer: false, _askDisposer: false, _askTimer: false });
+        document.addEventListener("visibilitychange", this.syncPageVisible);
         window.matchMedia(TOUCH_MEDIA_QUERY).addEventListener("change", (e) => {
             runInAction(() => { this.isMobile = e.matches; });
         });
@@ -140,7 +156,25 @@ export class DeploymentSectionStore {
                 }
             }
         );
+        // The agent checks services only when asked: ask at once when an environment comes into view,
+        // then regularly while it stays there.
+        this._askDisposer = reaction(
+            () => this.envToCheck,
+            (env) => {
+                window.clearInterval(this._askTimer);
+                if (!env) return;
+                const ask = () => {
+                    runInAction(() => { this.now = Date.now(); });
+                    env.refresh_old_services().catch(() => {});
+                };
+                ask();
+                this._askTimer = window.setInterval(ask, SERVICES_ASK_MS);
+            },
+            { fireImmediately: true }
+        );
     }
+
+    syncPageVisible() { this.isPageVisible = !document.hidden; }
 
     // The terminal / browser / service this section shows now (null: another section or tab), for the
     // agent context to follow.
@@ -197,6 +231,16 @@ export class DeploymentSectionStore {
         return Object.values(this.deploymentContext?.envs ?? {});
     }
 
+    // The environment the user looks at (null: another section, or the browser tab is hidden). The
+    // section is always mounted, so being selected is what counts. Also null while the connection is
+    // away: calls are queued until it is back, and one ask goes out then.
+    get envToCheck() {
+        if (appStore.state.currentSection !== "deploy" || !this.isPageVisible) return null;
+        if (appStore.agent.awaitingInitialState) return null;
+        const name = this.terminalModalEnv ?? this.activeEnv;
+        return this.envList.find(e => e.name === name) ?? null;
+    }
+
     get envs(): string[] {
         return this.envList.map(e => e.name);
     }
@@ -205,8 +249,31 @@ export class DeploymentSectionStore {
         return this.envList.find(e => e.name === this.activeEnv)?.services ?? [];
     }
 
+    // What to say about the shown services when they are not current (null: nothing). services_at is
+    // the start of the check that gave them, "" before the first one.
+    get servicesNotice(): { busy: boolean; text: string } | null {
+        const env = this.activeEnvData;
+        if (!env) return null;
+        if (!env.services_at) {
+            if (env.is_refreshing) return { busy: true, text: t("deploy_checking_services") };
+            // After a failed check the error says it.
+            return env.short_error ? null : { busy: false, text: t("deploy_not_checked") };
+        }
+        const at = new Date(env.services_at);
+        if (env.short_error || !(this.now - at.getTime() > SERVICES_STALE_MS)) return null;
+        const clock = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const isToday = at.toDateString() === new Date(this.now).toDateString();
+        const time = isToday ? clock : `${at.toLocaleDateString()} ${clock}`;
+        return { busy: env.is_refreshing, text: t("deploy_state_from").replace("{time}", time) };
+    }
+
     get isRefreshingServices(): boolean {
         return this.isRefreshRequested || !!this.activeEnvData?.is_refreshing;
+    }
+
+    get isServicesStale(): boolean {
+        const at = this.activeEnvData?.services_at;
+        return !!at && this.now - new Date(at).getTime() > SERVICES_STALE_MS;
     }
 
     get isDeploying(): boolean {
@@ -287,6 +354,7 @@ export class DeploymentSectionStore {
     setSearchQuery(value: string) { this.searchQuery = value; }
     setCustomService(value: string) { this.customService = value; }
     setProxyTarget(value: string) { this.proxyTarget = value; }
+    setTerminalModalEnv(env: string | null) { this.terminalModalEnv = env; }
     setActiveSubTab(tab: SubTab) { this.activeSubTab = tab; }
     setWordWrap(v: boolean) { this.wordWrap = v; }
 
@@ -477,5 +545,8 @@ export class DeploymentSectionStore {
 
     dispose() {
         this._processTabsDisposer?.();
+        this._askDisposer?.();
+        window.clearInterval(this._askTimer);
+        document.removeEventListener("visibilitychange", this.syncPageVisible);
     }
 }

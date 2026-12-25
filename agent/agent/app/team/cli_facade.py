@@ -420,11 +420,13 @@ class TeamCli:
             if s.level == "link":
                 continue  # one value per linked project, none for the member
             value = t._setting(s.key, me)
+            mine, ours = (team.member_overrides.get(me) or {}, team.settings) if team is not None else ({}, {})
+            key = next((k for k in (s.key, s.follows) if k in mine or k in ours), s.key)
             if s.level == "project":
                 source = "project"
-            elif team is not None and s.key in (team.member_overrides.get(me) or {}):
+            elif key in mine:
                 source = "yours"
-            elif team is not None and s.key in team.settings:
+            elif key in ours:
                 source = "team"
             else:
                 source = "default"

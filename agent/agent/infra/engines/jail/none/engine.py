@@ -17,7 +17,7 @@ class NoneJailEngine(IJailEngine):
     )
 
     @classmethod
-    def probe(cls) -> str | None:
+    async def probe(cls) -> str | None:
         return None
 
     async def spawn(self, spec: JailSpec, *, limit: int = 2 ** 16):

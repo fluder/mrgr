@@ -1287,8 +1287,13 @@
     font-size: 0.875rem;
     transition: background-color 0.1s, border-color 0.1s;
 }
-.activity_bar__jail_option:hover {
-    background-color: var(--color-bg-3);
+@media (pointer: fine) {
+    .activity_bar__jail_option:hover:not(:disabled) {
+        background-color: var(--color-bg-3);
+    }
+}
+.activity_bar__jail_option:disabled {
+    cursor: default;
 }
 .activity_bar__jail_option.active {
     border-color: var(--color-accent);
@@ -1311,6 +1316,12 @@
 .activity_bar__jail_reason {
     font-size: 0.75rem;
     color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+/* Why an engine can't run: one line per engine for "auto". */
+.activity_bar__jail_reason--unavailable {
+    color: var(--color-text);
+    white-space: pre-line;
 }
 .activity_bar__jail_reason--error {
     color: var(--color-error);

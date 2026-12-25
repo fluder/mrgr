@@ -21,11 +21,11 @@ from common.tracing import traced
 
 
 class JJError(RuntimeError):
-    def __init__(self, args: list[str], code: int, stderr: str) -> None:
+    def __init__(self, args: list[str], code: int, stderr: str, program: str = "jj") -> None:
         self.cmd = args
         self.code = code
         self.stderr = stderr
-        super().__init__(f"jj {' '.join(args)} failed ({code}): {stderr.strip()}")
+        super().__init__(f"{program} {' '.join(args)} failed ({code}): {stderr.strip()}")
 
     @property
     def stale(self) -> bool:
@@ -165,12 +165,14 @@ async def _run(
     env: Optional[dict[str, str]] = None,
     ok_codes: tuple[int, ...] = (),
     bytes: bool = False,
+    git_dir: Optional[str] = None,
 ) -> tuple[str, str]:
     """ok_codes: non-zero exit codes that are an answer, not a failure (returned, not raised,
     so the span isn't an error). at_op: load the repository at that operation (implies
     --ignore-working-copy); no_integrate: an operation the command makes is left out of the
     operation log (jj reports its id on stderr, see off_log_op()). bytes: stdout is returned
-    as raw bytes, not decoded."""
+    as raw bytes, not decoded. git_dir: run `git args...` on that git folder instead of jj (only
+    env, timeout, ok_codes and bytes apply)."""
     extra_env = env
     # ui.quiet=false: jj's messages (e.g. the id `jj new` reports) can't be silenced by user or repo config.
     argv = ["--no-pager", "--color=never", "--config", "ui.quiet=false"] + (["-R", repo] if repo else [])
@@ -182,6 +184,9 @@ async def _run(
         argv.append("--no-integrate-operation")
     for k, v in (config or {}).items():
         argv += ["--config", f"{k}={v}"]
+    program = "git" if git_dir else "jj"
+    if git_dir:
+        argv = [f"--git-dir={git_dir}"]
     argv += list(args)
     env = {**os.environ, "JJ_EDITOR": "true", "EDITOR": "true", "GIT_TERMINAL_PROMPT": "0", **(extra_env or {})}
     # jj's git backend needs git >= 2.42; the image builds one into /usr/local/bin.
@@ -200,7 +205,7 @@ async def _run(
     # The spawn is never cancelled: asyncio can wait forever for the pipes of a process whose
     # start was cancelled (the call would neither end nor free its slot).
     spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(
-        settings.JJ_BINARY, *argv,
+        "git" if git_dir else settings.JJ_BINARY, *argv,
         cwd=cwd or (repo if repo and os.path.isdir(repo) else None),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -216,7 +221,7 @@ async def _run(
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
-            raise JJError(list(args), -1, f"timed out after {timeout or settings.JJ_TIMEOUT}s") from None
+            raise JJError(list(args), -1, f"timed out after {timeout or settings.JJ_TIMEOUT}s", program) from None
     except asyncio.CancelledError:
         # Cancelled while its process starts or runs (it is not cut off): the slot frees when it exits.
         task = asyncio.get_running_loop().create_task(_release_on_exit(spawn, slot))
@@ -231,7 +236,7 @@ async def _run(
     stderr = err.decode(errors="replace")
     if proc.returncode != 0 and proc.returncode not in ok_codes:
         logger.debug("jj %s -> %s: %s", mask_url_credentials(" ".join(args)), proc.returncode, mask_url_credentials(stderr.strip()))
-        raise JJError(list(args), proc.returncode, stderr)
+        raise JJError(list(args), proc.returncode, stderr, program)
     return stdout, stderr
 
 
@@ -511,6 +516,15 @@ class JJManager:
         found = await self.ids(revset, kind)
         return found[0] if found else ""
 
+    async def conflict_states(self, frm: str, to: str) -> list[tuple[str, bool]]:
+        """(commit id, carries a jj conflict) of two revisions, in one `jj log`. Fewer or more
+        than two when a revision isn't exactly one commit."""
+        fields = 'commit_id ++ "\\x1f" ++ if(conflict, "1", "0") ++ "\\n"'
+        marks = " ++ ".join(f'if(self.contained_in({_q(rev)}), "{i}" ++ {fields})' for i, rev in enumerate((frm, to)))
+        out, _ = await self._jj("log", "-r", any_of((f"({frm})", f"({to})")), "--no-graph", "-T", marks)
+        found = [line[1:].split(FS) for line in sorted(out.splitlines(), key=lambda line: line[0])]
+        return [(commit_id, conflict == "1") for commit_id, conflict in found]
+
     async def count(self, revset: str) -> int:
         out, _ = await self._jj("log", "-r", revset, "--no-graph", "-T", '"x"')
         return len(out.strip())
@@ -586,6 +600,16 @@ class JJManager:
         """(type, path) of the files that differ between two revisions (paths: only those)."""
         out, _ = await self._jj("diff", "--from", frm, "--to", to, "--summary", *fileset(paths))
         return parse_summary(out)
+
+    async def diff_summary_git(self, git_dir: str, frm: str, to: str) -> list[tuple[ChangeType, str]]:
+        """diff_summary() between two commit ids, read by git: without jj's search for renames,
+        which compares every added file with every changed or deleted one. A renamed file is its
+        old path DELETED + its new path ADDED, as in parse_summary(). Not for a commit with a jj
+        conflict (git sees jj's own folders in it)."""
+        out, _ = await run(None, "diff-tree", "-r", "-z", "--no-renames", "--name-status", frm, to, git_dir=git_dir)
+        fields = out.split("\0")
+        files = [(_SUMMARY_TYPES.get(kind, ChangeType.MODIFIED), path) for kind, path in zip(fields[::2], fields[1::2])]
+        return sorted(files, key=lambda f: f[1].split("/"))  # jj's order: folder by folder
 
     async def diff_git(self, rev: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None) -> str:
         """Git-format diff of one revision (rev) or between two (frm, to)."""

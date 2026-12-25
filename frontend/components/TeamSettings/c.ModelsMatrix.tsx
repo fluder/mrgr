@@ -31,13 +31,39 @@ export const ModelsMatrix = observer(function ModelsMatrix(props: { store: TeamS
                             <td className={wide ? "team_settings__models_wide" : undefined}>{node}</td>
                         </React.Fragment>
                     );
-                    const modelSelect = (doer: boolean, testId: string) => {
-                        const key = doer ? "doer_model" : "model";
-                        const value = doer ? store.memberValue(m, "doer_model") : model;
+                    // The talker's field shows what the agent uses as chosen; it is saved only on a pick.
+                    const talkerModelSelect = (testId: string) => {
+                        const status = harness?.status;
+                        const loading = status === "unknown" || status === "checking";
+                        // Only a successful check vouches for it: a later failed one keeps the old value.
+                        const current = status === "ready" ? harness?.current_model ?? "" : "";
+                        const shown = model || current;
+                        const options = models.map(o => ({ value: o.value, title: o.name }));
+                        for (const value of [current, model]) {
+                            if (value && !options.some(o => o.value === value)) options.push({ value, title: value });
+                        }
+                        const failed = status === "error" || status === "unauthenticated";
+                        const title = options.find(o => o.value === shown)?.title
+                            ?? t(failed && !options.length ? "settings_model_unavailable" : "teams_default");
+                        const label = loading ? (
+                            <>
+                                <span className="agent_pane__tab_spinner agent_pane__model_spinner" />
+                                {t("settings_model_loading")}
+                            </>
+                        ) : title;
+                        return (
+                            <SelectInput className="teams_settings__select_input" testId={testId} value={shown}
+                                    isDisabled={!harness || loading || !options.length}
+                                    onChange={v => store.setMember(m, { model: v ?? "" })}
+                                    valueContent={label} options={options} />
+                        );
+                    };
+                    const doerModelSelect = (testId: string) => {
+                        const value = store.memberValue(m, "doer_model");
                         return (
                         <SelectInput className="teams_settings__select_input" testId={testId} isDisabled={!harness} value={value}
-                                onChange={v => store.setMember(m, { [key]: v ?? "" })}
-                                options={[{ value: "", title: t(doer ? "ts_same_as_talker" : "teams_default") },
+                                onChange={v => store.setMember(m, { doer_model: v ?? "" })}
+                                options={[{ value: "", title: t("ts_same_as_talker") },
                                     ...models.map(o => ({ value: o.value, title: o.name })),
                                     ...(value && !models.some(o => o.value === value) ? [{ value, title: value }] : [])]} />
                     ); };
@@ -59,9 +85,9 @@ export const ModelsMatrix = observer(function ModelsMatrix(props: { store: TeamS
                                         onChange={v => store.setBackend(m, v ?? "")}
                                         options={[{ value: "", title: t("teams_choose_agent") }, ...Object.entries(store.harnesses).map(([id, h]) => ({ value: id, title: h.info.name }))]} />
                             ), true)}
-                            {cell(1, modelSelect(false, `models-model-${m.name}`))}
+                            {cell(1, talkerModelSelect(`models-model-${m.name}`))}
                             {cell(2, effortSelect(false, `models-effort-${m.name}`))}
-                            {cell(3, modelSelect(true, `models-doer-model-${m.name}`))}
+                            {cell(3, doerModelSelect(`models-doer-model-${m.name}`))}
                             {cell(4, effortSelect(true, `models-doer-effort-${m.name}`))}
                         </tr>
                     );

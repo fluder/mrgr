@@ -16,7 +16,7 @@ _BASE = {
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "COLORTERM", "TZ",
     "TMPDIR", "EDITOR", "PAGER",
     # mrgr's own vars that jailed processes need (the `mrgr` CLI, the url opener)
-    "MRGR_AGENT_SESSION_ID", "MRGR_RPC_URL", "MRGR_URL_OPENER_SOCKET", "MRGR_URL_OPENER_TOKEN",
+    "MRGR_AGENT_SESSION_ID", "MRGR_RPC_URL", "MRGR_FULL_CLIENT", "MRGR_URL_OPENER_SOCKET", "MRGR_URL_OPENER_TOKEN",
     *CA_VARS,
 }
 _BASE_PREFIX = re.compile(r"^(LC_[A-Z_]+|XDG_[A-Z_]+)$")

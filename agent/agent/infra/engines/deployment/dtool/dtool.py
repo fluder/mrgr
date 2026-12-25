@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import tempfile
 from asyncio import subprocess
 
@@ -15,7 +17,33 @@ _ANSI = re.compile(r'\x1b\[[0-9;]*m')
 _JINJA_STATEMENT_LINE = re.compile(r"^[ \t]*\{%.*%\}[ \t]*$", re.MULTILINE)
 
 from agent import settings
-from agent.shared.interfaces.deployment_engine import IDeploymentEngine
+from agent.shared.interfaces.deployment_engine import DeployPhases, IDeploymentEngine
+from common.tracing import without_parsed_content
+
+# Steps of a `d deploy` run, told apart by the fixed lines d prints when it starts each one (ANSI stripped).
+# Matched by text: a line that matches none starts no step, so a changed d only loses step spans.
+_PHASE_MARKERS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"^Building docker image$"), "build"),
+    (re.compile(r"^\s*- \[[^\]]*\] Executing docker push "), "push"),
+    (re.compile(r"^ - Cleaning docker build cache"), "cleanup"),
+    (re.compile(r"^ - Creating kubernetes deployment$"), "apply"),
+]
+_CLEANUP_FAILED = re.compile(r"^\[cleanup\] FAILED")
+
+
+def _report_phase(phases: DeployPhases, line: str) -> None:
+    """Start the step a line of d's output marks (if any). Never raises: the deploy goes on regardless."""
+    try:
+        text = _ANSI.sub("", line)
+        if _CLEANUP_FAILED.match(text):
+            phases.fail_phase("cleanup failed")
+            return
+        for pattern, phase in _PHASE_MARKERS:
+            if pattern.match(text):
+                phases.start(phase)
+                return
+    except Exception:
+        pass
 
 
 class DToolDeploymentEngine(IDeploymentEngine):
@@ -32,6 +60,13 @@ class DToolDeploymentEngine(IDeploymentEngine):
         project_id = hashlib.sha256(project_dir.encode()).hexdigest()[:16]
         return os.path.join(settings.DEPLOYMENTS_ROOT, project_id, env or "_default")
 
+    @classmethod
+    def list_dir_for(cls, project_dir: str, env: str | None) -> str:
+        """Small folder `d list` runs in, so a status check copies no project and never touches the
+        work dir of a running deploy. Same last part as the work dir: a stack may use its name."""
+        root, name = os.path.split(cls.work_dir_for(project_dir, env))
+        return os.path.join(root, ".list", name)
+
     def get_vault_requirements(self) -> dict:
         return {"keys": ["*"], "files": ["/vault.yml", "/root.pem"]}
 
@@ -43,7 +78,7 @@ class DToolDeploymentEngine(IDeploymentEngine):
         return {"envs": await engine.list_envs()}
 
     async def get_status(self, services: list[str], vault_data: dict, env: str | None = None) -> dict:
-        code, out, err = await self._run(self._env_args(env) + ["list"], vault_data, env)
+        code, out, err = await self._run(self._env_args(env) + ["list"], vault_data, env, stack_only=True)
         return {"returncode": code, "stdout": out, "stderr": err}
 
     async def get_attach_command(self, service: str, vault_data: dict, env: str | None = None) -> dict:
@@ -57,7 +92,7 @@ class DToolDeploymentEngine(IDeploymentEngine):
         build include); d itself ignores the key."""
         try:
             services = self._load_stack().get("services")
-        except (OSError, yaml.YAMLError):
+        except (OSError, KeyError, ValueError, yaml.YAMLError):
             return None
         opts = services.get(service) if isinstance(services, dict) else None
         folders = opts.get("source_folders") if isinstance(opts, dict) else None
@@ -69,7 +104,7 @@ class DToolDeploymentEngine(IDeploymentEngine):
         return self._known_envs()
 
     async def list_services(self, vault_data: dict, env: str | None = None) -> list[tuple[str, str]]:
-        code, out, err = await self._run(self._env_args(env) + ["list"], vault_data, env)
+        code, out, err = await self._run(self._env_args(env) + ["list"], vault_data, env, stack_only=True)
         if code != 0:
             last = next((l for l in reversed(_ANSI.sub("", err).splitlines()) if l.strip()), err.strip())
             raise RuntimeError(last)
@@ -102,8 +137,14 @@ class DToolDeploymentEngine(IDeploymentEngine):
         code, out, err = await self._run(self._env_args(env) + ["logs"] + services + [f"--tail={lines}", "--no-follow"], vault_data, env)
         return {"returncode": code, "stdout": out, "stderr": err}
 
-    async def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None):
+    async def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None,
+                            phases: DeployPhases | None = None):
         args = self._env_args(env) + ["deploy", *services, "--no-follow"]
+        if phases is not None:
+            try:
+                phases.start("sync")  # project files into the env's work dir + vault files
+            except Exception:
+                pass  # tracing only: the deploy goes on regardless
         await self._sync(vault_data, env)
         d_bin = shutil.which("d") or "d"
         proc = await asyncio.create_subprocess_exec(
@@ -112,9 +153,17 @@ class DToolDeploymentEngine(IDeploymentEngine):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
+        if phases is not None:
+            try:
+                phases.end_phase()  # until d names its first step
+            except Exception:
+                pass
         try:
             async for raw_line in proc.stdout:
-                yield raw_line.decode(errors="replace").rstrip('\n')
+                line = raw_line.decode(errors="replace").rstrip('\n')
+                if phases is not None:
+                    _report_phase(phases, line)
+                yield line
             await proc.wait()  # its output ends before it exits: don't terminate it below
         finally:
             if proc.returncode is None:
@@ -169,18 +218,19 @@ class DToolDeploymentEngine(IDeploymentEngine):
         # Envs are the stack's instance names (see deploy.stack.Stack.known_envs).
         try:
             stack = self._load_stack()
-        except (OSError, ValueError, yaml.YAMLError):
+        except (OSError, KeyError, ValueError, yaml.YAMLError):
             return []
         instances = stack.get("instances") if isinstance(stack, dict) else None
         if not isinstance(instances, dict):
             return []
         return list(instances.keys())
 
-    async def _sync(self, vault_data: dict, env: str | None) -> None:
-        """Sync project_dir into env's work dir, then write vault files."""
+    async def _sync(self, vault_data: dict, env: str | None, stack_only: bool = False) -> None:
+        """Sync project_dir into env's work dir, then write vault files. stack_only: into its list
+        dir, only _stack and root.pem, with links to the rest of the project."""
         if self._skip_sync:
             return
-        work_dir = self.work_dir_for(self._project_dir, env)
+        work_dir = (self.list_dir_for if stack_only else self.work_dir_for)(self._project_dir, env)
         os.makedirs(work_dir, exist_ok=True)
 
         files = vault_data.get("files", {})
@@ -191,7 +241,11 @@ class DToolDeploymentEngine(IDeploymentEngine):
         # Keys take precedence, so they can override file-based values.
         # Key names are split on '.' to build nested dicts: "db.host" -> {"db": {"host": ...}}
         vault_raw = files.get("vault.yml")
-        vault_dict = yaml.safe_load(vault_raw) if vault_raw else {}
+        try:
+            vault_dict = yaml.safe_load(vault_raw) if vault_raw else {}
+        except Exception as e:  # its text quotes the vault
+            where = without_parsed_content(str(e), e) if isinstance(e, yaml.YAMLError) else type(e).__name__
+            raise ValueError(f"vault.yml is not valid YAML: {where}") from None
         if not isinstance(vault_dict, dict):
             vault_dict = {}
         for key, value in keys.items():
@@ -212,14 +266,21 @@ class DToolDeploymentEngine(IDeploymentEngine):
         filters = [f"--filter={rule} /{name}" for name in written for rule in "HP"]
         src = self._project_dir.rstrip("/") + "/"
         # The root .jj is repository metadata no build needs; its lock files come and go during the copy.
+        # stack_only excludes without --delete-excluded: the links stay.
+        selection = (["--include=/_stack", "--include=/_stack/**", "--include=/root.pem", "--exclude=*"] if stack_only
+                     else ["--delete-excluded", "--exclude=/.jj"])
+        if stack_only and os.path.islink(os.path.join(self._project_dir, "_stack")):
+            selection.append("--copy-links")  # links below it are relative to its real place
         proc = await asyncio.create_subprocess_exec(
-            "rsync", "-a", "--delete", "--delete-excluded", "--exclude=/.jj", *filters, src, work_dir,
+            "rsync", "-a", "--delete", *filters, *selection, src, work_dir,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
         _, stderr = await proc.communicate()
         if proc.returncode != 0:
             raise RuntimeError(f"rsync failed: {stderr.decode().strip()}")
+        if stack_only:
+            self._sync_links(work_dir)
 
         os.makedirs(os.path.join(work_dir, "_stack"), exist_ok=True)
         for name, text in written.items():
@@ -237,17 +298,38 @@ class DToolDeploymentEngine(IDeploymentEngine):
                 os.unlink(tmp)
                 raise
 
-    async def _run(self, args: list[str], vault_data: dict, env: str | None) -> tuple[int, str, str]:
-        await self._sync(vault_data, env)
+    def _sync_links(self, list_dir: str) -> None:
+        """Link the project's other root entries into list_dir: _stack templates may include them."""
+        own = {"_stack", "root.pem", ".jj", ".git"}
+        names = set(os.listdir(self._project_dir)) - own
+        # A parallel check may have made or removed the same link.
+        for name in set(os.listdir(list_dir)) - own - names:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(os.path.join(list_dir, name))
+        for name in names:
+            with contextlib.suppress(FileExistsError):
+                os.symlink(os.path.join(self._project_dir, name), os.path.join(list_dir, name))
+
+    async def _run(self, args: list[str], vault_data: dict, env: str | None, stack_only: bool = False) -> tuple[int, str, str]:
+        await self._sync(vault_data, env, stack_only)
         d_bin = shutil.which("d") or "d"
         proc = await asyncio.create_subprocess_exec(
             d_bin,
             *args,
-            cwd=self.work_dir_for(self._project_dir, env),
+            cwd=(self.list_dir_for if stack_only else self.work_dir_for)(self._project_dir, env),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            start_new_session=stack_only,
         )
-        stdout, stderr = await proc.communicate()
+        try:
+            stdout, stderr = await proc.communicate()
+        except asyncio.CancelledError:
+            if stack_only and proc.returncode is None:  # it only reads: end it with all it started
+                os.killpg(proc.pid, signal.SIGKILL)
+                # wait() also waits for the pipes: a child that left the session may keep them open.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(proc.wait(), timeout=3.0)
+            raise
         return proc.returncode, stdout.decode(), stderr.decode()
 
     def _load_stack(self) -> dict:
@@ -268,7 +350,7 @@ class DToolDeploymentEngine(IDeploymentEngine):
             try:
                 with open(path) as f:
                     return yaml.load(_JINJA_STATEMENT_LINE.sub("", f.read()), _Loader) or {}
-            except (OSError, yaml.YAMLError):
+            except (OSError, KeyError, ValueError, yaml.YAMLError):
                 return {}
 
         def _merge(loader, node):

@@ -113,6 +113,22 @@ def parse_weekly(text: str) -> tuple[list[int], int, int]:
     return parse_days(parts[0]), h, m
 
 
+def check_every(spec: str) -> str:
+    """The timer kind of an `every` spec: "every" (interval) or "weekly"."""
+    try:
+        seconds = parse_duration(spec)
+    except ValueError:
+        parse_weekly(spec)  # raises a message about the weekly form if neither fits
+        return "weekly"
+    if seconds < MIN_INTERVAL:
+        raise ValueError(f"the interval must be at least {MIN_INTERVAL // 60}m")
+    try:
+        _utcnow() + timedelta(seconds=seconds)
+    except OverflowError:
+        raise ValueError("the interval is too long") from None
+    return "every"
+
+
 def parse_at(text: str, tz: ZoneInfo, now: datetime) -> datetime:
     """'2026-11-20 10:00' or '10:00' (the next such time) in `tz` -> aware datetime."""
     s = (text or "").strip()
@@ -180,14 +196,7 @@ class TimerOps:
             raise ValueError(f"you have {most} timed reminders already: remove one first")
         now = _utcnow()
         if kind == "every":
-            try:
-                seconds = parse_duration(spec)
-            except ValueError:
-                parse_weekly(spec)  # raises a message about the weekly form if neither fits
-                kind = "weekly"
-            else:
-                if seconds < MIN_INTERVAL:
-                    raise ValueError(f"the interval must be at least {MIN_INTERVAL // 60}m")
+            kind = check_every(spec)
         elif kind == "in" and parse_duration(spec) < MIN_DELAY:
             raise ValueError(f"the delay must be at least {MIN_DELAY // 60}m")
         t = Timer(id=uuid.uuid4().hex[:6], member=member_id, kind=kind, spec=spec, text=text,
@@ -276,7 +285,7 @@ class TimerOps:
             for member_id in list(self._timers):
                 for t in list(self._timers.get(member_id, [])):
                     due = _parse_iso(t.next_at) if t.on else None
-                    if due is None:
+                    if due is None or not any(x is t for x in self._timers.get(member_id, [])):  # removed meanwhile
                         continue
                     if due <= now:
                         try:
@@ -334,8 +343,9 @@ class TimerOps:
         self._timers = timers
 
     async def _save_timers(self, member_id: str) -> None:
-        data = {"timers": [t.model_dump() for t in self._timers.get(member_id, [])]}
-        await asyncio.to_thread(storage.write_json, self._timer_file(member_id), data)
+        async with self._store_lock:
+            data = {"timers": [t.model_dump() for t in self._timers.get(member_id, [])]}
+            await asyncio.to_thread(storage.write_json, self._timer_file(member_id), data)
         self._timers_view()
 
     def _timers_view(self) -> None:

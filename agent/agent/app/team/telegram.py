@@ -300,22 +300,24 @@ class TelegramOps:
 
     # -- member -> Telegram --------------------------------------------------------------
 
-    async def _tg_react(self, member_id: str, msg) -> None:
+    async def _tg_react(self, member_id: str, msg) -> bool:
         """The member's reactions on a message of its Telegram chat, shown on it in Telegram too:
         a bot keeps one reaction per message, so its latest (as Telegram allows it), or none.
-        Failures are only logged."""
+        Failures are only logged; True if Telegram took it."""
         tg_id = self._tg_msg_ids.get(msg.id)
         if tg_id is None:
-            return  # came before the agent's last start
+            return False  # came before the agent's last start
         msg = self._msgs.get(msg.id, msg)  # reacting replaces the message object
         mine = [r.emoji for r in msg.reactions if r.by == member_id]
         try:
             token, user_id = self._tg_target(member_id, msg.sender if msg.sender.startswith(TG) else msg.recipient)
             await _call(token, "setMessageReaction", {"chat_id": user_id, "message_id": tg_id,
                                                       "reaction": [{"type": "emoji", "emoji": tg_emoji(mine[-1])}] if mine else []})
+            return True
         except Exception as e:
             logger.warning("telegram: reaction on %s failed: %s", msg.id, e)
             self._log(member_id, "telegram_error", error=str(e))
+            return False
 
     def _tg_party(self, to: str) -> str:
         """'tg:<id>' or 'tg:<name>' (a known Telegram person) -> 'tg:<id>'."""

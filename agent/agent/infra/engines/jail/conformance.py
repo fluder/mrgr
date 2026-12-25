@@ -60,7 +60,7 @@ def _script() -> str:
 async def main(engine_name: str | None) -> int:
     if engine_name:
         os.environ["MRGR_JAIL_ENGINE"] = engine_name
-    engine = jail_engines.get_engine()
+    engine = await jail_engines.get_engine()
     root = os.getenv("MRGR_ROOT_FOLDER", "/workspace")
     cwd = os.path.join(root, f".jail-conformance-{uuid.uuid4().hex[:8]}")
     os.makedirs(os.path.join(cwd, ".git"))

@@ -5,6 +5,7 @@ import os
 from typing import Callable
 
 from common import Observable
+from common.tracing import SpanRun, tracing_enabled
 from pydantic import PrivateAttr
 
 from agent.shared.interfaces.deployment_engine import IDeploymentEngine
@@ -102,8 +103,9 @@ class DeploymentService(Observable):
         vault_data = await self._vault_data()  # before begin(): an error here must not leave a process that never ends
         process = self._process_manager.begin(self._process_name("Deploy"))
         self._attach_finish_callback(process, session_id)
-        lines = self._engine.stream_deploy([self.name], vault_data, env=self._env_name)
-        process.stream_from(self._serialised(lines, self._get_branch_source(), None))
+        run = self._deploy_run("branch")
+        lines = self._engine.stream_deploy([self.name], vault_data, env=self._env_name, phases=run)
+        process.stream_from(self._serialised(lines, self._get_branch_source(), None, run))
 
     @ui_exposed
     @cli_exposed
@@ -171,9 +173,18 @@ class DeploymentService(Observable):
             return {"keys": {}, "files": {}}
         return await self._vault.resolve((engine or self._engine).get_vault_requirements())
 
-    def _serialised(self, lines, source: str, path: str | None):
+    def _deploy_run(self, source: str) -> SpanRun | None:
+        """The deploy's own trace 'deploy <service>' (trace.kind=deploy), linked to the request that started
+        it; the engine reports its steps into it. None when tracing is off."""
+        if not tracing_enabled():
+            return None
+        return SpanRun(f"deploy {self.name}", "deploy", {
+            "deploy.service": self.name, "deploy.env": self._get_environment_name(), "deploy.source": source})
+
+    def _serialised(self, lines, source: str, path: str | None, run: SpanRun | None = None):
         """Run a deploy stream under the service lock and record how it ended (a deploy cancelled
-        while it still waits for a lock changed nothing and is not recorded)."""
+        while it still waits for a lock changed nothing and is not recorded).
+        run: the deploy's trace (waits for the locks are its wait_lock steps); ended when the stream ends."""
         async def _recorded():
             ok = False
             self._on_deploy_started(self.name, source)
@@ -185,18 +196,42 @@ class DeploymentService(Observable):
                 self._on_deploy_ended(self.name, source, path, ok)
 
         async def _gen():
-            if self._lock.locked():
-                yield f"Waiting for another deploy of {self.name} to finish..."
-            async with self._lock:
-                if self._deploy_lock is not None:
-                    if self._deploy_lock.locked():
-                        yield "Waiting for another deploy of this environment to finish..."
-                    async with self._deploy_lock:
+            deploy_run = run  # ended once (rebound below)
+            error: BaseException | None = None
+            try:
+                if self._lock.locked():
+                    if deploy_run is not None:
+                        deploy_run.start("wait_lock")
+                    yield f"Waiting for another deploy of {self.name} to finish..."
+                async with self._lock:
+                    if deploy_run is not None:
+                        deploy_run.end_phase()
+                    if self._deploy_lock is not None:
+                        if self._deploy_lock.locked():
+                            if deploy_run is not None:
+                                deploy_run.start("wait_lock")
+                            yield "Waiting for another deploy of this environment to finish..."
+                        async with self._deploy_lock:
+                            if deploy_run is not None:
+                                deploy_run.end_phase()
+                            async for line in _recorded():
+                                yield line
+                    else:
                         async for line in _recorded():
                             yield line
-                else:
-                    async for line in _recorded():
-                        yield line
+            except GeneratorExit:  # closed before its end (the process was dropped)
+                if deploy_run is not None:
+                    deploy_run.set_attributes({"cancelled": True})
+                    deploy_run.end()
+                    deploy_run = None
+                raise
+            except BaseException as e:
+                error = e
+                raise
+            finally:
+                if deploy_run is not None:
+                    deploy_run.set_attributes({"deploy.ok": error is None})
+                    deploy_run.end(error)
         return _gen()
 
     def _attach_finish_callback(self, process, session_id: str) -> None:
@@ -225,6 +260,7 @@ class DeploymentService(Observable):
         self._attach_finish_callback(process, session_id)
         for note in notes or []:
             process.output_lines.append(note)
-        lines = engine.stream_deploy([self.name], vault_data, env=self._env_name)
-        process.stream_from(self._serialised(lines, WORKTREE_SOURCE_PREFIX + session_id, path))
+        run = self._deploy_run("worktree")
+        lines = engine.stream_deploy([self.name], vault_data, env=self._env_name, phases=run)
+        process.stream_from(self._serialised(lines, WORKTREE_SOURCE_PREFIX + session_id, path, run))
         return name

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional
 from pydantic import Field, PrivateAttr
 
 from common import Observable
+from agent.infra.engines.kv import get_file_kv_storage_engine
 from agent.infra.engines.sandbox import get_local_sandbox_engine, get_local_storage_sandbox_engine
 from agent.shared.interfaces.project_container import IProjectContainer
 from agent.shared.types import Attachment, PromptEvent, PromptEventType
@@ -158,7 +159,7 @@ class Project(Observable):
                         except Exception:
                             logger.warning("Failed to remove deploy copy of agent session %s", session_id, exc_info=True)
                 try:
-                    await asyncio.to_thread(history_store.remove, self._storage.cwd, session_id)
+                    await agent_session.delete_files()
                 except Exception:
                     logger.warning("Failed to delete agent session file %s", session_id, exc_info=True)
                 await self._storage.destroy_session(session_id)
@@ -235,7 +236,7 @@ class Project(Observable):
             if entry.get("is_dir") or not entry["path"].endswith(".json"):
                 continue
             try:
-                data = await asyncio.to_thread(_load_meta, root, entry["path"])
+                data = await _load_meta(root, entry["path"])
                 if data is None:
                     continue
                 session_id = data["id"]
@@ -260,6 +261,9 @@ class Project(Observable):
                     storage_session=self._storage.create_session(session_id),
                     project=self.location,
                 )
+                if data.get("unused"):
+                    session._keep_running = True
+                    await session._persist()  # before a waiting message can become a prompt
                 self.agent_sessions.append(session)
                 if later:
                     deferred.append((session, data))
@@ -374,21 +378,28 @@ class Project(Observable):
         """Read the histories of the sessions restore_sessions left without one, newest first."""
         for session, meta in reversed(sessions):
             try:
-                data = await asyncio.to_thread(history_store.load_history, root, meta, _enough_history)
+                data = await _load_history(root, meta)
                 history, saved = _parse_history(session.id, data)
+                session._keep_running = data["unused"]
                 session.restore_history(history, data["done_count"], saved)
             except Exception:
                 logger.warning("Failed to restore the history of agent session %s", session.id, exc_info=True)
                 session.history_failed()
 
 
-def _load_meta(root: str, path: str) -> Optional[dict]:
-    """A session's meta file; with its history (history_store.load) unless it is a talker's or a
+async def _load_meta(root: str, path: str) -> Optional[dict]:
+    """A session's meta file; with its history (_load_history) unless it is a talker's or a
     doer's, whose history restore_sessions reads in the background."""
-    meta = history_store.load_meta(root, path)
+    meta = await asyncio.to_thread(history_store.load_meta, root, path)
     if meta is None or meta.get("member_kind") in ("talker", "doer"):
         return meta
-    return history_store.load_history(root, meta, _enough_history)
+    return await _load_history(root, meta)
+
+
+async def _load_history(root: str, meta: dict) -> dict:
+    kv = get_file_kv_storage_engine(root, private=True)
+    running = await kv.read_all(history_store.running_key(meta["id"]), history_store.RunningLine)
+    return await asyncio.to_thread(history_store.load_history, root, meta, running, _enough_history)
 
 
 def _parse_history(session_id: str, data: dict) -> tuple[list[Prompt], int]:
@@ -405,6 +416,7 @@ def _parse_history(session_id: str, data: dict) -> tuple[list[Prompt], int]:
             history.append(prompt)
             saved += i < data["saved"]
         except Exception:
+            data["unused"] = data["unused"] or i >= data["saved"]
             logger.warning("Failed to parse prompt in agent session %s during restore", session_id, exc_info=True)
     return history, saved
 

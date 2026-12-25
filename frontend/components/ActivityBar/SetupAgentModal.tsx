@@ -11,7 +11,7 @@ export const SetupAgentModal = container((props: { store: ActivityBarStore }) =>
     if (!store.isSetupAgentModalOpen) return null;
 
     return (
-        <div className="activity_bar__dialog_overlay" onMouseDown={() => store.closeSetupAgentModal()}>
+        <div className="activity_bar__dialog_overlay" data-input-component="setup-agent" data-input-focus="move" onMouseDown={() => store.closeSetupAgentModal()}>
             <div className="activity_bar__dialog activity_bar__setup_agent_modal" onMouseDown={e => e.stopPropagation()}>
                 <div className="activity_bar__dialog_title">{t("setup_agent_title")}</div>
 
