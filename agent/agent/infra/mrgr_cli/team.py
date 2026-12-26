@@ -38,10 +38,25 @@ def run_command(args: dict) -> None:
             cmd_msg_ack(args["<id>"])
         elif args["react"]:
             cmd_msg_react(args["<id>"], args["<emoji>"])
+        elif args["ask"]:
+            cmd_msg_ask(args["<to>"], " ".join(args["<text>"]), args["--advice"] or "", args["--answer"], bool(args["--stops-work"]))
+        elif args["questions"]:
+            cmd_msg_questions()
+        elif args["change"]:
+            print(rpc(TEAM, call("change_question", args["<id>"], " ".join(args["<text>"]), advice=args["--advice"],
+                                 answers=args["--answer"], stops_work=bool(args["--stops-work"]))))
+        elif args["withdraw"]:
+            print(rpc(TEAM, call("withdraw_question", args["<id>"])))
+        elif args["reopen"]:
+            print(rpc(TEAM, call("reopen_question", args["<id>"])))
 
     elif args.get("notes"):
         if args["write"]:
             cmd_notes_write(" ".join(args["<text>"]))
+        elif args["log"]:
+            cmd_notes_log(" ".join(args["<text>"]))
+        elif args["history"]:
+            cmd_notes_history(args.get("--search") or "", args.get("--since") or "")
         elif args["set"] or args["append"]:
             cmd_notes_section(args["<section>"], " ".join(args["<text>"]), append=bool(args["append"]))
         else:
@@ -199,12 +214,38 @@ def cmd_msg_react(msg_id: str, emoji: str) -> None:
     print(rpc(TEAM, call("react", msg_id, emoji)))
 
 
+def cmd_msg_ask(to: str, text: str, advice: str, answers: list[str], stops_work: bool) -> None:
+    if not text.strip():
+        fail("empty question: give a text")
+    print(rpc(TEAM, call("ask", to, text, advice=advice, answers=answers, stops_work=stops_work)))
+
+
+def cmd_msg_questions() -> None:
+    rows = rpc(TEAM, call("questions"))
+    if not rows:
+        print("no open questions")
+    for q in rows:
+        print(f"{q['id']} at {q['at']}{' (stops work)' if q['stops_work'] else ''}: {q['text']}")
+        if q["advice"]:
+            print(f"  advice: {q['advice']}")
+        if q["answers"]:
+            print(f"  answers: {' / '.join(q['answers'])}")
+
+
 def cmd_notes_write(text: str) -> None:
     print(rpc(TEAM, call("note", text)))
 
 
 def cmd_notes_section(section: str, text: str, append: bool = False) -> None:
     print(rpc(TEAM, call("note_section", section, text, append=append)))
+
+
+def cmd_notes_log(text: str) -> None:
+    print(rpc(TEAM, call("note_log", text)))
+
+
+def cmd_notes_history(search: str = "", since: str = "") -> None:
+    print(rpc(TEAM, call("note_history", search, since)))
 
 
 def cmd_notes_show() -> None:

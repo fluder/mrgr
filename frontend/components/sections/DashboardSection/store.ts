@@ -33,6 +33,8 @@ export class DashboardSectionStore {
     cloneKey: string = NO_KEY;
     // Project waiting for the "remove from dashboard" confirmation.
     removing: Project | null = null;
+    // Ids in the order shown when an open began: the list must not reorder under the clicked row.
+    private heldOrder: string[] | null = null;
 
     constructor() {
         initComponentStore(this);
@@ -47,8 +49,11 @@ export class DashboardSectionStore {
         this.error = null;
     }
 
+    // Most recently used first.
     get projects(): Project[] {
-        return appStore.project.all;
+        const projects = appStore.project.recentProjects(appStore.project.all.length);
+        const held = this.heldOrder;
+        return held ? projects.sort((a, b) => held.indexOf(a.id) - held.indexOf(b.id)) : projects;
     }
 
     get sshKeyOptions(): { title: string; value: string }[] {
@@ -171,6 +176,7 @@ export class DashboardSectionStore {
     }
 
     private async _open(id: string, run: () => Promise<any> | undefined) {
+        this.heldOrder = this.projects.map(p => p.id);
         this.openingProjectId = id;
         this.error = null;
         try {
@@ -179,6 +185,7 @@ export class DashboardSectionStore {
             this.error = e?.message ?? String(e);
         } finally {
             this.openingProjectId = null;
+            this.heldOrder = null;
         }
     }
 }

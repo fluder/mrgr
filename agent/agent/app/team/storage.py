@@ -15,6 +15,7 @@ reachable from an agent's sandbox (agents change it only through the `mrgr` CLI)
         inbox.jsonl                                 every message of the project's team
         tasks/<task-id>.json                        one task each (task_store.py)
         notes/<member-id>.md                        state notes
+        notes/<member-id>.history.jsonl             notes history log (`mrgr notes log`)
         log/<member-id>.jsonl                       scheduler log
 """
 from __future__ import annotations

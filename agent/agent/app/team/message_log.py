@@ -3,6 +3,8 @@
     messages.jsonl   one record per line, appended:
                        {"m": {...message}}                  a new message
                        {"u": "<id>", "set": {"state": ...}}  a change to one (state, read)
+                     A record with both holds an answer and the question it closes: one line, so
+                     that neither is ever stored without the other.
     messages.archive.jsonl  the messages the log no longer holds, {"n": ..., "m": {...message}} by n
     messages.json    the older format (one JSON list): read before the log, deleted by the first
                      compaction.
@@ -24,9 +26,10 @@ from agent.app.agent.history_store import append_lines, find_line, lines_back, w
 OPEN_STATES = ("queued", "held", "paused")
 
 
-def is_open(state: str, recipient: str, read: bool) -> bool:
-    """Still waiting for something: to be delivered, or to be read by the user."""
-    return state in OPEN_STATES or (recipient == "user" and not read)
+def is_open(state: str, recipient: str, read: bool, question: bool = False) -> bool:
+    """Still waiting for something: to be delivered, or to be read by the user. A question always
+    counts as open: it can be answered or opened again at any time."""
+    return question or state in OPEN_STATES or (recipient == "user" and not read)
 
 
 def log_path(root: str) -> str:
@@ -73,7 +76,7 @@ def load(root: str, strict: bool = False) -> tuple[list[dict], int]:
                     continue  # torn line
                 if isinstance(rec.get("m"), dict) and rec["m"].get("id"):
                     msgs[rec["m"]["id"]] = rec["m"]
-                elif rec.get("u") in msgs and isinstance(rec.get("set"), dict):
+                if rec.get("u") in msgs and isinstance(rec.get("set"), dict):
                     msgs[rec["u"]] = {**msgs[rec["u"]], **rec["set"]}
     except OSError as e:
         if strict and not isinstance(e, FileNotFoundError):
@@ -96,6 +99,15 @@ def _archived(f: BinaryIO, end: int, mark: bytes = b"") -> Iterator[dict]:
 
 def _last_archived(f: BinaryIO) -> int:
     return next((r["n"] for r in _archived(f, f.seek(0, os.SEEK_END))), 0)
+
+
+def archived_to(root: str) -> int:
+    """The number of the last message in the archive, 0 if there is none."""
+    try:
+        with open(archive_path(root), "rb") as f:
+            return _last_archived(f)
+    except FileNotFoundError:
+        return 0
 
 
 def read_back(root: str, before: int, party: str) -> Iterator[dict]:
@@ -131,15 +143,11 @@ def compact(root: str, cap: int) -> int:
     """Archive the messages before the last `cap`, rewrite the log with those `cap` and every open
     one; delete the old file. Returns the new line count. Changes nothing if a file can't be read."""
     msgs, _ = load(root, strict=True)
-    try:
-        with open(archive_path(root), "rb") as f:
-            archived = _last_archived(f)
-    except FileNotFoundError:
-        archived = 0
+    archived = archived_to(root)
     append_lines(archive_path(root), [{"n": m["n"], "m": m} for m in msgs[:-cap] if m["n"] > archived], sync=True)
     last = {m["id"] for m in msgs[-cap:]}
     keep = [m for m in msgs if m["id"] in last
-            or is_open(m.get("state", "queued"), m.get("recipient", ""), m.get("read", True))]
+            or is_open(m.get("state", "queued"), m.get("recipient", ""), m.get("read", True), bool(m.get("question")))]
     write_atomic(log_path(root), "".join(json.dumps({"m": m}, ensure_ascii=False) + "\n" for m in keep))
     try:
         os.remove(old_path(root))

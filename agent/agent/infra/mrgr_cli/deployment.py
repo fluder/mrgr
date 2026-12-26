@@ -10,6 +10,7 @@ from .output import col, fail
 
 _FOLLOW_POLL = 0.5
 _LOGS_IDLE = 2.0  # `logs` without --follow: stop once output goes quiet (safety net; the engine exits itself)
+_LOGS_FIRST_LINE = 30.0  # `logs` without --follow: the engine syncs and reads the log before its first line
 _REFRESH_WAIT = 20.0  # for a new status check; below the 30 s limit of a call
 _DOT_INTERVAL = 15.0  # quiet deploy: one '.' per this many seconds
 
@@ -59,21 +60,36 @@ def _service_names(env: dict, services: list[str]) -> list[str]:
     return services or [s["name"] for s in env["services"]]
 
 
-def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit: float | None = None,
-                    verbose: bool = True) -> bool:
-    """Print a DeploymentProcess's output until it finishes (or goes quiet for idle_timeout, or
-    time_limit seconds elapse). Returns False when the process failed or was stopped.
+def _call_failed(exc: CallError, who: str, env_name: str | None) -> None:
+    """A deploy RPC got no answer: the process on the server may still run."""
+    if env_name:
+        fail(f"{who}: {exc}; result unknown, the deploy may still be running: mrgr deployment {env_name} status")
+    fail(f"{who}: {exc}")
+
+
+def _follow_process(name: str, *, service: str = "", env_name: str | None = None,
+                    idle_timeout: float | None = None, first_line_timeout: float | None = None,
+                    time_limit: float | None = None, verbose: bool = True) -> str | None:
+    """Print a DeploymentProcess's output until it finishes (or waits first_line_timeout for a
+    first line, goes quiet for idle_timeout after output, or time_limit seconds elapse). Returns
+    None on success or when the wait ends, 'stopped' when it was stopped, else the failure cause.
 
     verbose=False: quiet mode — emit one '.' per _DOT_INTERVAL while running; on failure
     (last line starts with 'Error:') print the last 100 output lines instead.
     """
-    process = next((p for p in rpc(PROCESSES).values() if p["name"] == name), None)
+    who = service or name
+    try:
+        processes = rpc_raw(PROCESSES)
+    except CallError as exc:
+        _call_failed(exc, who, env_name)
+    process = next((p for p in processes.values() if p["name"] == name), None)
     if process is None:
         fail(f"process {name!r} did not start")
     printed = 0  # absolute index of the next line to print
-    deadline = time.monotonic() + time_limit if time_limit is not None else None
-    last_output = time.monotonic()
-    last_dot = time.monotonic()
+    started = time.monotonic()
+    deadline = started + time_limit if time_limit is not None else None
+    last_output = started
+    last_dot = started
     dots_printed = False
     buffered: list[str] = []
     while True:
@@ -81,8 +97,16 @@ def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit:
             process = rpc_raw(PROCESSES, process["id"])
         except CallError as exc:
             # The only ValueError here: the process is gone, a new one of the same name replaced it.
-            fail(f"{name}: cancelled by a newer one" if exc.code == "ValueError" else str(exc))
+            if exc.code == "ValueError":
+                fail(f"{who}: cancelled by a newer one")
+            _call_failed(exc, who, env_name)
         base, lines = process["output_base_index"], process["output_lines"]
+        if base > printed:
+            marker = f"... {base - printed} lines left out ..."
+            if verbose:
+                print(marker)
+            else:
+                buffered.append(marker)
         start = max(printed, base)
         new_lines = lines[start - base:]
         if verbose:
@@ -102,11 +126,22 @@ def _follow_process(name: str, *, idle_timeout: float | None = None, time_limit:
                         print(line.rstrip("\n"))
                 elif buffered:
                     print(buffered[-1].rstrip("\n"))
-            return bool(process.get("ok"))
-        if idle_timeout is not None and time.monotonic() - last_output > idle_timeout:
-            return True
+            if printed == 0 and first_line_timeout is not None:
+                print("no log output")
+            if process.get("ok") is not False:
+                return None
+            last = lines[-1] if lines else ""
+            if last.startswith("Error: "):
+                return " ".join(last[len("Error: "):].splitlines()) or "unknown error"
+            return "stopped"
+        if printed == 0 and first_line_timeout is not None:
+            if time.monotonic() - started > first_line_timeout:
+                print(f"no log output after {first_line_timeout:g}s (the log is empty or takes too long)")
+                return None
+        elif idle_timeout is not None and time.monotonic() - last_output > idle_timeout:
+            return None
         if deadline is not None and time.monotonic() >= deadline:
-            return True
+            return None
         if not verbose:
             now = time.monotonic()
             if now - last_dot >= _DOT_INTERVAL:
@@ -120,6 +155,7 @@ def _print_engine_result(result: dict) -> int:
     if result.get("stdout"):
         print(result["stdout"], end="")
     if result.get("stderr"):
+        sys.stdout.flush()  # with 2>&1 into a file the error stays last
         print(result["stderr"], end="", file=sys.stderr)
     return result.get("returncode") or 0
 
@@ -132,18 +168,43 @@ def cmd_deployment_envs() -> None:
         print(e["name"])
 
 
+def cmd_deployment_add(name: str, vault: str, instance: str, engine: str) -> None:
+    added = rpc(SESSION_DEPLOYMENT, call("add_env", name, vault, instance, engine))
+    name, instance = added["name"], added["instance"]
+    print(f"added: {name} (instance {instance}, vault {vault}, agents manage it, deploys only from the branch)")
+    if added["files"]["root.pem"]:
+        print("root.pem: is in the vault")
+    else:
+        print(f"root.pem: missing, `mrgr vault key {vault}` makes the key")
+    print(f"vault.yml: {'is in the vault' if added['files']['vault.yml'] else 'missing in the vault'}")
+    branch = f"_stack of the branch {added['branch']}".rstrip()
+    if added["in_stack"]:
+        print(f"{branch}: names {instance}")
+    elif added["in_stack"] is None:
+        print(f"{branch}: cannot be read, the project files are not available yet")
+    else:
+        print(f"{branch}: does not name {instance}. Add it to _stack/instances.yml and hand it in; "
+              "the user has to land it before the server can be set up")
+
+
+def cmd_deployment_remove(name: str) -> None:
+    env_id, _ = _env(name)
+    rpc(SESSION_DEPLOYMENT, call("remove_env", env_id))
+    print(f"removed: {name}. Its services on the server go on running, the vault and its key stay")
+
+
 def cmd_deployment_status(env_name: str, services: list[str]) -> None:
     _, env = _fresh_env(env_name)
-    if env.get("short_error"):
-        print(f"error: {env['short_error']}", file=sys.stderr)
     rows = [s for s in env["services"] if not services or s["name"] in services]
     if not rows:
         print("no services")
     for svc in rows:
         build = _build_label(svc.get("source"), svc.get("failed_source"), svc.get("unfinished_source"))
         print(f"{col(svc['name'], 32)}  {col(svc.get('status') or '-', 12)}  {build}".rstrip())
-    if env.get("short_error") or env["is_refreshing"]:
-        sys.exit(1)
+    if env.get("short_error"):
+        fail(env["short_error"])
+    if env["is_refreshing"]:
+        fail("the status check did not finish")
 
 
 def _build_label(source: str | None, failed: str | None, unfinished: str | None) -> str:
@@ -169,23 +230,44 @@ def cmd_deployment_stream(action: str, env_name: str, services: list[str], *, ve
     """deploy / logs: start the service's process (shown in the UI too) and follow its output.
     Every service is deployed; exits non-zero when one of the deploys did not end well."""
     env_id, env = _env_with(env_name, services)
-    failed = []
+    failed, stopped = [], []
     for service in _service_names(env, services):
-        rpc(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
+        try:
+            rpc_raw(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
+        except CallError as exc:
+            if action == "deploy" and exc.code in ("TimeoutError", "RpcError"):
+                _call_failed(exc, service, env_name)
+            fail(str(exc))
         name = f"{'Deploy' if action == 'deploy' else 'Logs'}: {service} @ {env_name}"
         print(f"── {name}", file=sys.stderr)
         if action == "logs" and kwargs.get("follow"):  # stream for --for seconds
-            _follow_process(name, time_limit=kwargs.get("for_seconds"))
+            outcome = _follow_process(name, service=service, time_limit=kwargs.get("for_seconds"))
         elif action == "logs":  # the last lines (the process ends by itself)
-            _follow_process(name, idle_timeout=_LOGS_IDLE)
-        elif not _follow_process(name, verbose=verbose):
-            failed.append(service)
-    _exit_if_failed(failed)
+            outcome = _follow_process(name, service=service, idle_timeout=_LOGS_IDLE,
+                                      first_line_timeout=_LOGS_FIRST_LINE)
+        else:
+            outcome = _follow_process(name, service=service, env_name=env_name, verbose=verbose)
+        if outcome == "stopped":
+            stopped.append(service)
+        elif outcome:
+            failed.append(f"{service}: {outcome}")
+    if action == "logs":
+        if failed:
+            fail(f"logs failed: {', '.join(failed)}")
+        if stopped:
+            fail(f"logs stopped: {', '.join(stopped)}")
+        return
+    _exit_if_failed(failed, stopped)
 
 
-def _exit_if_failed(services: list[str]) -> None:
-    if services:
-        fail(f"deploy failed or was stopped: {', '.join(services)}")
+def _exit_if_failed(failed: list[str], stopped: list[str] | None = None) -> None:
+    stopped = stopped or []
+    if failed and stopped:
+        fail(f"deploy failed: {', '.join(failed)}; deploy stopped: {', '.join(stopped)}")
+    if failed:
+        fail(f"deploy failed: {', '.join(failed)}")
+    if stopped:
+        fail(f"deploy stopped: {', '.join(stopped)}")
 
 
 def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbose: bool = True) -> None:
@@ -200,14 +282,22 @@ def cmd_deployment_deploy_worktree(env_name: str, services: list[str], *, verbos
     if not target:  # a plain folder project: no task folders, only the branch deploys
         return cmd_deployment_deploy_branch(env_name, services, verbose=verbose)
     print(f"deploying {', '.join(names)} from {target}", file=sys.stderr)
-    failed = []
+    failed, stopped = [], []
     for service in names:
-        result = rpc(SESSION_DEPLOYMENT, call("deploy", env_id, service))
+        try:
+            result = rpc_raw(SESSION_DEPLOYMENT, call("deploy", env_id, service))
+        except CallError as exc:
+            if exc.code in ("TimeoutError", "RpcError"):
+                _call_failed(exc, service, env_name)
+            fail(str(exc))
         name = result["process"]
         print(f"── {name}", file=sys.stderr)
-        if not _follow_process(name, verbose=verbose):
-            failed.append(service)
-    _exit_if_failed(failed)
+        outcome = _follow_process(name, service=service, env_name=env_name, verbose=verbose)
+        if outcome == "stopped":
+            stopped.append(service)
+        elif outcome:
+            failed.append(f"{service}: {outcome}")
+    _exit_if_failed(failed, stopped)
 
 
 def cmd_deployment_deploy_branch(env_name: str, services: list[str], *, verbose: bool = True) -> None:
@@ -219,6 +309,26 @@ def cmd_deployment_deploy_branch(env_name: str, services: list[str], *, verbose:
     print(f"deploying {', '.join(names)} from {rpc(SESSION_DEPLOYMENT, call('target', env_id, branch=True))}",
           file=sys.stderr)
     cmd_deployment_stream("deploy", env_name, names, verbose=verbose)
+
+
+def cmd_deployment_bootstrap(env_name: str, *, verbose: bool = True) -> None:
+    """bootstrap: set up the fresh server of env and follow the output like a deploy."""
+    env_id, _ = _env(env_name)
+    rpc(DEPLOYMENT, "envs", env_id, call("bootstrap"))
+    name = f"Bootstrap: {env_name}"
+    print(f"── {name}", file=sys.stderr)
+    outcome = _follow_process(name, verbose=verbose)
+    if outcome is not None:
+        fail("bootstrap failed or was stopped")
+
+
+def cmd_deployment_ssh(env_name: str, server: str) -> None:
+    """ssh: open a terminal on a server of the environment and print its id."""
+    env_id, _ = _env(env_name)
+    terminal = rpc(DEPLOYMENT, call("open_ssh", env_id, server), timeout=None)
+    print(terminal["id"])
+    print(f"{terminal['name']}: use it with `mrgr terminal run|send|content <id>`; it stays open until "
+          "`mrgr terminal close <id>`", file=sys.stderr)
 
 
 def cmd_deployment_control(action: str, env_name: str, services: list[str]) -> None:

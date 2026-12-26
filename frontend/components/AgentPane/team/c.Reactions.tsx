@@ -3,7 +3,7 @@ import { observer } from "mobx-react-lite";
 import { t } from "@/i18n";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
-import { REACTION_EMOJIS, ReactionsStore, groupReactions } from "./reactions";
+import { MenuAction, REACTION_EMOJIS, ReactionsStore, groupReactions } from "./reactions";
 
 const EmojiRow = (props: { pick: (emoji: string) => void }) => (
     <div className="reaction_picker" data-testid="reaction-picker">
@@ -15,12 +15,13 @@ const EmojiRow = (props: { pick: (emoji: string) => void }) => (
 );
 
 // The small react button in a message's label: visible on hover with a mouse, always on touch.
-export function ReactButton(props: { store: ReactionsStore; msgId: string }) {
-    const label = t("team_react");
+// `action` is read at the press; a message that takes no reactions (`actionOnly`) has that entry alone.
+export function ReactButton(props: { store: ReactionsStore; msgId: string; action: () => MenuAction | null; actionOnly?: boolean }) {
+    const label = (props.actionOnly && props.action()?.title) || t("team_react");
     const open = (e: React.MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation();
         const r = e.currentTarget.getBoundingClientRect();
-        props.store.openPicker(r.left, r.bottom + 4, props.msgId, (pick) => <EmojiRow pick={pick} />);
+        props.store.openPicker(r.left, r.bottom + 4, props.msgId, props.actionOnly ? null : (pick) => <EmojiRow pick={pick} />, props.action());
     };
     return (
         <button type="button" className="react_button" title={label} aria-label={label} data-testid="react-button" onClick={open}>

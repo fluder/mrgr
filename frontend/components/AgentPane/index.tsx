@@ -40,13 +40,11 @@ function tabLabel(session: { name: string | null; first_prompt: string | null } 
     const space = cut.lastIndexOf(" ");
     return (space > 10 ? cut.slice(0, space) : cut) + "…";
 }
+import { usePromptHeight } from "./usePromptHeight";
 import "./s.agent_pane.css";
 import "./s.quote_bar.css";
+import { QuoteBar } from "./quote";
 
-
-// Prompt textarea grows with its content up to this height, then scrolls.
-// Max height of the prompt field at 100% UI scale.
-const PROMPT_MAX_HEIGHT_PX = 200;
 
 export const AgentPane = container((props: {
     store: AgentPaneStore;
@@ -92,37 +90,9 @@ export const AgentPane = container((props: {
         });
     }, [store.allTabs.length]);
 
-    // Grow the prompt textarea only when its content overflows the single-line height.
-    const fitPromptHeight = useCallback(() => {
-        const el = inputAreaRef.current?.querySelector("textarea");
-        if (!el) return;
-        el.style.height = "";
-        el.style.overflowY = "";
-        const border = el.offsetHeight - el.clientHeight;
-        const needed = el.scrollHeight + border;
-        if (needed <= el.offsetHeight) return;
-        const maxHeight = PROMPT_MAX_HEIGHT_PX * appStore.settings.fontFactor;
-        el.style.height = `${Math.min(needed, maxHeight)}px`;
-        el.style.overflowY = needed > maxHeight ? "auto" : "hidden";
-    }, []);
+    const fitPromptHeight = usePromptHeight(inputAreaRef, store.promptParts.text);
 
-    useLayoutEffect(fitPromptHeight, [store.prompt]);
-
-    // Width changes (pane resize) change wrapping, so re-fit.
-    useEffect(() => {
-        const el = inputAreaRef.current?.querySelector("textarea");
-        if (!el) return;
-        let width = el.clientWidth;
-        const ro = new ResizeObserver(() => {
-            if (el.clientWidth === width) return;
-            width = el.clientWidth;
-            fitPromptHeight();
-        });
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, []);
-
-    // A quote put into the prompt: focus it, cursor after the quote.
+    // A quote was added: focus the prompt, cursor after the typed text.
     useLayoutEffect(() => {
         const request = store.promptCursorRequest;
         const el = inputAreaRef.current?.querySelector("textarea");
@@ -154,6 +124,9 @@ export const AgentPane = container((props: {
     );
 
     const draft = store.activeTabId && !store.activeMemberId ? store.attachments(store.activeTabId) : null;
+    // What stands over the input: also shown over the on-screen keyboard, which covers it.
+    const quotes = store.promptParts.quotes;
+    const quoteBars = quotes.length ? <>{quotes.map((text, i) => <QuoteBar key={i} text={text} onRemove={() => store.removePromptQuote(i)} />)}</> : null;
     const fileDrop = useFileDrop(draft);
 
     const activeIdx = store.allTabs.findIndex(t => t.id === store.activeTabId);
@@ -273,17 +246,19 @@ export const AgentPane = container((props: {
                         </div>
                         <ContextChips />
                         {draft && <DraftChips draft={draft} />}
+                        {quoteBars}
                         <SelectionMenu getRoot={() => timelineStripRef.current} onQuote={(text) => store.quoteSelection(text)} />
                         <div className="agent_pane__input_row">
                             {draft && <AttachButton draft={draft} />}
                             <TextInput
-                                value={store.prompt}
+                                value={store.promptParts.text}
                                 isTextArea
                                 submitOnEnter
                                 placeholder={t("agent_placeholder")}
-                                onChange={(v) => store.changePrompt(v)}
+                                onChange={(v) => store.changePromptText(v)}
                                 onEnter={sendPrompt}
                                 onValueRendered={fitPromptHeight}
+                                keyboardHeader={quoteBars}
                             />
                             <Clickable onClick={sendPrompt}>
                                 <button
@@ -309,7 +284,7 @@ export const AgentPane = container((props: {
                 </div>
             )}
             {store.confirmCloseId && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="main"
                     title={t("agent_close_session")}
                     message={t("agent_close_session_confirm")}
                     confirmLabel={t("agent_close_session")}

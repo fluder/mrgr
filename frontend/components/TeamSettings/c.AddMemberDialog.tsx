@@ -56,11 +56,11 @@ export const AddMemberDialog = observer(function AddMemberDialog(props: { store:
         <Dialog onTop title={t("teams_add_member")} onClose={props.onClose}>
             <div className="teams_settings__field" data-testid="add-member-dialog">
                 <span className="teams_settings__label">{t("teams_name")}</span>
-                <TextInput className="teams_settings__input" testId="add-member-name" value={name} onChange={setName} />
+                <TextInput className="teams_settings__input" testId="add-member-name" value={name} onChange={setName} onEnter={add} selectOnFocus />
             </div>
             <div className="teams_settings__field">
                 <span className="teams_settings__label">{t("teams_role")}</span>
-                <TextInput className="teams_settings__input" testId="add-member-role" placeholder={t("teams_role")} value={role} onChange={setRole} />
+                <TextInput className="teams_settings__input" testId="add-member-role" placeholder={t("teams_role")} value={role} onChange={setRole} onEnter={add} />
             </div>
             <div className="teams_settings__field">
                 <span className="teams_settings__label">{t("kb_starting")}</span>
@@ -93,9 +93,9 @@ export const AddMemberDialog = observer(function AddMemberDialog(props: { store:
                 </>
             )}
             <div className="activity_bar__dialog_actions">
-                <Clickable onClick={props.onClose}><button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_cancel")}</button></Clickable>
+                <Clickable onClick={props.onClose}><button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel" data-dialog-button="cancel">{t("settings_cancel")}</button></Clickable>
                 <Clickable onClick={add}>
-                    <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!ready} data-testid="add-member-save">{t("teams_add_member")}</button>
+                    <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!ready} data-testid="add-member-save" data-dialog-button="main">{t("teams_add_member")}</button>
                 </Clickable>
             </div>
         </Dialog>

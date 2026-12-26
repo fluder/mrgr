@@ -29,7 +29,15 @@ Deploy and log output opens in tabs below, and errors show a short message with 
 
 ## Agents and deployments
 
-An agent can list environments, deploy (including its own workspace, with `--worktree`), stop and restart services, check their status and read logs through `mrgr deployment`. It can't deploy its workspace to production. See [What agents can do in mrgr](agent-access.md) for the full deploy, check and fix cycle.
+An agent can list environments, deploy (including its own workspace, with `--worktree`), stop and restart services, check their status and read logs through `mrgr deployment`. It can deploy, stop and restart only where you turn on **Allow agents to manage** in the environment's settings; leave it off for production. The switch is off for a new environment, and an older one where it was never set follows **Allow agent worktree deploys**, the switch for deploying an agent's own workspace. See [What agents can do in mrgr](agent-access.md) for the full deploy, check and fix cycle.
+
+A restart starts a service again as it was last built. Changed code, vault secrets or deployment settings arrive only with a deploy.
+
+With DTool, a deploy or restart waits up to 120 seconds for the service to become ready; one that needs longer ends as failed, although it goes on starting on the server.
+
+`mrgr deployment <env> bootstrap` sets up the server of an environment from the project's branch, when its deployment engine can do that. Use it only for a fresh server: on one in use it can reboot it and restart its services, and with DTool it closes the Kubernetes ports to the outside. You can start it for every environment, an agent only where you allow agents to manage the environment, and never for production. **Stop** ends the run in mrgr, but not a command that is already running on the server.
+
+With `mrgr deployment <env> ssh` an agent opens a terminal on a server of a DTool environment, which you can see too, and runs its commands in it. This works only where you switched on **Allow agents to manage** in the environment's settings. The terminal stays open with its text after the agent has finished, until you or an agent closes it. Its connection ends when you switch that off, change the environment's engine, server or vault, remove the environment, or remove the team member who opened it; the text stays readable. The agent is root on that server and can read everything on it.
 
 ## Terminals
 
@@ -43,6 +51,17 @@ A vault holds the secrets your environments need.
 - Assign a vault to an environment. On deploy, mrgr passes the secrets in:
   - **Docker Compose:** every key becomes an environment variable, and the env file is read from the vault.
   - **DTool:** keys are written into the stack's vault file.
+
+### Vaults for agents
+
+Tick **Agents may use and manage** in a vault's settings to let the agents of the project use it. Only you can set it. In such a vault agents read, write and delete everything, and its values can appear in chats and logs, so keep only secrets of test environments in it. A private key is not shown to them, but they can use and delete it. Of other vaults agents see only the name.
+
+- An environment that agents may manage takes only a marked vault, or none.
+- A vault keeps its mark while agents manage an environment with it.
+- One vault can serve several environments. With DTool these then share the server key (`root.pem`), so its public line has to be on each server, and every value that your stack does not look up per environment, such as app secrets. A mistake in `vault.yml` reaches all of them.
+- `mrgr vault set` changes one value in `vault.yml` and keeps the others; `mrgr vault write` replaces the whole file. Both refuse a `vault.yml` that is not valid YAML.
+
+Environments from before this rule go on working until you change their settings. With a marked vault, agents can add a DTool environment themselves (`mrgr deployment add`), never one called prod, and remove only those that agents added and still manage.
 
 ## Where deployments run
 

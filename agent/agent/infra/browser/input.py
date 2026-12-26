@@ -23,6 +23,7 @@ class _MouseButton:
 @dataclass
 class _Scroll:
     dy: float
+    dx: float = 0
 
 @dataclass
 class _Key:
@@ -54,8 +55,9 @@ class InputInjector:
     def mouse_button(self, js_button: int, pressed: bool) -> None:
         self._queue.put_nowait(_MouseButton(js_button, pressed))
 
-    def scroll(self, dy: float) -> None:
-        self._queue.put_nowait(_Scroll(dy))
+    def scroll(self, dy: float, dx: float = 0) -> None:
+        """One wheel notch: sideways with `dx`, else up / down."""
+        self._queue.put_nowait(_Scroll(dy, dx))
 
     def key(self, keysym: int, pressed: bool) -> None:
         self._queue.put_nowait(_Key(keysym, pressed))
@@ -88,7 +90,10 @@ class InputInjector:
             x11_button = event.js_button + 1
             xtest.fake_input(self._d, X.ButtonPress if event.pressed else X.ButtonRelease, x11_button)
         elif isinstance(event, _Scroll):
-            btn = 4 if event.dy < 0 else 5
+            if event.dx:
+                btn = 6 if event.dx < 0 else 7
+            else:
+                btn = 4 if event.dy < 0 else 5
             xtest.fake_input(self._d, X.ButtonPress, btn)
             xtest.fake_input(self._d, X.ButtonRelease, btn)
         elif isinstance(event, _Key):

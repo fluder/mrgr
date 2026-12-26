@@ -3,6 +3,7 @@ import { observer } from "mobx-react-lite";
 import { Dialog } from "@/components/toolkit/Dialog";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import { t } from "@/i18n";
 import type { ReviewSectionStore, SubmitOption } from "./store";
 
@@ -23,6 +24,8 @@ export const SubmitReviewDialog = observer((props: { store: ReviewSectionStore }
     if (!m) return null;
     const reason = store.submitDisabledReason();
     const busy = store.submittingSession === m.sessionId || store.isPendingSession(m.sessionId);
+    // A missing message is plain from the empty field: a quiet hint, not a warning.
+    const blocked = !!reason && !busy && reason.key !== "review_submit_hint_message";
     const messageHint = m.option === "land" ? "review_submit_message_land" : m.option === "request" ? "review_agent_comment_placeholder" : "review_agent_reason_placeholder";
 
     const onKeyDown = (e: React.KeyboardEvent) => {
@@ -87,15 +90,25 @@ export const SubmitReviewDialog = observer((props: { store: ReviewSectionStore }
                         </React.Fragment>
                     ))}
                 </div>
-                <div className="review_section__submit_hint" data-testid="review-submit-hint">
-                    {reason && !busy ? t(reason.key).replace("{n}", String(reason.n ?? "")) : ""}
+                <div className={"review_section__submit_hint" + (blocked ? " review_section__submit_hint--blocked" : "")} role="status" data-testid="review-submit-hint">
+                    {blocked && <Icon name="warning" className="review_section__submit_hint_icon" />}
+                    {reason && !busy && (
+                        <div className="review_section__submit_hint_text">
+                            {t(reason.key)}
+                            {reason.conflicts && (
+                                <ul className="review_section__submit_conflicts">
+                                    {reason.conflicts.map(c => <li key={c.id}>{c.title}: {c.files}</li>)}
+                                </ul>
+                            )}
+                        </div>
+                    )}
                 </div>
                 <div className="confirm_dialog__actions">
                     <Clickable onClick={() => store.closeSubmitModal()}>
                         <button className="confirm_dialog__btn confirm_dialog__btn--cancel" data-testid="review-submit-cancel" disabled={busy}>{t("settings_cancel")}</button>
                     </Clickable>
                     <Clickable onClick={() => store.confirmSubmitModal()}>
-                        <button className={`confirm_dialog__btn review_section__submit_do review_section__submit_do--${store.submitTone}`} data-testid="review-submit-confirm" disabled={reason !== null}>
+                        <button data-dialog-button="main" className={`confirm_dialog__btn review_section__submit_do review_section__submit_do--${store.submitTone}`} data-testid="review-submit-confirm" disabled={reason !== null}>
                             {busy ? <span className="review_section__file_action_spinner" aria-hidden /> : null}
                             {busy ? t("review_agent_submitting") : t(store.submitActionKey)}
                         </button>

@@ -34,7 +34,7 @@ export const UnsavedGuardDialog = observer(function UnsavedGuardDialog() {
     if (!unsavedGuard.pendingLeave) return null;
     return (
         <div className="unsaved_guard">
-            <ConfirmDialog
+            <ConfirmDialog focusStart="cancel"
                 title={t("unsaved_title")}
                 message={t("unsaved_message")}
                 confirmLabel={t("unsaved_discard")}

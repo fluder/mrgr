@@ -70,6 +70,9 @@ def _stamped(result, at: str):
     before the first " (", ": " or "; " (else at its end). Other answers are left as they are."""
     if not at or not isinstance(result, str) or not result:
         return result
+    if result.startswith("replaced your held "):  # the stamp belongs to what was sent, on the next line
+        note, _, sent = result.partition("\n")
+        return f"{note}\n{_stamped(sent, at)}"
     first, nl, rest = result.partition("\n")
     cut = min([i for i in (first.find(" ("), first.find(": "), first.find("; ")) if i > 0] or [len(first)])
     return f"{first[:cut]} at {at}{first[cut:]}{nl}{rest}"
@@ -183,6 +186,36 @@ class TeamCli:
                                                    files=[str(f) for f in (files or [])])
         return _stamped(result, self._new_message_at(before))
 
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr msg ask")
+    async def ask(self, to: str, text: str, advice: str = "", answers: list | None = None, stops_work: bool = False) -> str:
+        before = self._team.message_seq
+        result = await self._team._ask(self._member_id, to, text, advice, [str(a) for a in (answers or [])], bool(stops_work))
+        return _stamped(result, self._new_message_at(before))
+
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr msg questions")
+    async def questions(self) -> list[dict]:
+        return [{"id": m.id, "at": m.at, "text": m.text, **m.question.model_dump()}
+                for m in self._team._open_questions() if m.sender == self._member_id]
+
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr msg change")
+    async def change_question(self, msg_id: str, text: str = "", advice: str | None = None,
+                              answers: list | None = None, stops_work: bool = False) -> str:
+        return await self._team._change_question(self._member_id, msg_id, text, advice,
+                                                 [str(a) for a in (answers or [])], bool(stops_work))
+
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr msg withdraw")
+    async def withdraw_question(self, msg_id: str) -> str:
+        return await self._team._withdraw_question(self._member_id, msg_id)
+
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr msg reopen")
+    async def reopen_question(self, msg_id: str) -> str:
+        return await self._team._reopen_question(self._member_id, msg_id)
+
     # `mrgr msg send --file` (also `queue add|release --file`, a doer's `submit --file`): the CLI
     # reads the file inside the member's jail and uploads it, so a member sends only what it can
     # read itself (the server never opens a path it names).
@@ -270,7 +303,8 @@ class TeamCli:
             ahead = order.index(i.id) if i.id in order else 0
             if brk:
                 return f"queued item {i.id} for task {task_id} at {i.added_at}; it starts now (a running turn is stopped and goes back into the queue)" + note
-            return f"queued item {i.id} for task {task_id} at {i.added_at}" + (f" ({ahead} ahead of it)" if ahead else " (starts now)") + note
+            when = f"{ahead} ahead of it" if ahead else "next" if t._doer_busy(me) else "starts now"
+            return f"queued item {i.id} for task {task_id} at {i.added_at} ({when})" + note
         if action == "list":
             return [{"id": i.id, "task": i.task, "state": i.state, "instruction": i.instruction,
                      "priority": i.priority, "next": i.jump, "interrupted": bool(i.interrupted_at),
@@ -314,6 +348,16 @@ class TeamCli:
         # "section in-work saved, note 80 chars" -> "section in-work saved at <stamp>, note 80 chars"
         done = await self._team.write_note_section(self._member_id, section, text, append=bool(append))
         return done.replace(", note ", f" at {_now()}, note ", 1)
+
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr notes log")
+    async def note_log(self, text: str) -> str:
+        return await self._team.append_note_log(self._member_id, text)
+
+    @cli_exposed
+    @_for(TALKER, cmd="mrgr notes history")
+    async def note_history(self, search: str = "", since: str = "") -> str:
+        return await self._team.notes_history(self._member_id, search=search, since=since)
 
     @cli_exposed
     @_for(TALKER, cmd="mrgr notes read")

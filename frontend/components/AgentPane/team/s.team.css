@@ -1089,6 +1089,12 @@
     }
 }
 
+/* under the emojis: the message's other entry */
+.context_menu__option:has(> .reaction_picker) + .context_menu__option {
+    margin-top: 0.125rem;
+    border-top: 1px solid var(--color-border);
+}
+
 /* Knowledge change notice: one collapsed line (header + time), full text on click */
 
 .member_view__notice {

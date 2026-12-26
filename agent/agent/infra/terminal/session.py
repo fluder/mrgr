@@ -113,7 +113,7 @@ class TerminalSession(Worker):
         try:
             winsize = struct.pack("HHHH", rows, cols, 0, 0)
             fcntl.ioctl(self._master_fd, termios.TIOCSWINSZ, winsize)
-        except OSError:
+        except (OSError, ValueError):
             pass
 
     def is_alive(self) -> bool:
@@ -142,13 +142,15 @@ class TerminalSession(Worker):
                 if not ready:
                     return None
                 return os.read(self._master_fd, 4096)
-            except OSError:
+            except (OSError, ValueError):
                 return b""
 
         while True:
             try:
                 chunk = await loop.run_in_executor(None, _read_chunk)
-            except OSError:
+            except (OSError, ValueError):
+                break
+            if self._master_fd < 0:
                 break
             if chunk is None:
                 if self._proc is not None and self._proc.returncode is not None:

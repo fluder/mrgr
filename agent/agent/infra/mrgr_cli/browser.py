@@ -5,10 +5,9 @@ session's X11 input methods (`mouse_move`, `mouse_button`, `scroll`, `key`)."""
 
 import base64
 import json
+import math
 import os
 import sys
-import tempfile
-import textwrap
 import time
 
 from .client import BROWSERS, DEPLOYMENT, call, rpc
@@ -26,6 +25,8 @@ _KEYSYMS = {
 _MODIFIER_KEYSYMS = ((1, 0xFFE9), (2, 0xFFE3), (4, 0xFFEB), (8, 0xFFE1))
 _MOUSE_BUTTONS = {"left": 0, "middle": 1, "right": 2}
 _WHEEL_STEP_PX = 100  # one wheel notch per ~100px of --dx/--dy
+_WHEEL_NOTCHES = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}  # direction → dx, dy
+_TOUCHPAD_MAX_MS = 10000  # a started gesture can't be stopped
 
 
 def _js(browser_id: str, expression: str):
@@ -89,6 +90,8 @@ def cmd_browser_open(url: str | None) -> None:
     print(s["id"])
     print(f"opened browser {s['id']} at {url or 'about:blank'} (owner {s.get('owner')}); "
           f"the user sees it in Deploy > Browser. Close it with `mrgr browser close {s['id']}`.", file=sys.stderr)
+    if s.get("opened_while_loading"):
+        print("the page is still loading, try again", file=sys.stderr)
 
 
 def cmd_browser_close(browser_id: str) -> None:
@@ -130,14 +133,17 @@ def cmd_browser_detach(browser_id: str) -> None:
 
 
 def cmd_browser_navigate(browser_id: str, url: str) -> None:
-    rpc(BROWSERS, browser_id, call("navigate", url))
+    loaded = rpc(BROWSERS, browser_id, call("navigate", url))
     print(f"navigated to {rpc(BROWSERS, browser_id, 'current_url') or url}")
+    if loaded is False:
+        print("the page is still loading, try again", file=sys.stderr)
 
 
 def cmd_browser_content(browser_id: str, selectors: list[str]) -> None:
     if not selectors:
         print(_js(browser_id, "document.documentElement.outerHTML") or "")
         return
+    import textwrap
     for sel in selectors:
         items = _js(browser_id, (
             f"Array.from(document.querySelectorAll({json.dumps(sel)})).map(function(e){{return e.outerHTML;}})"
@@ -151,6 +157,7 @@ def cmd_browser_screenshot(browser_id: str) -> None:
     data = rpc(BROWSERS, browser_id, call("screenshot"))
     if not data:
         fail("browser returned an empty screenshot")
+    import tempfile
     png = base64.b64decode(data)
     fd, path = tempfile.mkstemp(prefix=f"mrgr_screenshot_{browser_id}_{int(time.time())}_", suffix=".png")
     with os.fdopen(fd, "wb") as f:
@@ -223,6 +230,45 @@ def cmd_browser_scroll(browser_id: str, target: dict, dx: float, dy: float, to: 
         # The X11 injector only has a vertical wheel; scroll horizontally in-page.
         _js(browser_id, f"window.scrollBy({float(dx)},0)")
     print(f"scrolled at {selector or f'({x}, {y})'!r}  ({x}, {y})  dx={dx} dy={dy}")
+
+
+def cmd_browser_wheel(browser_id: str, target: dict, notches: dict[str, str], duration_ms: float) -> None:
+    if len(notches) != 1:
+        fail("give exactly one of --up, --down, --left, --right")
+    (direction, value), = notches.items()
+    count = int(value) if value.isdecimal() else 0
+    if count < 1:
+        fail(f"--{direction} is a whole number of notches, at least 1")
+    if duration_ms < 0:
+        fail("--duration can't be negative")
+    x, y = _point(browser_id, target)
+    rpc(BROWSERS, browser_id, call("mouse_move", x, y))
+    dx, dy = _WHEEL_NOTCHES[direction]
+    interval = duration_ms / 1000 / max(1, count - 1)
+    start = time.monotonic()
+    for i in range(count):
+        time.sleep(max(0.0, start + i * interval - time.monotonic()))
+        rpc(BROWSERS, browser_id, call("scroll", dy, dx))
+    print(f"wheel at {target.get('selector') or f'({x}, {y})'!r}  ({x}, {y})  {count} notch{'es' if count > 1 else ''} {direction}"
+          + (f" over {duration_ms:g} ms" if count > 1 else ""))
+
+
+def cmd_browser_touchpad(browser_id: str, target: dict, dx: float, dy: float, duration_ms: float) -> None:
+    distance = math.hypot(dx, dy)
+    if not distance:
+        fail("give a distance: --dx, --dy or both")
+    if not 0 < duration_ms <= _TOUCHPAD_MAX_MS:
+        fail(f"--duration of touchpad must be above 0 and at most {_TOUCHPAD_MAX_MS} ms")
+    speed = round(distance * 1000 / duration_ms, 6)
+    if speed < 1:
+        fail(f"{distance:g} px is too short for {duration_ms:g} ms: the browser scrolls at least 1 px/s")
+    speed = math.ceil(speed)  # whole px/s only; up, so that it never takes longer than asked
+    x, y = _point(browser_id, target)
+    rpc(BROWSERS, browser_id, call("mouse_move", x, y))
+    took_ms = distance * 1000 / speed
+    rpc(BROWSERS, browser_id, call("touchpad", x, y, dx, dy, speed), timeout=took_ms / 1000 + 30)
+    print(f"touchpad at {target.get('selector') or f'({x}, {y})'!r}  ({x}, {y})  sent dx={dx:g} dy={dy:g}"
+          f"  at {speed} px/s = {took_ms:.0f} ms (asked: {duration_ms:g} ms)")
 
 
 def cmd_browser_type(browser_id: str, text: str) -> None:

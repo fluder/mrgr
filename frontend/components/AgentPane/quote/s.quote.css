@@ -1,0 +1,95 @@
+.quote_block {
+    display: block;
+    margin: 0.25rem 0;
+    padding-left: 0.625rem;
+    border-left: 3px solid var(--color-border);
+    color: var(--color-text-muted);
+    white-space: normal;  /* it also sits in the `pre` of a user message */
+}
+
+.quote_block .markdown {
+    line-height: inherit;
+}
+
+/* The markup stays, in the colour of the quote */
+.quote_block .markdown strong,
+.quote_block .markdown a {
+    color: inherit;
+}
+
+.quote_block .markdown a {
+    text-decoration: underline;
+}
+
+/* A quoted selection keeps its own line breaks; a question breaks as its message does */
+.quote_block:not(.quote_block--question) .markdown p {
+    white-space: pre-wrap;
+}
+
+.quote_block--question {
+    border-left-color: color-mix(in srgb, var(--color-warning) 75%, var(--color-bg-2));
+}
+
+.quote_bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+}
+
+.quote_bar .quote_block {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The bar is one line: blocks of the quoted text run on */
+.quote_bar .quote_block .markdown,
+.quote_bar .quote_block .markdown :is(div, p, ul, ol, li, pre, blockquote, h1, h2, h3, h4, h5, h6, table, thead, tbody, tr, th, td) {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: inherit;
+}
+
+.quote_bar .quote_block .markdown :is(p, pre, pre code, li) {
+    white-space: nowrap;
+}
+
+.quote_bar .quote_block :is(br, hr, img, button) {
+    display: none;
+}
+
+.quote_bar__remove {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 0.9375rem;
+    line-height: 1;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+@media (pointer: fine) {
+    .quote_bar__remove:hover {
+        color: var(--color-text);
+    }
+}
+
+/* A finger-sized button that does not make the bar taller than its neighbours need */
+@media (pointer: coarse) {
+    .quote_bar__remove {
+        width: 2.25rem;
+        height: 2.25rem;
+        margin-block: -0.375rem;
+    }
+}

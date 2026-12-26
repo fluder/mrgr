@@ -74,6 +74,7 @@ def print_added(text: str) -> None:
 
 
 def fail(message: str, code: int = 1):
+    sys.stdout.flush()  # with 2>&1 into a file the error stays the last line
     print(f"error: {message}", file=sys.stderr)
     sys.exit(code)
 

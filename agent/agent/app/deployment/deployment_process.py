@@ -40,8 +40,15 @@ class DeploymentProcess(Observable):
                     except Exception:
                         logger.exception("deploy-wakeup: on_finish callback failed for %s", self.name)
         self._stream_task = self.create_task(_stream())
+        self._stream_task.add_done_callback(self._never_started)
 
     @ui_exposed
     def stop(self):
         if self._stream_task is not None and not self._stream_task.done():
             self._stream_task.cancel()
+
+    def _never_started(self, _task) -> None:
+        """A stream cancelled before its first step runs none of its code."""
+        if not self.is_finished:
+            self.ok = False
+            self.is_finished = True

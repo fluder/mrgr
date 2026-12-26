@@ -6,6 +6,7 @@ import { ChatList, useAskWhenEmpty } from "../c.ChatList";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
 import { TextInput } from "@/components/toolkit/TextInput";
+import { usePromptHeight } from "../usePromptHeight";
 import { Markdown, TimelineItem, TimelineRow } from "../c.TimelineItem";
 import { UserText } from "../c.UserText";
 import { AgentPaneStore, MEMBER_TAB_PREFIX, MemberViewKind } from "../store";
@@ -21,9 +22,12 @@ import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
 import { ContextUsage } from "../c.ContextUsage";
 import { ContextChips, SentContext } from "../c.ContextChips";
 import { SelectionMenu } from "../c.SelectionMenu";
-import { appendQuote } from "../quote";
+import { QuoteBar, QuoteBlock } from "../quote";
+import { ChatQuestion, MemberWaiting, QuestionActions } from "./c.Questions";
+import { joinDraft, trimQuote } from "../quote/text";
 import { MemberKnowledge } from "./MemberKnowledge";
 import { NoticeChevron, NoticeDetails } from "./c.NoticeDetails";
+import { outsideBlock } from "./c.Outside";
 import { MoreLines } from "./c.MoreLines";
 import { isFolded, useLineGroups } from "./lineGroups";
 import { ActivityRing } from "../c.ActivityRing";
@@ -31,6 +35,8 @@ import { t } from "@/i18n";
 import { ReactButton, ReactionPicker, ReactionRow } from "./c.Reactions";
 import { REACTION_USER, ReactionsStore } from "./reactions";
 import { projectName } from "./usage";
+import { isPinned, MemberPins, pinAction } from "./c.Pins";
+import { PinnedMark } from "../pins";
 import "./s.team.css";
 
 const timeOf = (iso: string) => {
@@ -49,6 +55,9 @@ const parseNotice = (text: string) => {
 const noticeOf = (m: TeamMessageData) => m.sender === "mrgr" && (m.kind === "knowledge" || m.kind === "reminder") ? parseNotice(m.text) : null;
 
 type View = MemberViewKind;
+
+const WAITING_LINE_PX = 30;  // the waiting line lies over the top of the chat
+const PIN_JUMP_ROOM_PX = 40;  // a message reached from the pin bar lands this far down: clear of the waiting line
 
 // One member's tab, laid out like an agent tab: the timeline (your messages with it, its session
 // read-only, or its knowledge) above, the controls below. Only Chat has the input; it sends a
@@ -69,7 +78,11 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     const chatListRef = React.useRef<VirtualListHandle>(null);
     const inputAreaRef = React.useRef<HTMLDivElement>(null);
     const [cursorRequest, setCursorRequest] = React.useState<{ pos: number } | null>(null);
-    // A quote put into the draft: focus the input, cursor after the quote.
+    const [keyboardRequest, setKeyboardRequest] = React.useState<object | null>(null);  // Reply: type right away
+    const quoteKey = MEMBER_TAB_PREFIX + id;
+    const parts = store.draftParts(quoteKey, store.memberDraft(id));
+    const fitPromptHeight = usePromptHeight(inputAreaRef, parts.text);
+    // A quote was added: focus the input, cursor after the typed text.
     React.useLayoutEffect(() => {
         const el = inputAreaRef.current?.querySelector("textarea");
         if (!cursorRequest || !el) return;
@@ -77,16 +90,39 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
         el.setSelectionRange(cursorRequest.pos, cursorRequest.pos);
         el.scrollTop = el.scrollHeight;
     }, [cursorRequest]);
+    const setQuotes = (quotes: string[]) => store.changeMemberDraft(id, store.quotedDraft(quoteKey, quotes, parts.text));
     const quote = (selected: string) => {
-        if (locked) return;
-        const { text, cursor } = appendQuote(store.memberDraft(id), selected);
-        store.changeMemberDraft(id, text);
-        setCursorRequest({ pos: cursor });
+        const added = trimQuote(selected);
+        if (locked || !added) return;
+        setQuotes([...parts.quotes, added]);
+        setCursorRequest({ pos: parts.text.length });
     };
+    const reply = store.team ? store.questions.replyOf(store.team, id) : null;
+    const questionActions: QuestionActions = {
+        disabled: !member.on,
+        onAnswer: (message, answer) => {
+            setError(null);
+            store.pins.jumped();
+            store.questions.click(store.team!, member, message, answer).catch((e: any) => setError(e?.message ?? String(e)));
+        },
+        onReply: (message) => {
+            store.questions.reply(store.team!, id, message);
+            setKeyboardRequest({});
+            setCursorRequest({ pos: parts.text.length });
+        },
+    };
+    // What stands over the input: also shown over the on-screen keyboard, which covers it.
+    const replyBar = view === "chat" && reply
+        ? <QuoteBar question text={reply.text} onRemove={() => store.questions.cancelReply(store.team!, id)} /> : null;
+    const quoteBars = parts.quotes.map((text, i) => <QuoteBar key={i} text={text} onRemove={() => setQuotes(parts.quotes.filter((_, n) => n !== i))} />);
+    const bars = replyBar || quoteBars.length > 0 ? <>{replyBar}{quoteBars}</> : null;
     const send = () => {
         setError(null);
         // A chat that was scrolled up jumps to the bottom at the click and follows again.
-        if (store.canSendMember(id)) chatListRef.current?.scrollToEnd();
+        if (store.canSendMember(id)) {
+            store.pins.jumped();  // a read back to a pinned message ends here
+            chatListRef.current?.scrollToEnd();
+        }
         store.sendMemberMessage(id).catch((e: any) => setError(e?.message ?? String(e)));
     };
     const viewBtn = (v: View, label: string) => (
@@ -101,13 +137,16 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
 
     return (
         <>
-            <div className="agent_pane__timeline_strip_outer" data-testid={`member-view-${member.name}`} ref={stripRef}>
+            <div className="agent_pane__timeline_strip_outer waiting_host" data-testid={`member-view-${member.name}`} ref={stripRef}
+                 onAnimationEnd={e => { if (e.animationName === "pin_mark") store.pins.mark(null); }}>
+                {view === "chat" && <MemberPins store={store} member={member} />}
                 <div className="agent_pane__timeline_wrap">
-                    {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} />
+                    {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} actions={questionActions} />
                         : view === "knowledge" ? <MemberKnowledge store={store} member={member} />
                         : view === "doer" ? <MemberDoer store={store} member={member} item={doerItem} session={session} />
                         : <MemberActivity store={store} member={member} session={session} empty={t("team_no_session").replace("{name}", member.name)} testId="member-talker" />}
                 </div>
+                {view === "chat" && <MemberWaiting store={store} member={member} actions={questionActions} />}
             </div>
             <SelectionMenu getRoot={() => stripRef.current} onQuote={quote} />
             <div ref={inputAreaRef} className={`agent_pane__input_area${locked ? " agent_pane__input_area--locked" : ""}${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`} {...fileDrop.handlers}>
@@ -138,22 +177,27 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
                 </div>
                 {member.error && <div className="member_view__status member_view__status--error">{member.error}</div>}
                 {error && <div className="member_view__status member_view__status--error">{error}</div>}
+                {view === "chat" && store.pins.errorOf(id) && <div className="member_view__status member_view__status--error">{store.pins.errorOf(id)}</div>}
                 {member.last_rotation && <div className="member_view__status">{t("team_rotated_at").replace("{time}", timeOf(member.last_rotation))}</div>}
                 {view === "chat" && !member.on && (
                     <div className="member_view__status">{t("team_member_off").replace("{name}", member.name)}</div>
                 )}
                 <ContextChips />
                 <DraftChips draft={draft} />
+                {bars}
                 <div className="agent_pane__input_row">
                     <AttachButton draft={draft} disabled={locked} />
                     <TextInput
-                        value={store.memberDraft(id)}
+                        value={parts.text}
                         isTextArea
                         submitOnEnter
                         disabled={locked}
                         placeholder={t("team_message_placeholder").replace("{name}", member.name)}
-                        onChange={(v) => store.changeMemberDraft(id, v)}
+                        onChange={(v) => store.changeMemberDraft(id, joinDraft(parts.quotes, v))}
                         onEnter={() => !locked && send()}
+                        onValueRendered={fitPromptHeight}
+                        keyboardHeader={bars}
+                        keyboardRequest={keyboardRequest}
                     />
                     <Clickable onClick={() => !locked && send()}>
                         <button className="agent_pane__send_btn" data-testid="member-send" disabled={locked || !store.canSendMember(id)}>{t("agent_send")}</button>
@@ -165,7 +209,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
 });
 
 // Your direct messages with the member (and those of Telegram people and linked projects, read-only), as timeline rows.
-const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.RefObject<VirtualListHandle> }) {
+const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.RefObject<VirtualListHandle>; actions: QuestionActions }) {
     const { store, member } = props;
     const team = store.team!;
     const id = member.member_id;
@@ -180,10 +224,41 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     const messages = history.rows;
     const reactions = React.useMemo(() => new ReactionsStore((msgId, emoji) => team.react(msgId, emoji)), [team]);
     const nameOf = (by: string) => by === REACTION_USER ? t("team_you") : by === id ? member.name : by;
-    const tgName = (party: string) => `${team.telegram_people?.[party] || party} · Telegram`;
+    const tgName = (party: string) => team.telegram_people?.[party] || party;  // the block's line says Telegram
 
     const lineGroups = useLineGroups(id, messages, m => noticeOf(m) !== null);
     const emptyRef = useAskWhenEmpty(history, !messages.length);
+
+    // A press on the pin bar: mark the message and bring it into view.
+    const jump = store.pins.jump?.memberId === id ? store.pins.jump : null;
+    const jumpGroup = jump ? lineGroups.get(jump.id) : undefined;
+    const jumpFolded = isFolded(jumpGroup);
+    const jumpAt = jump ? messages.findIndex(m => m.id === jump.id) : -1;
+    const wasRead = React.useRef(false);  // this press had to read the history
+    React.useLayoutEffect(() => {
+        if (!jump) {
+            wasRead.current = false;
+            return;
+        }
+        if (jumpAt < 0) {
+            wasRead.current = true;
+            store.pins.seek(history);  // runs on once the message is there
+            return;
+        }
+        if (jumpFolded) {  // unfold first: this runs again once the line shows
+            jumpGroup!.toggle();
+            return;
+        }
+        store.pins.mark(jump.id);
+        const list = props.listRef.current;
+        const covered = jumpAt > 0 && member.questions.length ? WAITING_LINE_PX : 0;  // the first row has its own room
+        // No scroll for a row already in view: one that cannot move would leave the list thinking it was scrolled up.
+        // A far way through rows just read is not animated.
+        if (list && !list.isRowInView(jump.id, covered)) list.scrollToItem(jump.id, { offset: -PIN_JUMP_ROOM_PX, smooth: !wasRead.current });
+        wasRead.current = false;
+        store.pins.jumped();  // only now: the list has left its end, so the rows read stay
+    }, [jump, jumpFolded, jumpAt >= 0]);
+    React.useEffect(() => () => { store.pins.jumped(); store.pins.mark(null); }, []);  // leaving the chat: no read, no old mark on return
 
     // Opening the chat marks this member's messages to you as read.
     React.useEffect(() => {
@@ -201,7 +276,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         const system = m.sender === "mrgr";
         const toProject = m.recipient.startsWith("project:");
         const sender = mine ? t("team_you") : system ? "mrgr"
-            : m.sender.startsWith("project:") ? [projectName(team, m.sender), m.party_name].filter(Boolean).join(" · ")
+            : m.sender.startsWith("project:") ? m.party_name ? t("team_member_of_project").replace("{name}", m.party_name).replace("{project}", projectName(team, m.sender)) : projectName(team, m.sender)
             : toProject ? `${member.name} → ${projectName(team, m.recipient)}`
             : m.sender.startsWith("tg:") ? tgName(m.sender)
             : m.recipient.startsWith("tg:") ? `${member.name} → ${tgName(m.recipient)}` : member.name;
@@ -210,7 +285,9 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         const notice = noticeOf(m);
         const open = expanded.has(m.id);
         const older = history.isOlder(m.id);  // the server takes reactions on a chat's latest messages only
-        const label = (
+        const outside = outsideBlock(team, messages, index);
+        const label = (<>
+            {outside.line}
             <span className="member_view__label">
                 {notice
                     ? <Clickable onClick={() => toggle(m.id)}>
@@ -227,16 +304,25 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
                 )}
                 <span className="member_view__time">{timeOf(m.at)}</span>
                 <ReactionRow store={reactions} message={m} nameOf={nameOf} readOnly={older} />
-                {!older && <ReactButton store={reactions} msgId={m.id} />}
+                {(!older || m.n !== null) && <ReactButton store={reactions} msgId={m.id} action={() => pinAction(store, member, m)} actionOnly={older} />}
+                {isPinned(member, m.id) && <PinnedMark />}
                 {mine && m.state === "queued" && <span className="member_view__queued">{t("team_queued")}</span>}
                 {toProject && m.state === "held" && <span className="member_view__paused">{t("team_held")}</span>}
                 {m.state === "dropped" && <span className="member_view__paused">{t("team_not_delivered")}</span>}
                 {m.state === "paused" && <span className="member_view__paused" title={t("team_paused_hint")}>{t("team_paused")}</span>}
             </span>
-        );
+        </>);
+        const { question, answer_to } = m;
+        // An answer right after its question needs no quote, unless the question's text changed since; change lines between them are no messages.
+        let before = index - 1;
+        while (before >= 0 && noticeOf(messages[before])) before--;
+        const quoted = answer_to && (messages[before]?.id !== answer_to.id || messages[before].text !== answer_to.text) ? answer_to : null;
         const row = (
-            <TimelineRow index={index} kind={mine ? "user" : system ? "result" : "assistant"} label={label}>
-                {!m.text ? null : notice ? (open && <>
+            <TimelineRow index={index} kind={mine ? "user" : system ? "result" : "assistant"} label={label}
+                         className={store.pins.marked === m.id ? `${outside.className ?? ""} agent_pane__item--pin_mark`.trim() : outside.className}>
+                {quoted && <div className="agent_pane__item_content"><QuoteBlock question text={quoted.text} /></div>}
+                {question ? <ChatQuestion store={store} member={member} message={m} actions={props.actions} />
+                    : !m.text ? null : notice ? (open && <>
                         <Markdown text={notice.body} />
                         <NoticeDetails message={m} members={team.members} open={expanded.has(`${m.id}/details`)} toggle={() => toggle(`${m.id}/details`)} />
                     </>)
@@ -388,7 +474,7 @@ const MemberDoer = observer(function MemberDoer(props: { store: AgentPaneStore; 
             <MemberActivity store={store} member={member} session={session} testId="member-doer"
                             empty={t("team_doer_not_started")} />
             {confirmReset && (
-                <ConfirmDialog title={t("team_generic_reset")} message={t("team_generic_reset_confirm").replace("{name}", member.name)}
+                <ConfirmDialog focusStart="cancel" title={t("team_generic_reset")} message={t("team_generic_reset_confirm").replace("{name}", member.name)}
                                confirmLabel={t("team_generic_reset")} danger onConfirm={reset} onCancel={() => setConfirmReset(false)} />
             )}
         </>

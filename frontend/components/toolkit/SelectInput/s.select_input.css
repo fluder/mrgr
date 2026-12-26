@@ -8,15 +8,9 @@
     min-width: 0;
 }
 
-.select_input .context_menu {
-    position: absolute;
-    top: 1.8125rem;
-    left: 0;
-    width: 100%;
-}
-
-.select_input .context_menu__popup {
-    width: 100%;
+/* The menu itself is on the body: its empty wrapper must not add a line to the open field. */
+.select_input > .context_menu {
+    display: contents;
 }
 
 .select_input_wrapper {
@@ -134,7 +128,9 @@
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
+    /* A name too long for the screen wraps: cut off, two models could look the same. */
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .select_input__option_title:not(:last-child) {
@@ -165,12 +161,6 @@
 .select_input--disabled {
     cursor: default;
     opacity: 0.5;
-}
-
-/* Open upward, for controls pinned to the bottom of a pane. */
-.select_input--top .context_menu {
-    top: auto;
-    bottom: 1.8125rem;
 }
 
 .select_input__popup:focus {

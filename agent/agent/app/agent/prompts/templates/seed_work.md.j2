@@ -2,8 +2,11 @@
   Team member seed: teammates and the member's own state note. Included by member_seed.md.j2.
 
   Variables: teammates (list of .name, .role, .on), note (str),
+             notes_log (.lines: list of .at, .text, oldest first; .omitted: bool),
              work (.queue: list of .id, .task, .priority, .state, .instruction, .reason;
-                   .held: list of .id, .title, .delivered, .paused)
+                   .held: list of .id, .title, .delivered, .paused;
+                   .questions: its open questions to the user, list of .id, .text, .stops_work;
+                   .more_questions: how many more there are)
 #}
 ## Your teammates
 
@@ -20,6 +23,17 @@
 {{ note }}
 {% else %}
 (none yet)
+{% endif %}
+{% if notes_log and (notes_log.lines or notes_log.omitted) %}
+
+## Your notes log
+
+{% for l in notes_log.lines %}
+- [{{ l.at }}] {{ l.text }}
+{% endfor %}
+{% if notes_log.omitted %}
+Older lines are not shown here; read them with `mrgr notes history [--search=<words>] [--since=<day>]`.
+{% endif %}
 {% endif %}
 {% if work is defined and work %}
 
@@ -39,4 +53,15 @@
 {% else %}
 - none
 {% endfor %}
+{% if work.questions %}
+
+## Your open questions to the user
+
+{% for q in work.questions %}
+- {{ q.id }}{% if q.stops_work %} (stops work){% endif %}: {{ q.text }}
+{% endfor %}
+{% if work.more_questions %}
+- and {{ work.more_questions }} more: `mrgr msg questions`
+{% endif %}
+{% endif %}
 {% endif %}

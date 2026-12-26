@@ -744,6 +744,20 @@
     }
 }
 
+/* The space between a section header's controls belongs to the header: a click there opens or closes it. */
+.review_section__mode_header > .accordion__controls {
+    pointer-events: none;
+}
+
+.review_section__mode_header > .accordion__controls > * {
+    pointer-events: auto;
+}
+
+/* The [n] is a label, not a control: a click on it is a click on the header. */
+.review_section__mode_header > .accordion__controls > .review_section__mode_count {
+    pointer-events: none;
+}
+
 /* Phone: lighter than the main panes' accordion (sentence case, bg tint, smaller). */
 .review_section__mode_accordion--mobile .review_section__mode_header {
     text-transform: none;
@@ -920,6 +934,7 @@
     gap: 0.375rem;
     padding: 0.25rem 0.5rem;
     min-width: 0;
+    cursor: pointer;
 }
 
 .review_section__agent_title {
@@ -1344,7 +1359,12 @@
 .review_section__submit_sub { display: flex; flex-direction: column; gap: 0.375rem; margin-left: 1.5rem; }
 .review_section__submit_opt { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; cursor: pointer; }
 .review_section__submit_opt input { accent-color: var(--color-accent); margin: 0; }
-.review_section__submit_hint { min-height: 1rem; font-size: 0.75rem; color: var(--color-text-muted); }
+/* contain: a long reason or path wraps inside the dialog instead of widening it. */
+.review_section__submit_hint { display: flex; gap: 0.5rem; min-height: 1rem; contain: inline-size; font-size: 0.75rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.review_section__submit_hint--blocked { font-size: 0.875rem; color: var(--color-text); }
+.review_section__submit_hint_icon { flex-shrink: 0; margin-top: 0.125rem; color: var(--color-warning); }
+.review_section__submit_hint_text { min-width: 0; }
+.review_section__submit_conflicts { max-height: 6rem; overflow-y: auto; margin: 0.25rem 0 0; padding-left: 1rem; font-size: 0.8125rem; color: var(--color-text-muted); }
 .review_section__submit_do { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--color-on-accent); }
 .review_section__submit_do:disabled { opacity: 0.5; cursor: default; }
 .review_section__submit_do--land { background-color: var(--color-accent); }

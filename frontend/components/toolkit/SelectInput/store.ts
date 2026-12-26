@@ -14,6 +14,8 @@ export interface SelectInputOption {
     hint?: string;
     // Rich content rendered instead of `title` when present (title stays the plain-text label).
     content?: ReactNode;
+    // Second line under the title (not in searchable mode), e.g. why a disabled option can not be picked.
+    note?: string;
 }
 
 // A nested list opened from a pinned row above the main options (searchable mode only).

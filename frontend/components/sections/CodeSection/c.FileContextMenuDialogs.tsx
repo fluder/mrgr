@@ -10,7 +10,7 @@ import { t } from "@/i18n";
 export const FileContextMenuDialogs = observer(({ store }: { store: CodeSectionStore }) => (
     <>
         {store.deleteConfirmPath && (
-            <ConfirmDialog
+            <ConfirmDialog focusStart="cancel"
                 title={t("file_delete_title")}
                 message={t("file_delete_confirm").replace("{path}", store.deleteConfirmPath.split("/").filter(Boolean).pop() ?? store.deleteConfirmPath)}
                 confirmLabel={t("file_delete_btn")}
@@ -23,7 +23,7 @@ export const FileContextMenuDialogs = observer(({ store }: { store: CodeSectionS
             const name = store.deleteFolderPath.split("/").filter(Boolean).pop() ?? store.deleteFolderPath;
             const unsaved = store.deleteFolderUnsavedPaths;
             return (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("file_delete_folder_title")}
                     message={<>
                         {store.deleteFolderItemCount === null
@@ -51,7 +51,7 @@ export const FileContextMenuDialogs = observer(({ store }: { store: CodeSectionS
                 <p className="code_section__file_error">{store.fileError}</p>
                 <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.75rem" }}>
                     <Clickable onClick={() => store.dismissFileError()}>
-                        <button className="code_section__dialog_btn code_section__dialog_btn--primary">{t("file_error_ok")}</button>
+                        <button data-dialog-button="main" className="code_section__dialog_btn code_section__dialog_btn--primary">{t("file_error_ok")}</button>
                     </Clickable>
                 </div>
             </Dialog>
@@ -75,7 +75,7 @@ export const FileContextMenuDialogs = observer(({ store }: { store: CodeSectionS
                         <button className="code_section__dialog_btn">{t("settings_cancel")}</button>
                     </Clickable>
                     <Clickable onClick={() => store.submitRename()}>
-                        <button
+                        <button data-dialog-button="main"
                             className="code_section__dialog_btn code_section__dialog_btn--primary"
                             disabled={store.isRenaming}
                         >
@@ -104,7 +104,7 @@ export const FileContextMenuDialogs = observer(({ store }: { store: CodeSectionS
                         <button className="code_section__dialog_btn">{t("settings_cancel")}</button>
                     </Clickable>
                     <Clickable onClick={() => store.submitCreateFolder()}>
-                        <button
+                        <button data-dialog-button="main"
                             className="code_section__dialog_btn code_section__dialog_btn--primary"
                             disabled={store.isCreatingFolder}
                         >
@@ -133,7 +133,7 @@ export const FileContextMenuDialogs = observer(({ store }: { store: CodeSectionS
                         <button className="code_section__dialog_btn">{t("settings_cancel")}</button>
                     </Clickable>
                     <Clickable onClick={() => store.submitCreateFile()}>
-                        <button
+                        <button data-dialog-button="main"
                             className="code_section__dialog_btn code_section__dialog_btn--primary"
                             disabled={store.isCreatingFile}
                         >

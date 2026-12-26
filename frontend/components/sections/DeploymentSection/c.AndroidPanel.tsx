@@ -54,7 +54,7 @@ export const AndroidPanel = observer(function AndroidPanel(props: { store: Deplo
                 )}
             </div>
             {confirmSession && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="main"
                     title="Stop emulator?"
                     message={`${androidTabLabel(confirmSession)} belongs to an agent session; it loses its emulator.`}
                     confirmLabel="Stop"

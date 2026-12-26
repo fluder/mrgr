@@ -37,6 +37,9 @@ knowledge:
       When you are blocked, say at once what you need and from whom. Silent waiting looks like work and costs hours.
   - kind: rule
     text: |-
+      If all you want to say is "I saw it", "I am working on it" or "please wait", put one reaction (👀 seen and working, 👍 agreed) and write no text. Write text only for something new, such as a result, a question, a decision, a blocker or a changed time. Send the result as text later.
+  - kind: rule
+    text: |-
       Write a decision down when it is made: about one task into that task, a lasting rule into your knowledge.
     why: a restarted session keeps only its notes, its knowledge and the last few messages.
   - kind: rule
@@ -89,7 +92,7 @@ reminders:
     task.landed: |-
       Do the follow-ups you noted for this moment, start the work that waited for it and update your state note. An accepted spec is not yet an order to build.
     message.user: |-
-      Is it a question or an order? "Can we ...?" waits for a go. For new work, look for an existing task first. If you have nothing new to say, react instead of writing.
+      Is it a question or an order? "Can we ...?" waits for a go. For new work, look for an existing task first. If you only want to say "seen", "working on it" or "please wait", put one reaction (👀 or 👍) and write no text.
   timed:
     - every: 1h
       text: |-

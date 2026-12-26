@@ -523,6 +523,7 @@
 
 .task_detail__context_btn {
     flex: none;
+    margin: -0.4375rem 0 0 auto; /* right end of the pinned line, centred on the back link */
     width: 1.75rem;
     height: 1.75rem;
     border-radius: 0.25rem;

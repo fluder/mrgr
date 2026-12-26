@@ -3,7 +3,8 @@
     position: absolute;
     inset: 0;
     background: var(--color-bg);
-    z-index: 1500;
+    /* Above the section's tabs (1001) and sashes, below every dialog (1100 and up). */
+    z-index: 1050;
     flex-direction: column;
     overflow: hidden;
 }

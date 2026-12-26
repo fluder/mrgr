@@ -110,6 +110,18 @@ if [ "$DATA_OWNER" != "$PUID:$PGID" ]; then
     chown -R "$PUID:$PGID" /mrgr
 fi
 
+# ── /workspace (project folders) ─────────────────────────────────────────────
+# A fresh volume or host dir belongs to root, so mrgr could not create a project
+# in it. Fix only the folder itself, never what is inside, and leave a folder of
+# any other user alone. A failure (e.g. a read-only mount) must not stop the start.
+if [ ! -d /workspace ]; then
+    echo "WARNING: /workspace is missing — starting without it"
+elif [ "$(stat -Lc '%u' /workspace)" = "0" ]; then
+    echo "fixing /workspace ownership (root → $PUID:$PGID)"
+    chown "$PUID:$PGID" /workspace 2>/dev/null \
+        || echo "WARNING: could not change the owner of /workspace (read-only mount?) — the agent may not be able to create projects there"
+fi
+
 # ── /run/mrgr: jail launcher socket (root) + per-session CLI sockets (mrgr) ────
 mkdir -p /run/mrgr/rpc /run/mrgr/browser
 chmod 755 /run/mrgr

@@ -69,6 +69,12 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                 <Clickable onClick={onBack}>
                     <button className="teams_settings__link">← {t("nav_team")}</button>
                 </Clickable>
+                <button
+                    className={"task_detail__context_btn" + (inContext ? " task_detail__context_btn--active" : "")}
+                    onClick={() => appStore.state.toggleContextRef(contextRef)}
+                    title={inContext ? t("team_task_unshare") : t("team_task_share")}
+                    data-testid="task-context-btn"
+                >@</button>
             </div>
             <div className="task_detail__head">
                 <div className="task_detail__title_row">
@@ -79,12 +85,6 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                             <CopyButton text={task.id} />
                         </span>
                     )}
-                    <button
-                        className={"task_detail__context_btn" + (inContext ? " task_detail__context_btn--active" : "")}
-                        onClick={() => appStore.state.toggleContextRef(contextRef)}
-                        title={inContext ? t("team_task_unshare") : t("team_task_share")}
-                        data-testid="task-context-btn"
-                    >@</button>
                 </div>
                 <div className="task_detail__facts">
                     <span title={task.paused || undefined} data-testid="task-state">{taskState(task)}</span>
@@ -207,7 +207,7 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                             <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_cancel")}</button>
                         </Clickable>
                         <Clickable onClick={() => { const r = pausing.trim(); if (r) { setPausing(null); run(() => team.ui_pause_task(task.id, r)); } }}>
-                            <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!pausing.trim()} data-testid="task-pause-confirm">{t("team_task_pause")}</button>
+                            <button data-dialog-button="main" className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!pausing.trim()} data-testid="task-pause-confirm">{t("team_task_pause")}</button>
                         </Clickable>
                     </div>
                 </Dialog>

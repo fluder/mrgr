@@ -54,13 +54,11 @@ export const DashboardSection = container((props: {
                                         <span className="dashboard_section__project_name">{project.name}</span>
                                         <span className="dashboard_section__project_sub">{store.projectSubtitle(project)}</span>
                                     </span>
-                                    {store.openingProjectId === project.id ? (
-                                        <span className="dashboard_section__spinner" />
-                                    ) : (
-                                        <span className={`dashboard_section__badge${store.isManaged(project) ? " dashboard_section__badge--managed" : ""}`}>
-                                            {store.isManaged(project) ? t("dashboard_badge_managed") : t("dashboard_badge_folder")}
-                                        </span>
-                                    )}
+                                    {/* Always in the layout, so showing it moves nothing */}
+                                    <span className={`dashboard_section__spinner${store.openingProjectId === project.id ? "" : " dashboard_section__spinner--idle"}`} />
+                                    <span className={`dashboard_section__badge${store.isManaged(project) ? " dashboard_section__badge--managed" : ""}`}>
+                                        {store.isManaged(project) ? t("dashboard_badge_managed") : t("dashboard_badge_folder")}
+                                    </span>
                                 </button>
                                 <RowMenu
                                     items={[{ title: t("dashboard_delete"), value: "delete" }]}
@@ -129,7 +127,7 @@ export const DashboardSection = container((props: {
                 </div>}
 
                 {store.removing && (
-                    <ConfirmDialog
+                    <ConfirmDialog focusStart="cancel"
                         title={t("dashboard_remove_title")}
                         message={t("dashboard_remove_confirm").replace("{name}", store.removing.name)}
                         confirmLabel={t("dashboard_remove")}

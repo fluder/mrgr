@@ -1,3 +1,4 @@
+import type React from "react";
 import { makeAutoObservable } from "mobx";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
@@ -23,6 +24,9 @@ export function groupReactions(m: TeamMessageData): ReactionGroup[] {
     return [...groups.values()];
 }
 
+// An entry of the picker under the emojis.
+export type MenuAction = { title: string; content: React.ReactNode; run: () => void };
+
 // The picker popup and the toggle call of one chat. `react` is ProjectTeam.react (a toggle on the server).
 export class ReactionsStore {
     menu = new ContextMenuStore();
@@ -41,9 +45,14 @@ export class ReactionsStore {
         this.error = text;
     }
 
-    // The menu is one option holding the emoji row: picking closes it and toggles.
-    openPicker(x: number, y: number, msgId: string, row: (pick: (emoji: string) => void) => React.ReactNode) {
+    // The emoji row is one option of the menu (picking closes it and toggles), `action` another under it; a message that
+    // takes no reactions has no row.
+    openPicker(x: number, y: number, msgId: string, row: ((pick: (emoji: string) => void) => React.ReactNode) | null, action: MenuAction | null) {
         const pick = (emoji: string) => { this.menu.close(); this.toggle(msgId, emoji); };
-        this.menu.show(x, y, [{ title: "", value: "emoji", content: row(pick) }], () => {}, msgId);
+        const options = [
+            ...(row ? [{ title: "", value: "emoji", content: row(pick) }] : []),
+            ...(action ? [{ title: action.title, value: "action", content: action.content }] : []),
+        ];
+        this.menu.show(x, y, options, value => { if (value === "action") action?.run(); }, msgId);
     }
 }

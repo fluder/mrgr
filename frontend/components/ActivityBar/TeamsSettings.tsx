@@ -115,6 +115,23 @@ function useOverridden(level: Level, teamId?: string, memberId?: string): number
 
 const overriddenLabel = (n: number | null) => (n === null ? "" : t("teams_overridden_count").replace("{n}", String(n)));
 
+// "1 member", "3 members": the plural form of the UI's language.
+function membersLabel(n: number): string {
+    const lang = appStore.settings.currentSettings?.language ?? "en";
+    const cat = new Intl.PluralRules(lang === "ua" ? "uk" : lang).select(n);
+    const key = cat === "one" ? "teams_members_count_one" : cat === "few" ? "teams_members_count_few" : "teams_members_count_many";
+    return t(key).replace("{n}", String(n));
+}
+
+// The proposed name of a new team, numbered when taken (case-insensitive): "New team 2".
+function freeTeamName(taken: string[]): string {
+    const names = new Set(taken.map(n => n.toLowerCase()));
+    const base = t("teams_new_team_name");
+    let name = base;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    return name;
+}
+
 // The team list: click opens the Team settings dialog; "⋯" has Duplicate / Remove (asked in the row).
 const TeamsPage = observer(function TeamsPage(props: { push: (p: Page) => void }) {
     const teams = catalog()!.teams;
@@ -126,7 +143,7 @@ const TeamsPage = observer(function TeamsPage(props: { push: (p: Page) => void }
         try { await fn(); } catch (e) { setError(errorText(e)); }
     };
     const addTeam = () => run(async () => {
-        const team = await catalog()!.create_team(t("teams_new_team_name"));
+        const team = await catalog()!.create_team(freeTeamName(teams.map(x => x.name)));
         if (team?.id) appStore.state.requestTeamSettings(team.id);
     });
     return (
@@ -141,7 +158,7 @@ const TeamsPage = observer(function TeamsPage(props: { push: (p: Page) => void }
                 ) : (
                     <div key={team.id} className="team_settings__team_line">
                         <Row title={team.name} testId={`team-row-${team.name}`}
-                             detail={t("teams_members_count").replace("{n}", String(team.members.length))
+                             detail={membersLabel(team.members.length)
                                  + (team.used_in.length ? " · " + t("teams_used_in").replace("{list}", team.used_in.join(", ")) : "")}
                              onClick={() => appStore.state.requestTeamSettings(team.id)} />
                         <RowMenu testId={`team-menu-${team.name}`} onDuplicate={() => run(() => catalog()!.copy_team(team.id))} onRemove={() => setAsked(team.id)} />
@@ -209,9 +226,9 @@ const MemberPage = observer(function MemberPage(props: { teamId: string; memberI
             <Row title={t("teams_templates")} detail={overriddenLabel(count)}
                  onClick={() => props.push({ kind: "templates", level: "member", teamId: props.teamId, memberId: props.memberId })} />
             {error && <div className="teams_settings__error">{error}</div>}
-            {saved && <div className="teams_settings__ok">{t("teams_saved")}</div>}
             <div className="teams_settings__actions">
                 <span className="teams_settings__spacer" />
+                {saved && <span className="teams_settings__ok">{t("teams_saved")}</span>}
                 <Clickable onClick={save}>
                     <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" data-testid="member-save">{t("teams_save")}</button>
                 </Clickable>
@@ -291,7 +308,6 @@ function TemplatePage(props: { level: Level; name: string; teamId?: string; memb
             {showDiff && <SimpleDiff before={detail.replaces_text} after={text} />}
             <div className="teams_settings__hint">{t("teams_template_applies")}</div>
             {error && <div className="teams_settings__error">{error}</div>}
-            {saved && <div className="teams_settings__ok">{t("teams_saved")}</div>}
             <div className="teams_settings__actions">
                 <Clickable onClick={reset}>
                     <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel" disabled={!detail.overridden}>
@@ -299,6 +315,7 @@ function TemplatePage(props: { level: Level; name: string; teamId?: string; memb
                     </button>
                 </Clickable>
                 <span className="teams_settings__spacer" />
+                {saved && <span className="teams_settings__ok">{t("teams_saved")}</span>}
                 <Clickable onClick={save}>
                     <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" data-testid="template-save">{t("teams_save")}</button>
                 </Clickable>

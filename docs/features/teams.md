@@ -37,6 +37,7 @@ There is no built-in lead role: a "lead" is just a member whose persona says it 
 - **One chat per member.** The team sidebar lists the members with their state; open one to see its **Chat**, its **Talker** and **Doer** (every tool call of each) and, from the ⋯ menu, its **Knowledge**.
 - **Your messages come first.** A message from you interrupts the member's current turn; messages between members wait until the member's turn ends.
 - Members write to you with `mrgr msg send user "…"`. You see an unread mark in the sidebar and get a push notification.
+- **Questions to you:** when a member needs your decision, it asks a question that stays open until it is settled, with a line of advice and a few short answers if it has them. Open questions are listed above the chat, those that stop its work first. Click an answer or reply in your own words: the member gets your answer together with the question. A member can change a question, withdraw it or open it again.
 - **Rotate** asks a member to write down where it is and start a fresh session, when its context gets long.
 
 ## How members work together
@@ -44,6 +45,7 @@ There is no built-in lead role: a "lead" is just a member whose persona says it 
 Members use the `mrgr` command inside their sessions:
 
 - **Messages:** `mrgr msg send <member|user> "…"` (with `--urgent` to interrupt, `--file` for attachments). A busy member gets them after its turn; an idle member is woken up.
+- **Questions to you:** `mrgr msg ask user "…"` (with `--advice`, `--answer`, `--stops-work`); `mrgr msg questions` lists the open ones.
 - **Tasks:** every piece of work is a task with an owner and a holder. `mrgr task start` gives the member its own folder for that task, `mrgr worktree merge` records a change, and `mrgr task transfer`, `assign`, `done` and `deliver` pass the work along. **Deliver** puts the task's changes into your Review.
 - **Memory that survives restarts:** a state note (`mrgr notes`), a knowledge base per member and project (`mrgr kb`: rules, preferences, facts, experience), short reminders tied to events (a task returned, a review, a message from you), and timed reminders (`mrgr reminder in 2h …`, `every mon-fri 10:00 …`).
 - `mrgr team list` shows the teammates and what they're doing; `mrgr usage` shows the token use.
@@ -65,7 +67,7 @@ In **Team for this project**:
 
 ## Telegram
 
-Each member can have its own Telegram bot (**Team for this project → Telegram**: bot token and allowed Telegram ids). Allowed people write to the bot as if they wrote in the member's chat, and the member can reply to them. Bots keep running when the project isn't open in the browser.
+Each member can have its own Telegram bot (**Team for this project → Telegram**: bot token and allowed Telegram ids). Allowed people write to the bot as if they wrote in the member's chat, and the member can reply to them. A member's question to them arrives as plain text with its advice and answers; they answer with a normal message. Bots keep running when the project isn't open in the browser.
 
 ## On a phone
 

@@ -6,7 +6,7 @@
     instruction (str, the member's idle.reflection reminder: replaces the default instructions; "" = default)
 #}
 {% if instruction %}{{ instruction }}
-{% else %}Your inbox is empty. Before you wait, update your state note: change only the parts that changed with `mrgr notes set <section> "<text>"` / `mrgr notes append <section> "<line>"`, and use `mrgr notes write "<text>"` only for a full rewrite. It should hold what you did, where you are, the next step, open questions. Keep it short. If you learned or agreed something that should last beyond this task, save it with `mrgr kb add` (or update an entry). Do not start new work and do not message anyone unless something is urgent.
+{% else %}Your inbox is empty. Before you wait, update your state note: change only the parts that changed with `mrgr notes set <section> "<text>"` / `mrgr notes append <section> "<line>"`, and use `mrgr notes write "<text>"` only for a full rewrite. It holds the present only: keep it under the size limit and move older detail you still need to `mrgr notes log "<line>"` (`mrgr notes history` reads the log; its latest lines come back in your next seed). It should hold what you did, where you are, the next step, open questions. If you learned or agreed something that should last beyond this task, save it with `mrgr kb add` (or update an entry). Do not start new work and do not message anyone unless something is urgent.
 {% endif %}
 {% if held %}
 

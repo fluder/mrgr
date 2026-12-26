@@ -3,18 +3,20 @@ import { VList, VListHandle } from "virtua";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { appStore } from "@/app_store";
-import { DeploymentSectionStore, DeploymentService, BrowserSession, TerminalSession, SubTab, agentSessionLabel } from "./store";
+import { DeploymentSectionStore, DeploymentService, BrowserSession, TerminalSession, SubTab, agentSessionLabel, shownAddress } from "./store";
 import { useInputEvent } from "@/components/toolkit/InputProvider";
 import { BrowserStreamModal } from "./BrowserStreamModal";
 import { AndroidPanel } from "./c.AndroidPanel";
 import { TerminalModal } from "./TerminalModal";
 import { ConfigureDeploymentEnvModal } from "@/components/ConfigureDeploymentEnvModal";
 import { TextInput } from "@/components/toolkit/TextInput";
+import { Icon } from "@/components/toolkit/Icon";
 import { SelectInput } from "@/components/toolkit/SelectInput";
 import { Accordion, AccordionItem } from "@/components/toolkit/Accordion";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { Split, SplitPane } from "@/components/toolkit/Split";
 import { t } from "@/i18n";
+import { BootstrapDialogs } from "./c.BootstrapDialogs";
 import { ansiToHtml } from "@/utils/ansi";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import { TabList, TAB_ACTIVE_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
@@ -154,6 +156,8 @@ const ServiceCard = observer(({ svc, store }: { svc: DeploymentService; store: D
             <button
                 className="deploy_section__card_btn deploy_section__card_btn--deploy"
                 onClick={() => store.deployService(svc)}
+                disabled={store.isBootstrapping}
+                title={store.isBootstrapping ? t("deploy_bootstrap_running") : undefined}
             >
                 Deploy
             </button>
@@ -297,6 +301,7 @@ export const DeploymentSection = container((props: {
     const [closeConfirmSessionId, setCloseConfirmSessionId] = useState<string | null>(null);
     const [closeConfirmLogTabId, setCloseConfirmLogTabId] = useState<string | null>(null);
     const [showDeployEnvModal, setShowDeployEnvModal] = useState(false);
+    const [stopBootstrapName, setStopBootstrapName] = useState<string | null>(null);
     const [deployEnvModalActiveId, setDeployEnvModalActiveId] = useState<string | null>(null);
     const newTerminalBtnRef = useRef<HTMLButtonElement>(null);
     const listRef = useRef<VListHandle>(null);
@@ -339,10 +344,10 @@ export const DeploymentSection = container((props: {
 
     const envOptions = store.envList.map(e => ({
         value: e.name,
-        title: e.short_error ? `⚠ ${e.name}` : e.name,
+        title: e.name,
         content: (
             <span className="deploy_section__env_option">
-                {e.short_error && <span className="deploy_section__env_option_error">⚠</span>}
+                {e.short_error && <Icon name="warning" className="deploy_section__env_option_error" />}
                 <span className="deploy_section__env_option_name">{e.name}</span>
                 {e.is_refreshing && <span className="deploy_section__env_spinner" title="Refreshing services…" />}
             </span>
@@ -354,7 +359,7 @@ export const DeploymentSection = container((props: {
             className={"deploy_section__error_banner" + (store.activeEnvErrorDetail ? " deploy_section__error_banner--clickable" : "")}
             onClick={() => store.activeEnvErrorDetail && setErrorExpanded(v => !v)}
         >
-            <span className="deploy_section__error_banner_icon">⚠</span>
+            <span className="deploy_section__error_banner_icon"><Icon name="warning" /></span>
             <div className="deploy_section__error_banner_body">
                 <div className="deploy_section__error_banner_summary">
                     {store.activeEnvError}
@@ -421,7 +426,13 @@ export const DeploymentSection = container((props: {
                     <span className="deploy_section__log_pane_tab_label">{tab.label}</span>
                     <span
                         className="deploy_section__log_pane_tab_close"
-                        onClick={e => { e.stopPropagation(); setCloseConfirmLogTabId(tab.id); }}
+                        onClick={e => {
+                            e.stopPropagation();
+                            const running = store.processes.some(p => p.name === tab.label && !p.is_finished);
+                            // Closing a running bootstrap loses nothing, so there is nothing to ask.
+                            if (running && tab.label.startsWith("Bootstrap: ")) store.closeLogTab(tab.id);
+                            else setCloseConfirmLogTabId(tab.id);
+                        }}
                     >
                         ×
                     </span>
@@ -430,7 +441,12 @@ export const DeploymentSection = container((props: {
         </TabList>
     );
 
-    const logData = store.isDeploying ? [...store.deployLogs, CURSOR_ROW] : store.deployLogs;
+    const bootstrapResult = store.bootstrapResult;
+    // The end of a bootstrap is said in a last row of its log.
+    const logData = bootstrapResult !== null
+        ? [...store.deployLogs, t(bootstrapResult ? "deploy_bootstrap_done"
+            : store.bootstrapStopped ? "deploy_bootstrap_stopped" : "deploy_bootstrap_failed")]
+        : store.isDeploying ? [...store.deployLogs, CURSOR_ROW] : store.deployLogs;
 
     // Re-pin to the latest line whenever content changes while the user is at the
     // bottom. deployLogBaseIndex is in the deps because during rotation the count
@@ -446,7 +462,7 @@ export const DeploymentSection = container((props: {
     // has measured, hence the retry.
     const logDataLenRef = useRef(0);
     logDataLenRef.current = logData.length;
-    const logEmpty = store.deployLogs.length === 0 && !store.isDeploying;
+    const logEmpty = logData.length === 0;
     useEffect(() => {
         if (logEmpty) return;
         followRef.current = true;
@@ -471,6 +487,14 @@ export const DeploymentSection = container((props: {
 
     const logOutput = (
         <div className="deploy_section__log_pane_body">
+            {store.runningBootstrap && (
+                <button
+                    className="deploy_section__log_stop_btn"
+                    onClick={() => setStopBootstrapName(store.runningBootstrap!.name)}
+                >
+                    {t("deploy_bootstrap_stop")}
+                </button>
+            )}
             <div className="deploy_section__log_modifiers">
                 <button
                     className={"deploy_section__log_modifier_btn" + (store.wordWrap ? " deploy_section__log_modifier_btn--active" : "")}
@@ -491,7 +515,7 @@ export const DeploymentSection = container((props: {
                     lastTouchYRef.current = y;
                 }}
             >
-                {store.deployLogs.length === 0 && !store.isDeploying ? (
+                {logEmpty ? (
                     <div className="deploy_section__log_pane_empty">No output yet.</div>
                 ) : (
                     <VList
@@ -540,6 +564,19 @@ export const DeploymentSection = container((props: {
         </div>
     );
 
+    // Beside the environment select, which says what it bootstraps.
+    const bootstrapButton = store.activeEnvData?.supports_bootstrap && (
+        <button
+            className="deploy_section__bootstrap_btn"
+            onClick={() => store.isBootstrapping
+                ? store.showBootstrapLog(store.activeEnvData!.name)
+                : store.askBootstrap()}
+        >
+            {store.isBootstrapping && <span className="deploy_section__env_spinner" />}
+            {t(store.isBootstrapping ? "deploy_bootstrapping" : "deploy_bootstrap")}
+        </button>
+    );
+
     let servicesBody: React.ReactNode;
     if (store.isMobile) {
         const accordionItems: AccordionItem[] = [
@@ -556,6 +593,7 @@ export const DeploymentSection = container((props: {
                                 isDisabled={!envOptions.length}
                                 onChange={v => v && store.setActiveEnv(v)}
                             />
+                            {bootstrapButton}
                             <TextInput
                                 className="deploy_section__search_input"
                                 placeholder="Search services…"
@@ -612,7 +650,7 @@ export const DeploymentSection = container((props: {
                         onClick={() => store.setActiveBrowserTab(tab.id)}
                     >
                         <span className="deploy_section__browser_tab_label">
-                            {tab.session ? (tab.session.name || tab.session.current_url || "New Tab") : "New Tab"}
+                            {tab.session?.name || shownAddress(tab.session?.current_url) || "New Tab"}
                         </span>
                         <span
                             className="deploy_section__browser_tab_close"
@@ -643,7 +681,7 @@ export const DeploymentSection = container((props: {
                             browserSessionId={tab.id}
                             session={tab.session}
                             whepUrl={tab.session?.whep_url ?? null}
-                            url={tab.session?.current_url ?? ""}
+                            url={shownAddress(tab.session?.current_url)}
                             onClose={() => void store.removeBrowserSession(tab.id)}
                         />
                     ))
@@ -663,11 +701,13 @@ export const DeploymentSection = container((props: {
                 {store.terminalSessions.map(session => (
                     <div
                         key={session.id}
-                        className={"deploy_section__terminal_tab" + (session.id === effectiveActiveTerminalId ? " active" : "")}
+                        className={"deploy_section__terminal_tab" + (session.id === effectiveActiveTerminalId ? " active" : "") + (session.is_alive ? "" : " ended")}
+                        title={session.is_alive ? undefined : t("deploy_terminal_ended")}
                         {...{ [TAB_ACTIVE_ATTR]: session.id === effectiveActiveTerminalId ? "" : undefined }}
                         onClick={() => store.setActiveTerminalTab(session.id)}
                     >
                         <span className="deploy_section__terminal_tab_label">{session.name || session.id}</span>
+                        {session.owner && <span className="deploy_section__terminal_tab_owner">{session.owner}</span>}
                         <span
                             className="deploy_section__terminal_tab_close"
                             onClick={e => { e.stopPropagation(); setCloseConfirmSessionId(session.id); }}
@@ -768,6 +808,7 @@ export const DeploymentSection = container((props: {
                                     isDisabled={!envOptions.length}
                                     onChange={v => v && store.setActiveEnv(v)}
                                 />
+                                {bootstrapButton}
                                 <TextInput
                                     className="deploy_section__search_input"
                                     placeholder="Search services…"
@@ -807,21 +848,14 @@ export const DeploymentSection = container((props: {
                 />
             )}
             {closeConfirmSessionId !== null && (
-                <div className="deploy_section__new_terminal_modal_backdrop" onClick={() => setCloseConfirmSessionId(null)}>
-                    <div className="deploy_section__new_terminal_modal" onClick={e => e.stopPropagation()} style={{ minWidth: "16.25rem", maxWidth: "21.25rem" }}>
-                        <div className="deploy_section__new_terminal_modal_title">Close terminal?</div>
-                        <div style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-                            The session and its history will be lost.
-                        </div>
-                        <div className="deploy_section__new_terminal_modal_actions">
-                            <button className="deploy_section__new_terminal_modal_cancel" onClick={() => setCloseConfirmSessionId(null)}>Cancel</button>
-                            <button
-                                className="deploy_section__deploy_btn"
-                                onClick={() => { store.closeTerminalSession(closeConfirmSessionId); setCloseConfirmSessionId(null); }}
-                            >Close</button>
-                        </div>
-                    </div>
-                </div>
+                <ConfirmDialog focusStart="main"
+                    title="Close terminal?"
+                    message="The session and its history will be lost."
+                    confirmLabel="Close"
+                    danger
+                    onConfirm={() => { store.closeTerminalSession(closeConfirmSessionId); setCloseConfirmSessionId(null); }}
+                    onCancel={() => setCloseConfirmSessionId(null)}
+                />
             )}
             {closeConfirmLogTabId !== null && (() => {
                 const tab = store.logTabs.find(t => t.id === closeConfirmLogTabId);
@@ -830,7 +864,7 @@ export const DeploymentSection = container((props: {
                     : null;
                 const running = process ? !process.is_finished : false;
                 return (
-                    <ConfirmDialog
+                    <ConfirmDialog focusStart="main"
                         title="Close tab?"
                         message={running
                             ? "This process is still running. Closing the tab will stop it."
@@ -842,6 +876,20 @@ export const DeploymentSection = container((props: {
                     />
                 );
             })()}
+            <BootstrapDialogs store={store} />
+            {stopBootstrapName !== null && store.processes.some(p => p.name === stopBootstrapName && !p.is_finished) && (
+                <ConfirmDialog focusStart="main"
+                    title={t("deploy_bootstrap_stop_title")}
+                    message={t("deploy_bootstrap_stop_text")}
+                    confirmLabel={t("deploy_bootstrap_stop")}
+                    danger
+                    onConfirm={() => {
+                        store.stopProcess(stopBootstrapName);
+                        setStopBootstrapName(null);
+                    }}
+                    onCancel={() => setStopBootstrapName(null)}
+                />
+            )}
             {showDeployEnvModal && project && (
                 <ConfigureDeploymentEnvModal
                     project={project}

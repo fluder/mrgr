@@ -479,8 +479,8 @@ def _valid_values(values, overrides: bool = False) -> dict:
             decl = settings_decl.setting(key)
             if decl.level == "team" and (decl.member_override or not overrides):
                 out[key] = settings_decl.validate(key, value)
-        except settings_decl.SettingError:
-            logger.warning("team catalog: dropping setting %s=%r", key, value)
+        except settings_decl.SettingError as exc:
+            logger.warning("team catalog: dropping setting %s (%s): %s", key, type(value).__name__, exc)
     return out
 
 

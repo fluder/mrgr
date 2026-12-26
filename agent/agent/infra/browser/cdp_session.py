@@ -28,6 +28,7 @@ class CDPSession:
         self._endpoint = endpoint
         self._task: asyncio.Task | None = None
         self._ws = None
+        self.ws_url: str | None = None  # the tab it is connected to; None when not connected
         self._cmd_id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self._listeners: list[EventListenerT] = []
@@ -65,7 +66,7 @@ class CDPSession:
         except ValueError:
             pass
 
-    async def send_cmd(self, method: str, params: dict | None = None) -> dict:
+    async def send_cmd(self, method: str, params: dict | None = None, *, timeout: float = _CMD_TIMEOUT) -> dict:
         """Send a CDP command and return its result dict. Raises if not connected."""
         if self._ws is None:
             raise RuntimeError("not connected")
@@ -75,7 +76,7 @@ class CDPSession:
         self._pending[cid] = fut
         try:
             await self._ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
-            return await asyncio.wait_for(asyncio.shield(fut), _CMD_TIMEOUT)
+            return await asyncio.wait_for(asyncio.shield(fut), timeout)
         finally:
             self._pending.pop(cid, None)
 
@@ -103,6 +104,7 @@ class CDPSession:
             try:
                 async with self._endpoint.ws_connect(ws_url, max_size=4 * 1024 * 1024) as ws:
                     self._ws = ws
+                    self.ws_url = ws_url
                     logger.debug("cdp: connected (%s)", ws_url)
                     # __connected__ tasks are scheduled now; they run once _read_loop
                     # suspends on its first 'async for' iteration, so send_cmd works.
@@ -119,6 +121,7 @@ class CDPSession:
                 logger.debug("cdp: connect error: %s", exc)
             finally:
                 self._ws = None
+                self.ws_url = None
                 self._dispatch("__disconnected__", {})
                 # Fail, don't cancel: a cancelled future raises CancelledError in the caller, which
                 # escapes `except Exception` and drops the RPC reply (the CLI then hangs 30 s).

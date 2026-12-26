@@ -26,24 +26,44 @@ export const ConfigureVaultModal = observer(function ConfigureVaultModal(props: 
         if (!activeVault && vaults.length > 0) onActiveIdChange(vaults[0].id);
     }, [activeVault, vaults.length, onActiveIdChange]);
 
+    // A refusal of the agent is shown above the button, on the vault it is about.
+    const [error, setError] = useState<{ id: string | null; text: string } | null>(null);
+    const attempt = useCallback(async (id: string | null, call: () => Promise<unknown>) => {
+        setError(null);
+        try {
+            await call();
+            return true;
+        } catch (e: any) {
+            setError({ id, text: e?.message ?? String(e) });
+            return false;
+        }
+    }, []);
+
     const addVault = useCallback(async () => {
-        const entry = await project.add_vault("", "local_folder");
-        if (entry?.id) onActiveIdChange(entry.id);
-    }, [project, onActiveIdChange]);
+        await attempt(activeId, async () => {
+            const entry = await project.add_vault("", "local_folder");
+            if (entry?.id) onActiveIdChange(entry.id);
+        });
+    }, [project, activeId, onActiveIdChange, attempt]);
 
     const removeVault = useCallback(async (id: string) => {
         const remaining = vaults.filter(v => v.id !== id);
-        await project.remove_vault(id);
-        onActiveIdChange(remaining[0]?.id ?? null);
-    }, [project, vaults, onActiveIdChange]);
+        if (await attempt(id, () => project.remove_vault(id))) onActiveIdChange(remaining[0]?.id ?? null);
+        else onActiveIdChange(id);
+    }, [project, vaults, onActiveIdChange, attempt]);
 
     const updateName = useCallback(async (vault: VaultStore, name: string) => {
-        await vault.update_settings(name, vault.engine);
-    }, []);
+        await attempt(vault.id, () => vault.update_settings(name, vault.engine));
+    }, [attempt]);
 
     const updateEngine = useCallback(async (vault: VaultStore, engine: string) => {
-        await vault.update_settings(vault.name, engine);
-    }, []);
+        await attempt(vault.id, () => vault.update_settings(vault.name, engine));
+    }, [attempt]);
+
+    // The tick shows the stored mark, so a refused change leaves it as it was.
+    const setAgentsAllowed = useCallback(async (vault: VaultStore, allowed: boolean) => {
+        await attempt(vault.id, () => vault.set_agents_allowed(allowed));
+    }, [attempt]);
 
     return (
         <Dialog title={t("vault_configure_modal_title")} onClose={onClose}>
@@ -104,23 +124,41 @@ export const ConfigureVaultModal = observer(function ConfigureVaultModal(props: 
                                         onChange={v => { if (v) updateEngine(activeVault, v); }}
                                     />
                                 </div>
+                                <label className="configure_vault_modal__checkbox">
+                                    <input
+                                        type="checkbox"
+                                        checked={activeVault.agents_allowed}
+                                        onChange={e => setAgentsAllowed(activeVault, e.target.checked)}
+                                    />
+                                    <span>
+                                        {t("vault_agents_allowed")}
+                                        <span className="configure_vault_modal__hint">
+                                            {t("vault_agents_allowed_hint")}
+                                        </span>
+                                    </span>
+                                </label>
                             </div>
                         )}
                     </>
                 )}
             </div>
 
+            {/* A vault that is gone has no tab to show it on. */}
+            {error && (error.id === activeId || !project.vaults[error.id ?? ""]) && (
+                <div className="configure_vault_modal__error" role="alert">{error.text}</div>
+            )}
+
             {/* Edits are applied as you type, so there is nothing to save or cancel. */}
             <div className="configure_vault_modal__actions">
                 <Clickable onClick={onClose}>
-                    <button className="configure_vault_modal__btn configure_vault_modal__btn--save">
+                    <button data-dialog-button="main" className="configure_vault_modal__btn configure_vault_modal__btn--save">
                         {t("vault_close")}
                     </button>
                 </Clickable>
             </div>
 
             {vaultToRemove && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("vault_remove_title")}
                     message={t("vault_remove_confirm").replace("{name}", vaultToRemove.name.trim() || t("vault_unnamed"))}
                     confirmLabel={t("vault_remove_btn")}

@@ -3,6 +3,8 @@ import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
 import { ContextRefData } from "@/app_store/agent/ContextRef.generated";
+import { QuestionsStore } from "./questions/store";
+import { PinsStore } from "./pins/store";
 import { ContextRef } from "@/app_store/state";
 import { isBackendRefKind } from "@/app_store/context_kinds";
 import type { ContextRefType } from "@/app_store/agent/ContextRefType.generated";
@@ -15,7 +17,7 @@ import type { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generat
 import { AttachmentDraft } from "./attachments/store";
 import type { AttachmentData } from "@/app_store/agent/Attachment.generated";
 import type { ListAnchor, ListMemo } from "@/components/toolkit/VirtualList";
-import { appendQuote } from "./quote";
+import { joinDraft, splitDraft, trimQuote } from "./quote/text";
 import { ChatHistory } from "./history";
 import { forgetItemOpen } from "./c.ItemOpen";
 import type { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
@@ -50,6 +52,11 @@ export class AgentPaneStore {
     sessionCreatedCount: number = 0;
     // Where the prompt input puts its cursor after the prompt was changed from outside (a new object per request).
     promptCursorRequest: { pos: number } | null = null;
+    // Quotes standing over an input, per tab id (member tabs: "member:<id>"). The draft holds their text too, as sent;
+    // this only says which of its leading lines show in the bar, so after a reload they are typed text again.
+    draftQuotes: Record<string, string[]> = {};
+    readonly questions = new QuestionsStore();
+    readonly pins = new PinsStore();
     // Per-session backend-switch errors; catalog-load errors live on the session itself.
     backendErrors = observable.map<string, string>();
 
@@ -93,7 +100,7 @@ export class AgentPaneStore {
     private _histories = new Map<string, ChatHistory<any>>();
 
     constructor() {
-        initComponentStore(this, { draftTabSettings: true, backendErrors: true, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, dropHistory: false, dispose: false, attachments: false, _sending: false });
+        initComponentStore(this, { draftTabSettings: true, backendErrors: true, questions: false, pins: false, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, dropHistory: false, dispose: false, attachments: false, _sending: false });
         // A session or member that is gone takes its history along. Another project's list is not a removal.
         reaction(
             () => ({ project: this._projectKey, keys: this._historyOwners }),
@@ -635,15 +642,21 @@ export class AgentPaneStore {
         try { ids = await files.upload(); } catch { return; }  // shown on the draft
         this.changeMemberDraft(memberId, "");
         const sentRefs = [...this.contextRefs];
+        const reply = this.questions.replyOf(team, memberId);
+        this.questions.cancelReply(team, memberId);
         try {
             const contextRefs: ContextRefData[] = this.backendContextRefs;
             await team.send_message(memberId, text, ids.length > 0 ? ids : undefined,
                 this.contextFilePaths.length > 0 ? this.contextFilePaths : null,
-                contextRefs.length > 0 ? contextRefs : null);
+                contextRefs.length > 0 ? contextRefs : null,
+                reply?.id, undefined, reply?.text);  // the question's text as it was when Reply was pressed
             files.clear();
             appStore.state.clearSentContext(sentRefs);
         } catch (e: any) {
-            runInAction(() => { this.changeMemberDraft(memberId, text); });
+            runInAction(() => {
+                this.changeMemberDraft(memberId, text);
+                if (reply) this.questions.reply(team, memberId, reply);
+            });
             throw e;
         }
     }
@@ -708,12 +721,37 @@ export class AgentPaneStore {
         return this.tabSettings?.draft_prompt ?? "";
     }
 
-    // The selection goes into the prompt as a quote block, the cursor after it.
+    get promptParts() {
+        return this.draftParts(this.activeTabId ?? "", this.prompt);
+    }
+
+    changePromptText(text: string) {
+        this.changePrompt(joinDraft(this.promptParts.quotes, text));
+    }
+
+    // The selection goes into the bar over the prompt; the cursor goes after the typed text.
     quoteSelection(selected: string) {
-        if (!this.activeTabId || !selected) return;
-        const { text, cursor } = appendQuote(this.prompt, selected);
-        this.changePrompt(text);
-        this.promptCursorRequest = { pos: cursor };
+        const quote = trimQuote(selected);
+        if (!this.activeTabId || !quote) return;
+        const { quotes, text } = this.promptParts;
+        this.changePrompt(this.quotedDraft(this.activeTabId, [...quotes, quote], text));
+        this.promptCursorRequest = { pos: text.length };
+    }
+
+    removePromptQuote(index: number) {
+        if (!this.activeTabId) return;
+        const { quotes, text } = this.promptParts;
+        this.changePrompt(this.quotedDraft(this.activeTabId, quotes.filter((_, i) => i !== index), text));
+    }
+
+    draftParts(key: string, draft: string) {
+        return splitDraft(draft, this.draftQuotes[key] ?? []);
+    }
+
+    // Sets the quotes of an input and returns its draft with them.
+    quotedDraft(key: string, quotes: string[], text: string): string {
+        this.draftQuotes = { ...this.draftQuotes, [key]: quotes };
+        return joinDraft(quotes, text);
     }
 
     // ── Session settings ──────────────────────────────────────────────────────────
@@ -871,7 +909,8 @@ export class AgentPaneStore {
             const draft = this.ensureDraft(tabId);
             if (text) {
                 const cur = this.prompt;
-                draft.draft_prompt = cur ? text + "\n" + cur : text;
+                const { quotes, text: typed } = this.draftParts(tabId, cur);  // quotes stay over the input
+                draft.draft_prompt = joinDraft(quotes, typed ? text + "\n" + typed : text);
                 this._pendingTabSettingsFlush.add(tabId);
             }
             if (back.attachments?.length) this.attachments(tabId).restore(back.attachments);

@@ -5,7 +5,7 @@ Calls are `rpc_call` chains rooted at the agent session's `project` or `containe
 (see agent/api/handlers/cli.py), e.g. `rpc(TERMINALS, terminal_id, call("send_keys", "ls\\n"))`.
 
 The connection itself is one of two: SocketClient (socket_client.py, standard library only, set by
-quick.py for the simple commands) or WsClient (ws_client.py, everything else). Importing this module
+quick.py) or WsClient (ws_client.py, the full client). Importing this module
 stays cheap: ws_client and its libraries load with the first call that needs them."""
 
 import atexit

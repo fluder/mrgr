@@ -12,6 +12,9 @@ import time
 from .client import CallError, connect_failed, connect_query
 
 _OPEN_TIMEOUT = 10.0
+# An agent that hangs with an open socket, as in the full client (the defaults of websockets):
+_PING_AFTER = 20.0  # seconds without a sign of the agent until it is asked for one
+_PONG_WAIT = 20.0  # and until the connection counts as closed
 _CHUNK = 256 * 1024 - 512  # characters of data per frame: at most doubled by the second escaping, so below 512 KB
 _CLOSED = "mrgr-agent closed the connection"
 _POLICY_VIOLATION = 1008  # close code, e.g. for another session's socket
@@ -133,11 +136,24 @@ class SocketClient:
             self._receive(deadline)
 
     def _receive(self, deadline: float | None) -> None:
-        self._limit(deadline)
-        data = self._sock.recv(256 * 1024)
+        data = self._wait(deadline, _PING_AFTER)
+        if data is None:
+            self._send(_PING, b"", deadline)
+            data = self._wait(deadline, _PONG_WAIT)
         if not data:
+            self._sock.close()  # nothing more on it, or the next request would wait again
             raise ConnectionError(_CLOSED)
         self._buffer += data
+
+    def _wait(self, deadline: float | None, longest: float) -> bytes | None:
+        """What arrives next, b"" at the end of the stream; None: nothing within `longest` seconds."""
+        self._limit(deadline, longest)
+        try:
+            return self._sock.recv(256 * 1024)
+        except TimeoutError:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise
+            return None
 
     def _send(self, opcode: int, body: bytes, deadline: float | None = None) -> None:
         size = len(body)
@@ -147,18 +163,20 @@ class SocketClient:
             head = bytes([128 | opcode, 128 | 126]) + size.to_bytes(2, "big")
         else:
             head = bytes([128 | opcode, 128 | 127]) + size.to_bytes(8, "big")
-        self._limit(deadline)
+        self._limit(deadline, _PING_AFTER + _PONG_WAIT)
         try:
             self._sock.sendall(head + bytes(4) + body)  # a client must mask; the zero mask changes nothing
         except BaseException as exc:  # timed out, Ctrl-C: half a frame may be out, nothing can follow it
             self._sock.close()
             if isinstance(exc, ConnectionError):
                 raise CallError("RpcError", f"{_CLOSED}: no close frame received or sent") from exc
+            if isinstance(exc, TimeoutError) and (deadline is None or time.monotonic() < deadline):
+                raise ConnectionError(_CLOSED) from exc
             raise
 
-    def _limit(self, deadline: float | None) -> None:
-        left = None if deadline is None else deadline - time.monotonic()
-        if left is not None and left <= 0:
+    def _limit(self, deadline: float | None, longest: float) -> None:
+        left = longest if deadline is None else min(longest, deadline - time.monotonic())
+        if left <= 0:
             raise TimeoutError
         self._sock.settimeout(left)
 

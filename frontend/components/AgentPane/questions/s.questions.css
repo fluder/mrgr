@@ -1,0 +1,163 @@
+/* A question: the quote block's shape with the orange edge of a question */
+.question {
+    margin: 0.25rem 0;
+    padding-left: 0.625rem;
+    border-left: 3px solid color-mix(in srgb, var(--color-warning) 75%, var(--color-bg-2));
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+}
+
+.question__text {
+    display: flex;
+    align-items: flex-start;
+}
+
+.question__text > .markdown > :last-child {
+    margin-bottom: 0;
+}
+
+.question__dot {
+    flex-shrink: 0;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background-color: var(--color-warning);
+}
+
+.question__text > .question__dot {
+    margin: calc(0.8em - 0.21875rem) 0.375rem 0 0;  /* the middle of the first line */
+}
+
+.question__advice {
+    color: var(--color-text-muted);
+}
+
+.question__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+}
+
+.question__btn {
+    max-width: 100%;
+    min-height: 1.5rem;
+    padding: 0 0.5rem;
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    font: inherit;
+    line-height: 1.3;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.question__btn--advised {
+    color: var(--color-text);
+    border-color: var(--color-text-muted);
+}
+
+@media (pointer: fine) {
+    .question__btn:hover:not(:disabled) {
+        color: var(--color-text);
+        border-color: var(--color-text-muted);
+    }
+}
+
+.question__btn:active:not(:disabled) {
+    background-color: var(--color-bg-hover);
+}
+
+.question__btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+@media (pointer: coarse) {
+    .question__actions {
+        gap: 0.5rem;
+    }
+
+    .question__btn {
+        min-height: 2.25rem;
+        min-width: 4rem;
+        padding: 0 0.75rem;
+    }
+}
+
+/* The line and the list lie over the chat, so the chat does not move when they appear */
+.waiting_host {
+    position: relative;
+}
+
+.waiting {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100% - var(--vkb-overlap, 0px));
+    background-color: var(--color-bg-2);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.waiting__line {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    width: 100%;
+    height: 1.875rem;
+    padding: 0 0.8125rem;
+    background: none;
+    border: none;
+    font: inherit;
+    font-size: 0.8125rem;
+    color: var(--color-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.waiting__count {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.waiting__chevron {
+    flex-shrink: 0;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    margin-top: -0.2rem;
+    border: solid var(--color-text-muted);
+    border-width: 0 1px 1px 0;
+    transform: rotate(45deg);
+}
+
+.waiting__line[aria-expanded="true"] .waiting__chevron {
+    margin-top: 0.15rem;
+    transform: rotate(225deg);
+}
+
+.waiting__list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.1875rem 0.8125rem;
+    border-top: 1px solid var(--color-border);
+}
+
+/* Under the line: the sticky prompt banner, and the top of the first message */
+.waiting_host:has(.waiting) .agent_pane__prompt_banner--top {
+    top: 1.875rem;
+}
+
+.waiting_host:has(.waiting) .agent_pane__item[data-item-index="0"] {
+    padding-top: 2.1875rem;
+}

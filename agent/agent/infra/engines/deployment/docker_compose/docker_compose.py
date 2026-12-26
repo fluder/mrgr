@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import tempfile
 
 import yaml
+
+logger = logging.getLogger(__name__)
 
 _ANSI = re.compile(r'\x1b\[[0-9;]*m')
 _USAGE_LINE = re.compile(r"\s*(Usage:|(Run|See) '.*--help')")
@@ -16,6 +19,24 @@ _UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError)
 
 from agent.shared.interfaces.deployment_engine import IDeploymentEngine
 
+_ATTACH_SCRIPT = (
+    's=$1; shift; '
+    'docker compose "$@" exec "$s" sh -c "command -v bash >/dev/null && exec bash || exec sh"; '
+    'c=$?; '
+    'if [ "$c" = 127 ] && ! docker compose "$@" exec -T "$s" sh -c true </dev/null >/dev/null 2>&1; then '
+    'echo "No shell in the image of this service."; fi; '
+    'exit "$c"'
+)
+
+
+
+class ComposeError(RuntimeError):
+    """A docker compose error; detail is its output with server paths shortened."""
+
+    def __init__(self, message: str, detail: str) -> None:
+        super().__init__(message)
+        self.detail = detail
+
 
 class DockerComposeDeploymentEngine(IDeploymentEngine):
     def __init__(
@@ -23,10 +44,12 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
         compose_file: str,
         env_file: str | None = None,
         project_name: str | None = None,
+        project_dir: str | None = None,
     ) -> None:
         self._compose_file = compose_file
         self._env_file = env_file
         self._project_name = project_name
+        self._project_dir = project_dir
 
     def effective_project_name(self) -> str:
         """The Compose project this engine acts on, resolved the way `docker compose` does:
@@ -54,6 +77,7 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
             compose_file=self._compose_file,
             env_file=other._env_file,
             project_name=other.effective_project_name(),
+            project_dir=self._project_dir,
         )
 
     def get_vault_requirements(self) -> dict:
@@ -87,11 +111,13 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
         return {"returncode": code, "stdout": out, "stderr": err}
 
     async def get_attach_command(self, service: str, vault_data: dict, env: str | None = None) -> dict:
-        cmd = ["docker", "compose"]
-        if self._project_name:
-            cmd += ["-p", self._project_name]
-        cmd += ["-f", self._compose_file, "exec", service, "bash"]
-        return {"cmd": cmd, "cwd": None}
+        options = ["-p", self._project_name] if self._project_name else []
+        options += ["-f", self._compose_file]
+        return {"cmd": ["sh", "-c", _ATTACH_SCRIPT, "sh", service, *options], "cwd": None}
+
+    async def get_ssh_command(self, server: str, vault_data: dict, env: str | None = None) -> dict:
+        raise ValueError("SSH is not available for Docker Compose environments: they run on the machine of "
+                         "mrgr itself and have no server login")
 
     async def list_envs(self) -> list[str]:
         # Envs map to compose profiles; collect the distinct ones declared across services.
@@ -110,17 +136,35 @@ class DockerComposeDeploymentEngine(IDeploymentEngine):
                     envs.append(profile)
         return envs
 
+    def _shorten_paths(self, text: str) -> str:
+        """Show paths in a compose error without the server's folder: paths under the
+        project root become relative, the compose file outside it only its name."""
+        compose = os.path.normpath(self._compose_file)
+        root = os.path.normpath(self._project_dir) if self._project_dir else None
+        name = os.path.basename(compose)
+        if root:
+            rel = os.path.relpath(compose, root)
+            if rel != os.curdir and rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+                name = rel
+        for path in (self._compose_file, compose):
+            text = re.sub(r"(?<![\w./-])" + re.escape(path), lambda _: name, text)
+        if root and root != os.sep:
+            text = re.sub(r"(?<![\w./-])" + re.escape(root + os.sep), "", text)
+        return text
+
     async def list_services(self, vault_data: dict, env: str | None = None) -> list[tuple[str, str]]:
         code, out, err = await self._run(["config", "--services"], vault_data, env)
         if code != 0:
+            raw = [l for l in _ANSI.sub("", err).splitlines() if l.strip() and not _USAGE_LINE.match(l)]
+            logger.warning("docker compose config --services failed (exit %s): %s", code, raw[-1] if raw else "no output")
+            lines = [l for l in self._shorten_paths("\n".join(raw)).splitlines() if l.strip()]
+            last = lines[-1] if lines else f"docker compose failed with exit code {code}"
             # The hint names plain docker only when docker itself refused the call: it does not know
             # `compose` and complains about the first flag after it instead.
             if "'docker --help'" in err:
-                raise RuntimeError("docker: unknown command: docker compose. "
-                                   "Install the Docker Compose plugin where the agent runs.")
-            lines = [l for l in _ANSI.sub("", err).splitlines() if l.strip() and not _USAGE_LINE.match(l)]
-            last = lines[-1] if lines else f"docker compose failed with exit code {code}"
-            raise RuntimeError(last)
+                raise ComposeError("docker: unknown command: docker compose. "
+                                   "Install the Docker Compose plugin where the agent runs.", last)
+            raise ComposeError(last, last)
         names = [s for s in out.strip().splitlines() if s]
 
         statuses: dict[str, str] = {}

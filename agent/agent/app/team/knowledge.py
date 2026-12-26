@@ -19,6 +19,8 @@ from agent.shared.exposure import ui_exposed
 USER = "user"
 SYSTEM = "mrgr"
 KINDS = ("rule", "preference", "fact", "experience")
+# Headings of the seed's "Your knowledge" sections, in KINDS order.
+KIND_HEADINGS = {"rule": "Rules", "preference": "Preferences", "fact": "Facts", "experience": "Lessons"}
 # Tags: send rules shown when a member sends to the user / a Telegram person, or to a teammate.
 TAGS = ("send.user", "send.member")
 
@@ -218,7 +220,13 @@ class KnowledgeOps:
         full, more = self._kb_fit(entries, self._setting("kb_seed_chars", member_id))
         rules, _ = self._kb_fit([e for e in entries if e.kind in ("rule", "preference")],
                                 self._setting("reminder_rules_chars", member_id))
-        return {"entries": [self.kb_info(e) for e in full],
+        groups = []
+        for kind in KINDS:
+            of_kind = [e for e in full if e.kind == kind]
+            if of_kind:
+                groups.append({"kind": kind, "title": KIND_HEADINGS[kind],
+                               "entries": [self.kb_info(e) for e in of_kind]})
+        return {"entries": [self.kb_info(e) for e in full], "groups": groups,
                 "more": [{"id": e.id, "kind": e.kind, "title": e.text.splitlines()[0][:80]} for e in more],
                 "rules": [self.kb_info(e) for e in rules], "count": len(entries)}
 

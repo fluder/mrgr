@@ -11,6 +11,7 @@ from pydantic import PrivateAttr
 from agent.shared.interfaces.deployment_engine import IDeploymentEngine
 from agent.shared.interfaces.vault import IVault
 from agent.shared.exposure import ui_exposed, cli_exposed
+from .deploy_caller import _caller_session_id
 
 
 WORKTREE_SOURCE_PREFIX = "worktree:"
@@ -18,11 +19,6 @@ WORKTREE_SOURCE_PREFIX = "worktree:"
 
 def worktree_process_suffix(session_id: str) -> str:
     return f" (worktree {session_id[:8]})"
-
-
-def _source_label(source: str) -> str:
-    kind, _, ref = source.partition(":")
-    return f"{kind} {ref[:8] if kind == 'worktree' else ref}".strip()
 
 
 class DeploymentService(Observable):
@@ -46,16 +42,20 @@ class DeploymentService(Observable):
     # Shared across all services of the same env; held for the full rsync+build+cleanup so
     # concurrent service deploys never race on the remote host path or docker daemon.
     _deploy_lock: asyncio.Lock | None = PrivateAttr(default=None)
-    # Worktree that source came from (None: the branch); restart redeploys from it.
+    # Worktree that source came from (None: the branch); restart reads its settings.
     _source_path: str | None = PrivateAttr(default=None)
     _build_worktree_engine: Callable[[str], IDeploymentEngine] | None = PrivateAttr(default=None)
     _get_branch_source: Callable[[], str] | None = PrivateAttr(default=None)
     # Name of the mrgr environment (_env_name is the engine's env, empty for some engines).
     _get_environment_name: Callable[[], str] | None = PrivateAttr(default=None)
+    # Called with (caller's agent session id or None, worktree): raises when it may not manage the env.
+    _check_agent: Callable[..., None] = PrivateAttr(default=None)
     # Called with (service, source) when a deploy starts and with (service, source, path, ok) when it
     # ended; the environment keeps the record and updates source and failed_source from it.
     _on_deploy_started: Callable[[str, str], None] = PrivateAttr(default=None)
     _on_deploy_ended: Callable[[str, str, str | None, bool], None] = PrivateAttr(default=None)
+    # Raises when the environment's server is being set up: nothing else may touch it then.
+    _refuse_during_bootstrap: Callable[[], None] = PrivateAttr(default=None)
     # Optional async callable(session_id, process, ok) posted when a deploy stream finishes.
     _finish_notifier: object = PrivateAttr(default=None)
 
@@ -76,8 +76,10 @@ class DeploymentService(Observable):
         build_worktree_engine: Callable[[str], IDeploymentEngine] | None = None,
         get_branch_source: Callable[[], str] | None = None,
         get_environment_name: Callable[[], str] | None = None,
+        check_agent: Callable[..., None] | None = None,
         on_deploy_started: Callable[[str, str], None] | None = None,
         on_deploy_ended: Callable[[str, str, str | None, bool], None] | None = None,
+        refuse_during_bootstrap: Callable[[], None] | None = None,
         finish_notifier=None,
     ):
         super().__init__(name=name, source=source, failed_source=failed_source, unfinished_source=unfinished_source)
@@ -91,15 +93,18 @@ class DeploymentService(Observable):
         self._build_worktree_engine = build_worktree_engine
         self._get_branch_source = get_branch_source or (lambda: "branch")
         self._get_environment_name = get_environment_name or (lambda: "")
+        self._check_agent = check_agent or (lambda *_, **__: None)
         self._on_deploy_started = on_deploy_started or (lambda *_: None)
         self._on_deploy_ended = on_deploy_ended or (lambda *_: None)
+        self._refuse_during_bootstrap = refuse_during_bootstrap or (lambda: None)
         self._finish_notifier = finish_notifier
 
     @ui_exposed
     @cli_exposed
     async def deploy(self) -> None:
-        from agent.app.deployment.deploy_caller import _caller_session_id
         session_id = _caller_session_id.get()
+        self._check_agent(session_id)
+        self._refuse_during_bootstrap()
         vault_data = await self._vault_data()  # before begin(): an error here must not leave a process that never ends
         process = self._process_manager.begin(self._process_name("Deploy"))
         self._attach_finish_callback(process, session_id)
@@ -110,40 +115,28 @@ class DeploymentService(Observable):
     @ui_exposed
     @cli_exposed
     async def stop(self) -> dict:
+        self._check_agent(_caller_session_id.get())
+        self._refuse_during_bootstrap()
         async with self._lock:
+            self._refuse_during_bootstrap()  # one may have started while this waited
             return await self._engine.stop([self.name], await self._vault_data(), env=self._env_name)
 
     @ui_exposed
     @cli_exposed
     async def restart(self) -> dict:
-        # Some engines rebuild on restart (dtool's `d restart` is stop + deploy), so restart
-        # from what is running: a worktree deploy stays a worktree deploy while it exists.
-        async with self._lock:  # a deploy that is still running decides first what that is
-            engine = self._engine
-            if engine.restart_rebuilds and self.unfinished_source:
-                raise ValueError(
-                    f"not restarted: the agent restarted during the deploy of {_source_label(self.unfinished_source)}, "
-                    f"so it is unknown whether {self.name} runs that or {_source_label(self.source) or 'an earlier build'}, "
-                    "and a restart would rebuild one of them; use deploy instead"
-                )
-            source, path = self._get_branch_source(), None  # also when the worktree folder is gone
-            if self._source_path and self._build_worktree_engine and os.path.isdir(self._source_path):
-                source, path = self.source, self._source_path
+        self._check_agent(_caller_session_id.get())
+        # Nothing is built, so what runs stays the same and no source is recorded. A service that was
+        # stopped is created again: by the settings of the worktree it came from, while that exists.
+        self._refuse_during_bootstrap()
+        async with self._lock:
+            self._refuse_during_bootstrap()  # one may have started while this waited
+            engine, path = self._engine, self._source_path
+            # MOVED.txt: the folder was handed off and is empty.
+            if (path and self._build_worktree_engine and os.path.isdir(path)
+                    and not os.path.isfile(os.path.join(path, "MOVED.txt"))):
+                self._check_agent(_caller_session_id.get(), worktree=True)
                 engine = self._build_worktree_engine(path)
-                if os.path.isfile(os.path.join(path, "MOVED.txt")):
-                    # Folder handed off: reuse existing work_dir as-is; don't rsync the hollow folder.
-                    engine._skip_sync = True
-            vault_data = await self._vault_data(engine)
-            if not engine.restart_rebuilds:
-                return await engine.restart([self.name], vault_data, env=self._env_name)
-            ok = False
-            self._on_deploy_started(self.name, source)
-            try:
-                result = await engine.restart([self.name], vault_data, env=self._env_name)
-                ok = not result.get("returncode")
-                return result
-            finally:
-                self._on_deploy_ended(self.name, source, path, ok)
+            return await engine.restart([self.name], await self._vault_data(engine), env=self._env_name)
 
     @ui_exposed
     @cli_exposed
@@ -204,6 +197,7 @@ class DeploymentService(Observable):
                         deploy_run.start("wait_lock")
                     yield f"Waiting for another deploy of {self.name} to finish..."
                 async with self._lock:
+                    self._refuse_during_bootstrap()  # one may have started while this waited
                     if deploy_run is not None:
                         deploy_run.end_phase()
                     if self._deploy_lock is not None:
@@ -253,6 +247,7 @@ class DeploymentService(Observable):
         """Deploy an agent session's worktree (unreviewed work) instead of the branch.
         Returns the name of the deploy process to follow. Private so RPC chains can't reach
         it with an arbitrary path: the only way in is SessionDeployment, bound to the caller."""
+        self._refuse_during_bootstrap()
         engine = self._build_worktree_engine(path)
         vault_data = await self._vault_data(engine)
         name = self._process_name("Deploy") + worktree_process_suffix(session_id)

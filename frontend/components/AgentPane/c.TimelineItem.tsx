@@ -41,9 +41,9 @@ function ItemTime(props: { iso: string }) {
 }
 
 // A row of the timeline: label (and time, if given) on top, content below (classes from s.agent_pane.css).
-export function TimelineRow(props: { index: number; kind: string; label: React.ReactNode; time?: string; children: React.ReactNode }) {
+export function TimelineRow(props: { index: number; kind: string; label: React.ReactNode; time?: string; className?: string; children: React.ReactNode }) {
     return (
-        <div data-item-index={props.index} className={`agent_pane__item agent_pane__item--${props.kind}`}>
+        <div data-item-index={props.index} className={`agent_pane__item agent_pane__item--${props.kind}${props.className ? ` ${props.className}` : ""}`}>
             <div className="agent_pane__item_label">{props.label}{props.time && <ItemTime iso={props.time} />}</div>
             {props.children}
         </div>

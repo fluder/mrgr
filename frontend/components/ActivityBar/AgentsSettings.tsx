@@ -292,7 +292,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
             {authHarness && <AgentAuthModal harness={authHarness} onClose={closeAuth} />}
 
             {confirmReset && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("agents_settings_reset_title")}
                     message={t("agents_settings_reset_confirm").replace("{name}", confirmReset.name)}
                     confirmLabel={t("agents_settings_reset")}
@@ -303,7 +303,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
             )}
 
             {confirmRemove && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("agents_settings_remove_title")}
                     message={t("agents_settings_remove_confirm").replace("{name}", confirmRemove.name)}
                     confirmLabel={t("agents_settings_remove")}

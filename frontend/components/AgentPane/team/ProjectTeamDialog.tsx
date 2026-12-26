@@ -134,7 +134,7 @@ export const ProjectTeamDialog = observer(function ProjectTeamDialog(props: { st
             </Clickable>
             {teams.length > 0 && (
                 <Clickable onClick={save}>
-                    <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={busy || !team} data-testid="project-team-save">{t("teams_save")}</button>
+                    <button data-dialog-button="main" className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={busy || !team} data-testid="project-team-save">{t("teams_save")}</button>
                 </Clickable>
             )}
         </>

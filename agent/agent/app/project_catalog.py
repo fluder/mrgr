@@ -42,11 +42,21 @@ class ProjectCatalog(ObservableRoot):
 
     async def loaded(self, project: Project) -> Project:
         """The project once its load is done, its team included. A caller that is cancelled leaves the
-        load running."""
+        load running. Raises if the project was closed meanwhile: a new load here would bring it back."""
         load = self._loads.get(id(project))
         if load is not None:
-            await asyncio.shield(load)
+            await asyncio.wait([load])
+            if not load.cancelled():
+                load.result()  # raises what the load failed with
+            if self.projects.get(project.location) is not project:
+                raise RuntimeError("The project was closed while it was loading")
         return project
+
+    def cancel_load(self, project: Project) -> None:
+        """Stop the load of a project closed meanwhile: it leaves nothing it started running."""
+        load = self._loads.get(id(project))
+        if load is not None and not load.cancelling():  # a second cancel would cut its cleanup short
+            load.cancel()
 
     def _add(self, project: Project) -> Project:
         self.projects[project.location] = project
@@ -60,8 +70,9 @@ class ProjectCatalog(ObservableRoot):
             await project.restore_vaults()
             await project.deployment.restore_envs()
             await project.restore_team()
-        except BaseException:  # not left half loaded: the next call loads it again
-            del self.projects[project.location]  # detaches it: what it started is stopped
+        except BaseException:  # failed or cancelled: not left half loaded, the next call loads it again
+            if self.projects.get(project.location) is project:  # else closed meanwhile, maybe opened again
+                del self.projects[project.location]  # detaches it: what it started is stopped
             raise
         finally:
             del self._loads[id(project)]

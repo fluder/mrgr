@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import shutil
+import time
 import uuid
 from typing import Callable, Optional
 
@@ -11,12 +12,13 @@ from pydantic import Field, PrivateAttr
 
 from agent.shared.interfaces.vault import IVault
 from common import Observable
-from .deployment_environment import DeploymentEnvironment
+from .agent_vaults import AgentVaults
+from .deployment_environment import ALLOW_AGENT_MANAGE, DeploymentEnvironment, agents_manage
 from .terminal_session import TerminalSession
 from .deployment_process_manager import DeploymentProcessManager
 from agent.app.sandbox import Sandbox
 from agent.infra.engines.sandbox import get_local_storage_sandbox_engine
-from agent.app.browser.browser_session import BrowserSession
+from agent.app.browser.browser_session import PAGE_LOAD_TIMEOUT, BrowserSession
 from agent.app.android.android_session import AndroidSession
 from agent.app.jails import jails
 import agent.settings as settings
@@ -39,13 +41,19 @@ class DeploymentContext(Observable):
     _path: Optional[str] = PrivateAttr(default=None)
     _branch: str = PrivateAttr(default="")
     _get_vault: Callable[[str | None], IVault | None] = PrivateAttr(default=None)
+    _agent_vaults: AgentVaults = PrivateAttr(default=None)
     _storage: Sandbox = PrivateAttr(default=None)
     # Project location: scopes which agent jails (agent.app.jails) this context may enter.
     _location: str | None = PrivateAttr(default=None)
+    _is_restored: bool = PrivateAttr(default=False)  # all saved environments are in envs
+    _cleaned_path: str | None = PrivateAttr(default=None)  # see _remove_unused_folders
     # Optional async callable(session_id, process, ok) posted when a deploy finishes.
     _finish_notifier: object = PrivateAttr(default=None)
-    # Display name of an agent session (team member name) for browsers it opens.
+    # Display name of an agent session (team member name) for browsers and SSH terminals it opens.
     _session_label: Callable[[str], str] = PrivateAttr(default=None)
+    # The id of the team member an agent session belongs to, None for any other session. Raises when
+    # the session was closed or the member removed from the team.
+    _session_member: Callable[[str], str | None] = PrivateAttr(default=None)
 
     def __init__(
         self,
@@ -54,13 +62,16 @@ class DeploymentContext(Observable):
         get_vault: Callable[[str | None], IVault | None] | None = None,
         notify_deploy_finish=None,
         session_label: Callable[[str], str] | None = None,
+        session_member: Callable[[str], str | None] | None = None,
     ):
         super().__init__(processes=DeploymentProcessManager())
         self._path = path
         self._get_vault = get_vault or (lambda _: None)
+        self._agent_vaults = AgentVaults(self._get_vault, lambda: self.envs.values())
         self._location = location
         self._finish_notifier = notify_deploy_finish
         self._session_label = session_label or (lambda sid: f"session {sid[:8]}")
+        self._session_member = session_member or (lambda sid: None)
         self._storage = Sandbox(engine=get_local_storage_sandbox_engine(location, "deployment_env_configs"), kind="storage")
 
     @ui_exposed
@@ -71,35 +82,63 @@ class DeploymentContext(Observable):
         vault_id: str | None = None,
         engine_settings: dict | None = None,
     ) -> DeploymentEnvironment:
+        async with self._agent_vaults.lock:
+            return await self._add_env(name, engine_type, vault_id, engine_settings)
+
+    async def _add_env(self, name: str, engine_type: str, vault_id: str | None, engine_settings: dict | None,
+                       made_by_agent: bool = False) -> DeploymentEnvironment:
+        """The caller holds the lock of _agent_vaults."""
         env_id = str(uuid.uuid4())
+        engine_settings = engine_settings or {}
+        # Always written down: a new env never falls back to the worktree flag.
+        engine_settings = {**engine_settings, ALLOW_AGENT_MANAGE: engine_settings.get(ALLOW_AGENT_MANAGE) is True}
+        self._agent_vaults.check_env(vault_id, agents_manage(engine_settings))
         storage_session = self._storage.create_session(env_id) if self._storage else None
         env = DeploymentEnvironment(
             id=env_id, name=name, engine_type=engine_type,
-            vault_id=vault_id, engine_settings=engine_settings or {},
+            vault_id=vault_id, engine_settings=engine_settings,
             project_path=self._path, branch=self._branch,
             get_vault=self._get_vault,
-            process_manager=self.processes, storage_session=storage_session,
+            process_manager=self.processes, get_envs=lambda: list(self.envs.values()),
+            get_terminals=lambda: list(self.terminal_sessions.values()),
+            storage_session=storage_session,
             finish_notifier=self._finish_notifier,
+            agent_vaults=self._agent_vaults, made_by_agent=made_by_agent,
         )
         self.envs = {**self.envs, env_id: env}
-        await env._persist()
+        try:
+            await env._save_change()
+        except BaseException:
+            await self._remove_env(env_id)  # also while its server is being set up already
+            raise
         return env
 
     @ui_exposed
     async def remove_env(self, env_id: str) -> None:
         env = self.envs.get(env_id)
+        if env is not None:
+            env._refuse_during_bootstrap()
+        await self._remove_env(env_id)
+
+    async def _remove_env(self, env_id: str) -> None:
+        env = self.envs.get(env_id)
+        if env is not None:
+            env._end_agent_ssh(f"environment {env.name!r} was removed")
+            env._settings_version += 1  # a bootstrap that is still being checked must not start any more
         self.envs = {k: v for k, v in self.envs.items() if k != env_id}
         if env is not None and env._storage_session is not None:
             # Taken away first: a deploy that ends later must not save the removed env again.
             storage_session, env._storage_session = env._storage_session, None
             try:
-                await storage_session.remove_file(f"{env_id}.json")
+                async with env._persist_lock:  # a save that is still being written would bring it back
+                    await storage_session.remove_file(f"{env_id}.json")
             except Exception:
                 logger.warning("Failed to delete deployment env %s", env_id, exc_info=True)
         if self._storage:
             await self._storage.destroy_session(env_id)
+        if env is not None:
+            self.create_task(self._remove_env_folder(env))
 
-    @ui_exposed
     async def restore_envs(self) -> None:
         import json
         listing = self._storage.create_session("_list")
@@ -108,6 +147,7 @@ class DeploymentContext(Observable):
         except Exception:
             await self._storage.destroy_session("_list")
             return
+        is_complete = True
         for entry in entries:
             if entry.get("is_dir") or not entry["path"].endswith(".json"):
                 continue
@@ -116,6 +156,7 @@ class DeploymentContext(Observable):
                 data = json.loads(content)
                 env_id = data.get("id")
                 if not env_id:
+                    is_complete = False
                     continue
                 storage_session = self._storage.create_session(env_id)
                 env = DeploymentEnvironment(
@@ -128,14 +169,22 @@ class DeploymentContext(Observable):
                     branch=self._branch,
                     get_vault=self._get_vault,
                     process_manager=self.processes,
+                    get_envs=lambda: list(self.envs.values()),
+                    get_terminals=lambda: list(self.terminal_sessions.values()),
                     storage_session=storage_session,
                     service_sources=data.get("service_sources"),
                     finish_notifier=self._finish_notifier,
+                    agent_vaults=self._agent_vaults,
+                    made_by_agent=data.get("made_by_agent") is True,
                 )
                 self.envs = {**self.envs, env_id: env}
             except Exception:
+                is_complete = False
                 logger.warning("Failed to restore deployment env from %s", entry["path"], exc_info=True)
         await self._storage.destroy_session("_list")
+        self._agent_vaults.envs_loaded = True
+        self._is_restored = is_complete
+        self._remove_unused_folders()
 
     def set_project(self, path: Optional[str], branch: str) -> None:
         """Update path and branch (called when the managed repo branch changes)."""
@@ -143,6 +192,7 @@ class DeploymentContext(Observable):
         self._branch = branch
         for env in self.envs.values():
             env.set_project(path, branch)
+        self._remove_unused_folders()
 
     @ui_exposed
     async def get_engine_metadata(self, engine_name: str, engine_settings: dict) -> dict:
@@ -198,6 +248,22 @@ class DeploymentContext(Observable):
 
     @ui_exposed
     @cli_exposed
+    async def open_ssh(self, env_id: str, server: str = "") -> TerminalSession:
+        """A terminal with SSH to a server of env (`mrgr deployment <env> ssh`), visible to the user.
+        One of an agent outlives it, until an agent or the user closes it."""
+        from agent.app.deployment.deploy_caller import _caller_session_id
+        caller = _caller_session_id.get()
+        env, info = await self._ssh_command(env_id, server)
+        name = f"SSH: {env.name} / {info['server']}"
+        session = TerminalSession(id=str(uuid.uuid4()), shell=name, rows=24, cols=220, name=name,
+                                  cwd=info["cwd"], cmd=info["cmd"], type_stty=False, env_id=env.id,
+                                  owner=self._session_label(caller) if caller else None,
+                                  owner_member=self._session_member(caller) if caller else None)
+        self.terminal_sessions[session.id] = session
+        return session
+
+    @ui_exposed
+    @cli_exposed
     async def create_browser_session(self, url: str, session_id: Optional[str] = None) -> BrowserSession:
         """From the UI: the user's browser. From the CLI (`mrgr browser open`): owned by the calling
         agent session (taken from the CLI connection, never from the request), at most
@@ -212,9 +278,16 @@ class DeploymentContext(Observable):
                 raise ValueError(f"members already have {len(open_ones)} browsers open (max {MAX_MEMBER_BROWSERS}): "
                                  f"{listed}; close one with `mrgr browser close <id>`")
             owner = self._session_label(caller)
+        deadline = time.monotonic() + PAGE_LOAD_TIMEOUT
         session = await BrowserSession.open(url, session_id, owner=owner, owner_session_id=caller)
         self.browser_sessions[session.id] = session
         if caller:
+            try:
+                session.opened_while_loading = not await session.wait_loaded(url, deadline)
+            except BaseException:  # closed, or the caller is gone: nobody has its id
+                self.browser_sessions.pop(session.id, None)
+                await asyncio.shield(session._close())  # a second cancel must not leave Chromium running
+                raise
             logger.info("browser %s opened by session %s at %s", session.id, caller, url)
         return session
 
@@ -236,9 +309,18 @@ class DeploymentContext(Observable):
         return session
 
     @ui_exposed
+    @cli_exposed
     async def destroy_terminal_session(self, session_id: str) -> None:
+        """From the CLI (`mrgr terminal close`) only terminals opened by agents, never the user's."""
+        from agent.app.deployment.deploy_caller import _caller_session_id
+        caller = _caller_session_id.get()
         if session_id not in self.terminal_sessions:
+            if caller:
+                raise ValueError(f"no terminal session {session_id!r}, it may be closed already")
             return
+        if caller and not self.terminal_sessions[session_id].owner:
+            raise PermissionError(f"terminal {session_id} was opened by the user; agents can close only "
+                                  "terminals opened by agents (`mrgr terminal list`, OWNER column)")
         terminal_session = self.terminal_sessions.pop(session_id)
         await terminal_session.cancel_tasks()
 
@@ -268,9 +350,70 @@ class DeploymentContext(Observable):
         """Delete what worktree deploys of path left behind: dtool's private copy of it,
         for every env, including the rendered vault secrets (vault.yml, root.pem)."""
         from agent.infra.engines.deployment.dtool.dtool import DToolDeploymentEngine
-        work_dir = os.path.dirname(DToolDeploymentEngine.work_dir_for(path, None))
-        if os.path.isdir(work_dir):
-            await asyncio.to_thread(shutil.rmtree, work_dir, True)
+        folder = DToolDeploymentEngine.project_folder(path)
+        if os.path.isdir(folder):
+            await asyncio.to_thread(shutil.rmtree, folder, True)
+
+    def _remove_unused_folders(self) -> None:
+        """Once per project path, as soon as it and the environments are known (a managed repository
+        opens later): delete the engine's folders there that belong to no environment."""
+        if not self._is_restored or not self._path or self._path == self._cleaned_path:
+            return
+        from agent.infra.engines.deployment.dtool.dtool import DToolDeploymentEngine
+        from agent.utils import to_abs
+        self._cleaned_path = self._path
+        self.create_task(asyncio.to_thread(
+            DToolDeploymentEngine.remove_unused, to_abs(self._path, settings.ROOT_FOLDER), set(self.envs)))
+
+    async def _remove_env_folder(self, env: DeploymentEnvironment) -> None:
+        """Delete the engine's folder of a removed environment (it holds keys) once its deploys, stops,
+        restarts, status check and bootstrap have ended."""
+        from agent.infra.engines.deployment.dtool.dtool import DToolDeploymentEngine
+        for lock in list(env._locks.values()):
+            async with lock:
+                pass
+        for task in (env._refresh_task, env._bootstrap_task):
+            if task is not None:
+                await asyncio.wait({task})
+        await asyncio.to_thread(DToolDeploymentEngine.remove_environment, env.id)
+
+    def _end_ssh_of_removed(self, member_ids: set[str]) -> None:
+        """End the SSH terminals of members that are not (any more) among member_ids, the team."""
+        for terminal in self.terminal_sessions.values():
+            if terminal._owner_member and terminal._owner_member not in member_ids:
+                terminal._end("SSH ended: the member that opened it was removed from the team")
+
+    async def _ssh_command(self, env_id: str, server: str) -> tuple[DeploymentEnvironment, dict]:
+        """(env, the engine's SSH command); refused to agents unless the user allows it for env."""
+        from agent.app.deployment.deploy_caller import _caller_session_id
+        caller = _caller_session_id.get()
+        env = self.envs.get(env_id)
+        if env is None:
+            raise ValueError(f"deployment environment {env_id!r} not found")
+        if caller and not env.allows_agent_manage_explicitly:
+            raise PermissionError(f"environment {env.name!r} does not allow SSH from agents "
+                                  "(the user can enable 'Allow agents to manage' in its settings)")
+        agent = jails.for_session(caller) if caller else None
+        if caller:
+            self._session_member(caller)  # refuses a closed session or removed member, now and after the lookup
+        target = env.ssh_target
+        env._sync_engine_path()
+        if env._engine is None:
+            raise RuntimeError("Project files are not available yet (repository not opened)")
+        vault = self._get_vault(env.vault_id)
+        vault_data = await vault.resolve(env._engine.get_vault_requirements()) if vault else {"keys": {}, "files": {}}
+        info = await env._engine.get_ssh_command(server, vault_data, env=env.engine_settings.get("env") or None)
+        if caller and (self.envs.get(env_id) is not env or not env.allows_agent_manage_explicitly):
+            raise PermissionError(f"environment {env.name!r} no longer allows SSH from agents")
+        if caller and env.ssh_target != target:
+            raise ValueError(f"the server of environment {env.name!r} was changed meanwhile, try again")
+        if caller and (agent is None or jails.for_session(caller) is not agent):
+            raise PermissionError("the agent that asked for SSH has ended")
+        if caller:
+            self._session_member(caller)
+        logger.info("ssh session to %s / %s opened by %s", env.name, info["server"],
+                    f"{self._session_label(caller)} (session {caller})" if caller else "the user")
+        return env, info
 
     def _agent_jail(self, agent_session_id: str) -> tuple[str, str]:
         """(jail id, label) of the running agent of one of this project's sessions."""

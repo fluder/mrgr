@@ -36,11 +36,20 @@ const SERVICES_ASK_MS = 5000;
 // A state older than this is shown with its time.
 const SERVICES_STALE_MS = 60_000;
 
+// Chromium's own new tab page. The address needs "://": the agent puts "http://" before one without it.
+const NEW_TAB_URL = "chrome://newtab/";
+
+// Address of a page as the user sees it: empty on the new tab page.
+export function shownAddress(url: string | null | undefined): string {
+    return !url || /^chrome:\/\/(newtab|new-tab-page)\/?$/.test(url) ? "" : url;
+}
+
 // Chip label of a browser: its name, else the host of the current page (never the session id).
 function browserChipLabel(s: { id: string; name: string | null; current_url: string | null }): string {
     if (s.name && s.name !== s.id) return s.name;
-    if (s.current_url) {
-        try { return new URL(s.current_url).host || s.current_url; } catch { return s.current_url; }
+    const url = shownAddress(s.current_url);
+    if (url) {
+        try { return new URL(url).host || url; } catch { return url; }
     }
     return "browser";
 }
@@ -62,6 +71,12 @@ export class DeploymentSectionStore {
     searchQuery: string = "";
     logTabs: LogTab[] = [];
     activeLogTabId: string | null = null;
+    /** Name of the environment the bootstrap dialog asks about. */
+    bootstrapAsk: string | null = null;
+    bootstrapTypedName = "";
+    bootstrapError: string | null = null;
+    /** Process stopped from this page: the agent reports a stopped one only as not ok. */
+    stoppedProcessId: string | null = null;
     wordWrap: boolean = false;
     logActionCount: number = 0;
     _localLogFontSize: number | null = null;
@@ -329,6 +344,65 @@ export class DeploymentSectionStore {
         return this.activeLogProcess?.output_base_index ?? 0;
     }
 
+    get isBootstrapping(): boolean {
+        return !!this.activeEnvData?.is_bootstrapping;
+    }
+
+    get runningBootstrap() {
+        const process = this.activeLogProcess;
+        return process && !process.is_finished && process.name.startsWith("Bootstrap: ") ? process : null;
+    }
+
+    /** True or false once the bootstrap shown in the log has ended, null otherwise. */
+    get bootstrapResult(): boolean | null {
+        const process = this.activeLogProcess;
+        if (!process?.is_finished || !process.name.startsWith("Bootstrap: ")) return null;
+        const env = Object.values(this.deploymentContext?.envs ?? {}).find(e => `Bootstrap: ${e.name}` === process.name);
+        return env?.is_bootstrapping ? null : !!process.ok;
+    }
+
+    /** Whether the bootstrap shown in the log was ended with Stop on this page. */
+    get bootstrapStopped(): boolean {
+        return this.bootstrapResult === false && this.activeLogProcess?.id === this.stoppedProcessId;
+    }
+
+    stopProcess(name: string) {
+        const process = this.processes.find(p => p.name === name && !p.is_finished);
+        if (!process) return;
+        this.stoppedProcessId = process.id;
+        void process.stop();
+    }
+
+    askBootstrap() {
+        this.bootstrapTypedName = "";
+        this.bootstrapAsk = this.activeEnvData?.name ?? null;
+    }
+    cancelBootstrap() { this.bootstrapAsk = null; }
+    setBootstrapTypedName(value: string) { this.bootstrapTypedName = value; }
+    dismissBootstrapError() { this.bootstrapError = null; }
+
+    showBootstrapLog(name: string) {
+        this.openLogTab(`bootstrap-${name}`, `Bootstrap: ${name}`, "deploy");
+        this.logActionCount++;
+    }
+
+    async startBootstrap() {
+        const env = Object.values(this.deploymentContext?.envs ?? {}).find(e => e.name === this.bootstrapAsk);
+        this.bootstrapAsk = null;
+        if (!env || env.is_bootstrapping) return;
+        const name = env.name;
+        this.showBootstrapLog(name);
+        try {
+            await env.bootstrap();
+        } catch (e) {
+            runInAction(() => {
+                this.bootstrapError = e instanceof Error ? e.message : String(e);
+                // Refused before it started: there is no output to show.
+                if (!this.processes.some(p => p.name === `Bootstrap: ${name}`)) this.closeLogTab(`bootstrap-${name}`);
+            });
+        }
+    }
+
     deployService(service: DeploymentServiceStore) {
         const target = `${service.name} @ ${this.activeEnv}`;
         this.openLogTab(`deploy-${target}`, `Deploy: ${target}`, "deploy");
@@ -392,7 +466,7 @@ export class DeploymentSectionStore {
             this.activeBrowserTabId = id;
         });
 
-        const result = await this.deploymentContext?.create_browser_session("about:newtab", id);
+        const result = await this.deploymentContext?.create_browser_session(NEW_TAB_URL, id);
 
         runInAction(() => {
             const idx = this.initializingBrowserTabIds.indexOf(id);
@@ -426,10 +500,12 @@ export class DeploymentSectionStore {
     _showProcessTab(name: string) {
         const deployMatch = name.match(/^Deploy: (.+)$/);
         const logsMatch = name.match(/^Logs: (.+)$/);
-        const id = deployMatch ? `deploy-${deployMatch[1]}` : logsMatch ? `logs-${logsMatch[1]}` : null;
+        const bootstrapMatch = name.match(/^Bootstrap: (.+)$/);
+        const id = deployMatch ? `deploy-${deployMatch[1]}` : logsMatch ? `logs-${logsMatch[1]}`
+            : bootstrapMatch ? `bootstrap-${bootstrapMatch[1]}` : null;
         if (id === null) return;
         if (!this.logTabs.some(t => t.id === id)) {
-            this.logTabs.push({ id, label: name, type: deployMatch ? "deploy" : "logs" });
+            this.logTabs.push({ id, label: name, type: deployMatch || bootstrapMatch ? "deploy" : "logs" });
         }
         if (this.activeLogTabId === null) this.activeLogTabId = id;
     }
@@ -452,7 +528,8 @@ export class DeploymentSectionStore {
         }
         if (tab) {
             const process = this.processes.find(p => p.name === tab.label);
-            if (process) void process.stop();
+            // A bootstrap goes on without its tab: only its Stop button ends it.
+            if (process && !process.name.startsWith("Bootstrap: ")) void process.stop();
         }
     }
 

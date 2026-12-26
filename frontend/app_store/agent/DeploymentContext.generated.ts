@@ -79,16 +79,16 @@ export class DeploymentContextStore {
         return callRpc(this._transport, this._chainPath, "remove_env", [env_id], {});
     }
 
-    async restore_envs(): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "restore_envs", [], {});
-    }
-
     async get_engine_metadata(engine_name: any, engine_settings: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "get_engine_metadata", [engine_name, engine_settings], {});
     }
 
     async create_terminal_session(service_name?: any, env_name?: any, agent_session_id?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "create_terminal_session", [service_name, env_name, agent_session_id], {});
+    }
+
+    async open_ssh(env_id: any, server?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "open_ssh", [env_id, server], {});
     }
 
     async create_browser_session(url: any, session_id?: any): Promise<any> {

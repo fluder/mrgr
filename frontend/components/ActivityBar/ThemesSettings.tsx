@@ -72,7 +72,7 @@ export const ThemesSettings = observer(function ThemesSettings(props: { store: A
             </div>
         </>}
         {deleting && (
-            <ConfirmDialog
+            <ConfirmDialog focusStart="cancel"
                 title={t("themes_delete_title")}
                 message={t("themes_delete_message").replace("{name}", deleting.name)}
                 confirmLabel={t("themes_delete")}

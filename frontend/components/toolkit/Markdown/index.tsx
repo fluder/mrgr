@@ -9,6 +9,7 @@ import { codeLinkFor, openCodeLink } from "@/app_store/code_links";
 import { AttachmentImage } from "@/components/AgentPane/attachments";
 import { attachmentIdOf } from "@/components/AgentPane/attachments/store";
 import { isExternalHref, NEW_TAB_ATTRS } from "@/utils/external_link";
+import { rehypeImageRows } from "./images";
 import "./s.markdown.css";
 
 const LinkIcon = () => (
@@ -134,7 +135,8 @@ const untrustedComponents = {
 export const Markdown = React.memo(function Markdown(props: { text: string; className?: string; untrusted?: boolean }) {
     return (
         <div className={"markdown" + (props.className ? " " + props.className : "")}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={props.untrusted ? untrustedComponents : components}
+            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={props.untrusted ? [] : [rehypeImageRows]}
+                           components={props.untrusted ? untrustedComponents : components}
                            transformImageUri={(src: string) => attachmentIdOf(src) ? src : uriTransformer(src)}>{props.text}</ReactMarkdown>
         </div>
     );

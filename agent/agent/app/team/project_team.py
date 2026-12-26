@@ -21,7 +21,7 @@ from agent.app.agent.agent_session import AgentSession, PromptFile, TabSettings
 from agent.app.agent.history_store import WINDOW
 from agent.shared.types import Attachment, ContextRef, ContextRefType, IncomingItem, PromptEventType
 from agent.app import attachments as attachments_store
-from . import message_log, note_sections, project_links as project_links_module, settings_decl, storage
+from . import message_log, note_log, note_sections, project_links as project_links_module, settings_decl, storage
 from .catalog import TeamCatalog
 from .project_links import LinkableProject, ProjectLink, contact_of, linkable_project
 from .knowledge import KbChange, KbEntry, KnowledgeOps
@@ -32,6 +32,7 @@ from .doers import DoerOps, QueueItem
 from .timers import TimerOps
 from .telegram import TG, TelegramOps, is_human, tg_emoji
 from .project_messages import PROJECT, ProjectMessageOps, is_project, project_names, quoted
+from .questions import AnswerTo, Question, QuestionOps, checked_text
 from .budget import TEAM, TEAM_CACHED, TEAM_NON_CACHED, Budget, BudgetStatus, paused, status as budget_status
 from .usage import TeamUsage, turn_context, turn_record
 from agent.shared.exposure import ui_exposed
@@ -52,6 +53,9 @@ CHAT_SHOWN = 25
 # In memory: per member the last _TAIL messages of its chat with the user and of its own
 # conversation (sent or got), plus every open message (message_log.is_open).
 _TAIL = 50
+_MAX_PINS = 50  # pinned messages of one member chat
+_PIN_CHARS = 200  # of its text, in a pin
+_SEED_QUESTIONS = 10  # open questions named in a talker's seed
 
 
 def in_member_chat(m: "TeamMessage", member_id: str) -> bool:
@@ -64,6 +68,29 @@ def in_member_chat(m: "TeamMessage", member_id: str) -> bool:
             or (m.sender == SYSTEM and member_id in m.about)
             or (m.sender.startswith((TG, PROJECT)) and m.recipient == member_id)
             or (m.sender == member_id and m.recipient.startswith((TG, PROJECT))))
+
+
+def _pin_text(m: "TeamMessage") -> str:
+    """The beginning of the message; without text the name of its first file or shared context."""
+    names = [m.text, *(a.name for a in m.attachments), *(os.path.basename(p.rstrip("/")) for p in m.context_files),
+             *(r.label for r in m.context_refs)]
+    return next((t.strip()[:_PIN_CHARS] for t in names if t and t.strip()), "Message")
+
+
+def _load_pins(saved: Any) -> dict[str, list["Pin"]]:
+    """The saved pins per member, by number; damaged ones are left out."""
+    out: dict[str, list[Pin]] = {}
+    for member_id, pins in (saved.items() if isinstance(saved, dict) else ()):
+        good: dict[int, Pin] = {}
+        for p in (pins if isinstance(pins, list) else ()):
+            try:
+                pin = Pin.model_validate(p)
+            except ValueError:
+                continue
+            good[pin.n] = pin
+        if good:
+            out[member_id] = [good[n] for n in sorted(good)]
+    return out
 
 
 def _is_member(party: str) -> bool:
@@ -150,7 +177,18 @@ class TeamMessage(BaseModel):
     reactions: list[Reaction] = Field(default_factory=list)  # one per (by, emoji); `mrgr msg react` or the UI
     kb: Optional[KbChange] = None               # knowledge lines: the change they show
     reminder: Optional[ReminderChange] = None   # reminder lines: the same
+    question: Optional[Question] = None         # a member's question to the user
+    answer_to: Optional[AnswerTo] = None        # the user's answer: the question it belongs to
     n: int = 0                    # its number in the project's messages: only grows, never changes
+
+
+class Pin(BaseModel):
+    """A pinned message of a member chat, with what the page shows of it before the message is loaded."""
+    id: str
+    n: int                        # TeamMessage.n
+    sender: str
+    at: str
+    text: str                     # its beginning; without text what it carries, never empty
 
 
 class ProjectMember(Observable):
@@ -166,6 +204,8 @@ class ProjectMember(Observable):
     next_reminder_text: str = ""  # its first characters
     unread: int = 0               # its messages to the user, not seen yet
     chat: list[str] = Field(default_factory=list)  # ids of the messages its chat shows, oldest first
+    pins: list[Pin] = Field(default_factory=list)  # the pinned messages of its chat, oldest message first
+    questions: list[str] = Field(default_factory=list)  # ids of its open questions: those that stop work first, then oldest first
     last_rotation: Optional[str] = None
     active_task: Optional[str] = None
     doer_task: Optional[str] = None  # the task of its doer's running item (set in DoerOps._put_item), None if none
@@ -183,12 +223,13 @@ class ProjectMember(Observable):
 class _Draft:
     """A member's first message of a turn to one recipient, held until it confirms or fixes it."""
 
-    def __init__(self, to: str, text: str, urgent: bool, files: list[str]) -> None:
+    def __init__(self, to: str, text: str, urgent: bool, files: list[str], question: Optional[Question] = None) -> None:
         self.id = uuid.uuid4().hex[:6]
         self.to = to          # the address as the member gave it
         self.text = text
         self.urgent = urgent
         self.files = files
+        self.question = question
 
 
 class _Runtime:
@@ -233,7 +274,7 @@ async def _no_worktree(container) -> None:
     return None
 
 
-class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOps, TimerOps, TelegramOps, ProjectMessageOps, Observable):
+class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOps, TimerOps, TelegramOps, ProjectMessageOps, QuestionOps, Observable):
     team_id: Optional[str] = None
     team_name: str = ""
     branch: Optional[str] = None
@@ -243,8 +284,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
     picked_contact: Optional[str] = None  # the contact the user picked; None: automatic
     links: list[ProjectLink] = Field(default_factory=list)  # links to other projects that are on (project_links.py)
     project_names: dict[str, str] = Field(default_factory=dict)  # "project:<key>" -> its name, also of links that are off
-    # Sent to the UI: the messages of each member chat (ProjectMember.chat has their ids) and the
-    # paused ones (counted per member). The server reads all_messages (the in-memory tail) and
+    # Sent to the UI: the messages of each member chat (ProjectMember.chat has their ids), the open
+    # questions (ProjectMember.questions) and the paused ones (counted per member). The server reads all_messages (the in-memory tail) and
     # changes them through _add / _update_messages (then _persist_messages).
     messages: list[TeamMessage] = Field(default_factory=list)
     tasks: list[TeamTask] = Field(default_factory=list)
@@ -298,6 +339,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
     _generic: dict = PrivateAttr(default_factory=dict)        # member_id -> worktree id of its generic task
     _generic_notes: dict = PrivateAttr(default_factory=dict)  # member_id -> {note, at, by}: its generic task's note
 
+    _pins: dict = PrivateAttr(default_factory=dict)  # member_id -> its pins; those of a removed member stay
+
     # -- lifecycle -----------------------------------------------------------------------
 
     @classmethod
@@ -316,6 +359,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         team._doers = {m: dict(t or {}) for m, t in (data.get("doers") or {}).items()}
         team._generic = dict(data.get("generic") or {})
         team._generic_notes = dict(data.get("generic_notes") or {})
+        team._pins = _load_pins(data.get("pins"))
         team.doer_stats = {k: dict(v) for k, v in (data.get("doer_stats") or {}).items()}
         team._telegram = dict(data.get("telegram") or {})
         team.telegram_people = dict(data.get("telegram_people") or {})
@@ -326,11 +370,14 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         team._msg_lock, team._project_lock = asyncio.Lock(), asyncio.Lock()
         team._store_lock = asyncio.Lock()
         msgs, team._log_lines = await asyncio.to_thread(message_log.load, team._root)
+        archived = await asyncio.to_thread(message_log.archived_to, team._root)
         for i, m in enumerate(msgs):
             if i % 250 == 0:
                 await asyncio.sleep(0)  # not all in one piece on the event loop
             try:
-                team._remember(TeamMessage(**m))
+                msg = TeamMessage(**m)
+                # A question kept past the compaction: its neighbours are in the archive only.
+                team._remember(msg, tails=msg.question is None or msg.n > archived)
             except Exception:
                 continue
         await team._load_tasks()
@@ -345,30 +392,44 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         _live_teams.append(team)
         from agent.app.repository.managed import managed_repository_workspace as mrw
         mrw.review_listeners.append(team._on_review)
-        for member_id, session_id in list(team._sessions.items()):
-            session = team._session(session_id)
-            if session is None:
-                continue
-            if os.path.isdir(os.path.join(session.cwd, ".jj")):
-                # Older layout (the member worked in one session worktree): start it afresh in
-                # a member folder holding task worktrees. Its conversation stays in the inbox log.
-                team.create_task(team._stop_and_forget(member_id))
-                continue
-            if session.member_kind != "talker":
-                # Sessions from before the talker's jail: run it in its own folder now.
-                session.member_kind = "talker"
-                team.create_task(team._make_talker(session))
-            team._attach(member_id, session)
-        # Messages still queued (e.g. across an agent restart) are delivered now.
-        for pm in team.members:
-            if pm.on and team._queued(pm.member_id):
-                team._kick(pm.member_id)
-        team._restore_doers()
-        team._arm_timers()
-        # Last: a notice due now needs the members and their sessions. It sets the budget before it first
-        # yields, so the deliveries started above already see it.
-        await team._budget_check()
+        try:
+            for member_id, session_id in list(team._sessions.items()):
+                session = team._session(session_id)
+                if session is None:
+                    continue
+                if os.path.isdir(os.path.join(session.cwd, ".jj")):
+                    # Older layout (the member worked in one session worktree): start it afresh in
+                    # a member folder holding task worktrees. Its conversation stays in the inbox log.
+                    team.create_task(team._stop_and_forget(member_id))
+                    continue
+                if session.member_kind != "talker":
+                    # Sessions from before the talker's jail: run it in its own folder now.
+                    session.member_kind = "talker"
+                    team.create_task(team._make_talker(session))
+                team._attach(member_id, session)
+            # Messages still queued (e.g. across an agent restart) are delivered now.
+            for pm in team.members:
+                if pm.on and team._queued(pm.member_id):
+                    team._kick(pm.member_id)
+            team._restore_doers()
+            team._arm_timers()
+            # Last: a notice due now needs the members and their sessions. It sets the budget before it first
+            # yields, so the deliveries started above already see it.
+            await team._budget_check()
+        except BaseException:  # the load was stopped (project closed): stop what was started too
+            await team._on_detached()
+            raise
         return team
+
+    async def _on_detached(self) -> None:
+        from agent.app.repository.managed import managed_repository_workspace as mrw
+        if self._on_review in mrw.review_listeners:
+            mrw.review_listeners.remove(self._on_review)
+        if self._refresh_members in _catalog_listeners:
+            _catalog_listeners.remove(self._refresh_members)
+        if self in _live_teams:
+            _live_teams.remove(self)
+        await super()._on_detached()
 
     @property
     def all_messages(self) -> list[TeamMessage]:
@@ -511,12 +572,36 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
     @ui_exposed
     async def send_message(self, member_id: str, text: str, attachments: Optional[list[str]] = None,
                            context_files: Optional[list[str]] = None,
-                           context_refs: Optional[list[ContextRef]] = None) -> None:
+                           context_refs: Optional[list[ContextRef]] = None,
+                           answer_to: Optional[str] = None, click: Optional[int] = None,
+                           seen_text: Optional[str] = None) -> str:
         """The user writes to a member; `attachments`: ids uploaded via Project.begin_attachment;
-        `context_files` / `context_refs`: the context shared with the message, as in AgentSession.run_prompt."""
+        `context_files` / `context_refs`: the context shared with the message, as in AgentSession.run_prompt.
+        `answer_to`: id of the member's question it answers, which closes it. `click`: `text` is one
+        of its answers, clicked on this version of the question. Returns "sent", or for a click that
+        sent nothing "closed" (not open any more) or "changed" (another version by now). A typed
+        answer is always sent; it needs `seen_text`, the question's text the user answers: if that
+        is not its text any more, the question stays open."""
         context_refs = [ContextRef.model_validate(r) for r in (context_refs or [])]
-        await self._human_message(USER, member_id, text, files=attachments,
-                                  context_files=context_files, context_refs=context_refs)
+        asked = self._question(member_id, answer_to) if answer_to else None
+        if click is not None:
+            if asked is None or attachments or context_files or context_refs:
+                raise ValueError("a click answers a question, without files or context")
+            if asked.question.state != "open":
+                return "closed"
+            if asked.question.version != click:
+                return "changed"
+            if (text or "").strip() not in asked.question.answers:
+                raise ValueError(f"{text!r} is not an answer of question {answer_to}")
+            seen_text = asked.text
+        elif asked is not None:
+            seen_text = checked_text(seen_text)
+            if not seen_text:
+                raise ValueError("a typed answer needs seen_text: the text of the question the user answers")
+        # No await that yields from here until _add has closed the question: a second click finds it closed.
+        msg = await self._human_message(USER, member_id, text, files=attachments, context_files=context_files,
+                                        context_refs=context_refs, answer_to=answer_to, seen_text=seen_text)
+        return "sent" if msg is not None else ""  # "": nothing to send
 
     # -- messages (members, via the CLI facade) -----------------------------------------
 
@@ -534,20 +619,28 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         if is_project(party):
             self._check_project_message(member_id, to, text, urgent, files)
         await self._check_member_files(member_id, files)
+        return await self._hold_or_send(member_id, party, to, text, urgent, files)
+
+    async def _hold_or_send(self, member_id: str, party: str, to: str, text: str, urgent: bool, files: list[str],
+                            question: Optional[Question] = None) -> str:
         rt = self._rt(member_id)
         if party in rt.cleared:
-            return await self._send_now(member_id, to, text, urgent, files)
+            return await self._send_now(member_id, to, text, urgent, files, question)
         old = rt.drafts.pop(party, None)
         if old is not None:
             rt.cleared.add(party)
             self._log(member_id, "draft_replaced", draft=old.id)
-            return f"draft {old.id} replaced, " + await self._send_now(member_id, to, text, urgent, files)
-        draft = rt.drafts[party] = _Draft(to, text, urgent, files)
+            sent = await self._send_now(member_id, to, text, urgent, files, question)
+            if question is None and old.question is None:
+                return f"draft {old.id} replaced, {sent}"
+            what = "question" if old.question is not None else "message"
+            return f'replaced your held {what} "{_cap(" ".join(old.text.split()), 80)}", it was NOT sent\n{sent}'
+        draft = rt.drafts[party] = _Draft(to, text, urgent, files, question)
         tag = "send.user" if is_human(party) else "send.member"
         rules = [e.text for e in self._kb_of(member_id) if tag in e.tags]
         self._log(member_id, "draft_held", draft=draft.id, rules=len(rules))
         held = self._render_for(member_id, "msg_draft.md.j2", id=draft.id, to=self._name(party), address=to.strip(),
-                                tag=tag, rules=rules)
+                                tag=tag, rules=rules, question=question is not None)
         self._guard(member_id, "draft", len(held))
         return held
 
@@ -562,7 +655,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         del rt.drafts[party]
         rt.cleared.add(party)
         self._log(member_id, "draft_confirmed", draft=draft.id)
-        return await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files)
+        return await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files, draft.question)
 
     async def _send_drafts(self, member_id: str, why: str) -> None:
         """Its held drafts go out as they are (a held message is never lost)."""
@@ -570,7 +663,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         drafts, rt.drafts = rt.drafts, {}
         for party, draft in drafts.items():
             try:
-                await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files)
+                await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files, draft.question)
                 self._log(member_id, "draft_autosent", draft=draft.id, why=why)
             except Exception as e:
                 logger.warning("team: draft %s of %s not sent", draft.id, member_id, exc_info=not is_project(party))
@@ -599,14 +692,15 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             raise ValueError(f"{target.name} is off in this project")
         return target.member_id
 
-    async def _send_now(self, member_id: str, to: str, text: str, urgent: bool, files: list[str]) -> str:
+    async def _send_now(self, member_id: str, to: str, text: str, urgent: bool, files: list[str],
+                        question: Optional[Question] = None) -> str:
         sender = self._member(member_id)
         if (to or "").strip().lower() == USER:
-            await self._add(member_id, USER, text, read=False, files=files)
+            msg = await self._add(member_id, USER, text, read=False, files=files, question=question)
             self._rt(member_id).sent_to.add(USER)
             self._notify_user(sender, text)
             await self._handled_by_reply(member_id, USER)
-            return "sent to user"
+            return f"question {msg.id} sent to user" if question is not None else "sent to user"
         if (to or "").strip().lower().startswith(TG):
             party = self._tg_party(to)
             self._tg_target(member_id, party)  # refused before the message is recorded
@@ -759,6 +853,54 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             await self.ack(by, msg.id)
         return done
 
+    @ui_exposed
+    async def pin_message(self, member_id: str, n: int) -> None:
+        """Pin a message (TeamMessage.n) of the member's chat, however old; pinned already: nothing changes."""
+        pm = self._member(member_id)
+        if type(n) is not int:  # True would be message 1
+            raise ValueError(f"not a message number: {n!r}")
+        if any(p.n == n for p in pm.pins):
+            return
+        async with self._msg_lock:  # a message shown just now may still be on its way to the disk
+            found = await asyncio.to_thread(self._read_older, member_id, n + 1, 1)
+        if not found or found[0].n != n:
+            raise ValueError(f"no message number {n!r} in the chat with {pm.name}")
+        m = found[0]
+        await self._save_pins(member_id, n, Pin(id=m.id, n=m.n, sender=m.sender, at=m.at, text=_pin_text(m)))
+
+    @ui_exposed
+    async def unpin_message(self, member_id: str, n: int) -> None:
+        """Take the pin off a message; not pinned: nothing changes."""
+        self._member(member_id)
+        if type(n) is not int:
+            raise ValueError(f"not a message number: {n!r}")
+        await self._save_pins(member_id, n, None)
+
+    async def _save_pins(self, member_id: str, n: int, pin: Optional[Pin]) -> None:
+        """Put the pin of message `n` in its place (None: take it off) and save. A task of its own, as in
+        _persist_messages: a cancelled caller must not undo what the thread still writes."""
+        await asyncio.shield(asyncio.create_task(self._write_pins(member_id, n, pin)))
+
+    async def _write_pins(self, member_id: str, n: int, pin: Optional[Pin]) -> None:
+        async with self._persist_lock:  # changed under the lock: no other save can write a pin that is taken back
+            before = self._pins.get(member_id, [])
+            if (pin is not None) == any(p.n == n for p in before):
+                return
+            if pin and len(before) >= _MAX_PINS:
+                raise ValueError(f"{_MAX_PINS} messages are pinned in this chat already: unpin one first")
+            self._set_pins(member_id, sorted([p for p in before if p.n != n] + ([pin] if pin else []), key=lambda p: p.n))
+            try:
+                await self._persist_locked()
+            except BaseException:
+                self._set_pins(member_id, before)
+                raise
+
+    def _set_pins(self, member_id: str, pins: list[Pin]) -> None:
+        self._pins[member_id] = pins
+        for pm in self.members:
+            if pm.member_id == member_id:
+                pm.pins = list(pins)
+
     async def _toggle_reaction(self, by: str, msg: TeamMessage, emoji: str) -> bool:
         """Adds `by`'s emoji to the message, or takes it off if there; True if taken off."""
         mine = [r for r in msg.reactions if r.by == by and r.emoji == emoji]
@@ -808,9 +950,47 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
     @ui_exposed
     async def write_note(self, member_id: str, text: str) -> None:
         self._member(member_id)
-        await asyncio.to_thread(storage.write_text, os.path.join(self._root, "notes", f"{storage.safe_id(member_id)}.md"), text or "")
+        text = text or ""
+        limit = self._setting("note_chars", member_id)
+        size, before = len(text), len(self.read_note(member_id))
+        if size > limit and size > before:
+            raise ValueError(
+                f"your state note would be {size} characters; the limit is {limit}: keep the present in the "
+                f"note and move older lines to your log with `mrgr notes log \"<line>\"` "
+                "(`mrgr notes history` reads the log; its latest lines come with your seed)")
+        await asyncio.to_thread(storage.write_text, os.path.join(self._root, "notes", f"{storage.safe_id(member_id)}.md"), text)
         self._rt(member_id).turns_since_note = 0
-        self._log(member_id, "note", chars=len(text or ""))
+        self._log(member_id, "note", chars=len(text))
+
+    def _notes_log_path(self, member_id: str) -> str:
+        return note_log.path(self._root, member_id)
+
+    async def append_note_log(self, member_id: str, text: str) -> str:
+        """`mrgr notes log <line>`: append one UTC-stamped line to the member's notes history."""
+        self._member(member_id)
+        line = note_log.line_text(text)
+        if not line:
+            raise ValueError("nothing to log: `mrgr notes log \"<line>\"` needs a line of text")
+        record = {"at": _now(), "text": line}
+        await asyncio.to_thread(note_log.append, self._notes_log_path(member_id), record)
+        self._log(member_id, "note_log", chars=len(line))
+        return f"log line saved at {record['at']}"
+
+    async def notes_history(self, member_id: str, search: str = "", since: str = "") -> str:
+        """`mrgr notes history [--search=<words>] [--since=<day>]`: newest log lines, oldest first."""
+        self._member(member_id)
+        since = note_log.validate_since(since)
+        got = await asyncio.to_thread(
+            note_log.history, self._notes_log_path(member_id), search, since,
+            self._setting("notes_history_lines", member_id), self._setting("notes_history_chars", member_id))
+        hint = "(older lines omitted; narrow with --since=<YYYY-MM-DD> or --search=<words>)"
+        if got["lines"]:
+            return "\n".join(got["lines"]) + (f"\n{hint}" if got["omitted"] else "")
+        if not got["any"]:
+            return "no log lines yet"
+        if not got["matched"]:
+            return "no log lines match"
+        return "no log lines shown (the output limit is too small)" + (f"\n{hint}" if got["omitted"] else "")
 
     @ui_exposed
     async def write_note_section(self, member_id: str, section: str, text: str, append: bool = False) -> str:
@@ -838,7 +1018,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         data = {"team_id": self.team_id, "branch": self.branch, "off": sorted(self._off),
                 "sessions": self._sessions, "settings": self.settings.model_dump(), "active": self._active,
                 "telegram": self._telegram, "telegram_people": self.telegram_people, "doers": self._doers,
-                "generic": self._generic, "generic_notes": self._generic_notes, "doer_stats": self.doer_stats}
+                "generic": self._generic, "generic_notes": self._generic_notes, "doer_stats": self.doer_stats,
+                "pins": {m: [p.model_dump() for p in pins] for m, pins in self._pins.items()}}
         if self.picked_contact:
             data["contact"] = self.picked_contact
         await asyncio.to_thread(storage.write_json, os.path.join(self._root, "project_team.json"), copy.deepcopy(data))
@@ -911,6 +1092,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
                 team = None
         self.team_name = team.name if team else ""
         existing = {m.member_id: m for m in self.members}
+        before = {m.member_id: m.on for m in self.members}
         members = []
         for cm in (team.members if team else []):
             pm = existing.get(cm.id) or ProjectMember(member_id=cm.id)
@@ -920,6 +1102,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             pm.session_id = self._sessions.get(cm.id)
             pm.active_task = self._active.get(cm.id)
             pm.doer_sessions_listed = self._setting("doer_sessions_listed", cm.id)
+            if pm.pins != (pins := self._pins.get(cm.id, [])):
+                pm.pins = list(pins)
             self._tg_apply(pm)
             if not pm.on:
                 pm.state = "off"
@@ -933,14 +1117,15 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         for pm in members:
             if pm.member_id not in self._starting:
                 self._starting[pm.member_id] = self.create_task(self._start_knowledge(pm.member_id))
-        if set(existing) != {m.member_id for m in members}:
-            self._ui_messages()  # the UI's share is per member chat
+        if before != {m.member_id: m.on for m in members}:
+            self._ui_messages()  # the UI's share is per member chat; questions only of members that are on
         self._timers_view()
         self._update_counts()
         # Members removed from the team (in Settings) stop working here.
         current = {m.member_id for m in members}
         for member_id in [mid for mid in {*self._sessions, *self._doers} if mid not in current]:
             self.create_task(self._stop_and_forget(member_id))
+        self._project.deployment._end_ssh_of_removed(current)
         self._tg_sync()
 
     async def _stop_and_forget(self, member_id: str) -> None:
@@ -995,7 +1180,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         self._ui_messages()
 
     def _open_messages(self) -> list[TeamMessage]:
-        """Messages still to be delivered or read by the user, oldest first."""
+        """Messages still to be delivered or read by the user, and all questions, oldest first."""
         return [m for m in self._msgs.values() if m.id in self._open]
 
     def _queued(self, member_id: str) -> list[TeamMessage]:
@@ -1005,22 +1190,23 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
 
     @staticmethod
     def _is_open(m: TeamMessage) -> bool:
-        return message_log.is_open(m.state, m.recipient, m.read)
+        return message_log.is_open(m.state, m.recipient, m.read, m.question is not None)
 
     def _tail_keys(self, m: TeamMessage) -> list[tuple]:
         chats = [("chat", c) for c in dict.fromkeys((m.sender, m.recipient, *m.about)) if in_member_chat(m, c)]
         convo = [("convo", p) for p in dict.fromkeys((m.sender, m.recipient)) if _is_member(p)]
         return chats + convo
 
-    def _remember(self, m: TeamMessage) -> None:
-        """Keep a new message in memory (in its tails, open or not); forget what falls out."""
+    def _remember(self, m: TeamMessage, tails: bool = True) -> None:
+        """Keep a new message in memory (in its tails, open or not); forget what falls out.
+        tails=False: not in its tails, only as an open message."""
         self._seq = m.n
         self._seq_of[m.id] = self._seq
         self._msgs[m.id] = m
         if self._is_open(m):
             self._open.add(m.id)
         self._refs[m.id] = 0
-        for key in self._tail_keys(m):
+        for key in self._tail_keys(m) if tails else []:
             tail = self._tails.setdefault(key, deque())
             tail.append(m.id)
             self._refs[m.id] += 1
@@ -1061,13 +1247,17 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         self._update_counts()
 
     def _ui_messages(self) -> None:
-        """Refresh the UI's share: the last CHAT_SHOWN of each member chat and the paused ones."""
+        """Refresh the UI's share: the last CHAT_SHOWN of each member chat, the open questions and the paused ones."""
         keep: set[str] = {i for i in self._open if self._msgs[i].state == "paused"}
+        asked = self._open_questions()
         for pm in self.members:
             chat = list(self._tails.get(("chat", pm.member_id), ()))[-CHAT_SHOWN:]
             if pm.chat != chat:
                 pm.chat = chat
-            keep.update(chat)
+            questions = [m.id for m in asked if m.sender == pm.member_id] if pm.on else []
+            if pm.questions != questions:
+                pm.questions = questions
+            keep.update(chat, questions)
         self.messages = [m for m in self._msgs.values() if m.id in keep]
 
     def _member(self, member_id: str) -> ProjectMember:
@@ -1285,7 +1475,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             return False
         rt.reminded |= {d.id for d in drafts} | {i for ids in owed.values() for i in ids}
         text = self._render_for(member_id, "send_reminder.md.j2",
-                                drafts=[{"id": d.id, "to": self._name(p), "address": d.to.strip()}
+                                drafts=[{"id": d.id, "to": self._name(p), "address": d.to.strip(), "question": d.question is not None}
                                         for p, d in rt.drafts.items() if d in drafts],
                                 owed=[{"to": self._name(p), "address": p if is_human(p) else self._name(p),
                                        "ids": sorted(ids)} for p, ids in owed.items()])
@@ -1301,7 +1491,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
 
     async def _human_message(self, sender: str, member_id: str, text: str,
                              files: Optional[list[str]] = None, context_files: Optional[list[str]] = None,
-                             context_refs: Optional[list[ContextRef]] = None) -> Optional[TeamMessage]:
+                             context_refs: Optional[list[ContextRef]] = None,
+                             answer_to: Optional[str] = None, seen_text: Optional[str] = None) -> Optional[TeamMessage]:
         """The user or a Telegram person (telegram.py) writes to a member."""
         text = (text or "").strip()
         files = [f for f in (files or []) if f]
@@ -1310,7 +1501,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         pm = self._member(member_id)
         if not pm.on:
             raise ValueError(f"{pm.name} is off in this project")
-        msg = await self._add(sender, member_id, text, files=files, context_files=context_files, context_refs=context_refs)
+        msg = await self._add(sender, member_id, text, files=files, context_files=context_files,
+                              context_refs=context_refs, answer_to=answer_to, seen_text=seen_text)
         # Writing to a member resets its conversations with teammates (rounds limit).
         for key in list(self._pairs):
             if member_id in key:
@@ -1348,7 +1540,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             if is_project(m.sender):
                 block += prompts.render("project_message.md.j2", address=self._name(m.sender)).rstrip() + "\n" + quoted(m.text)
             else:
-                block += m.text
+                block += self._shown_text(m, m.text)
             rows = attachments_store.prompt_file_list((files or {}).get(m.id, []), set())
             if rows:
                 block += "\n" + prompts.render("attachments.md.j2", files=rows).rstrip()
@@ -1424,22 +1616,36 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
                    task: Optional[str] = None, event: Optional[str] = None, urgent: bool = False,
                    files: Optional[list[str]] = None, at: str = "", context_files: Optional[list[str]] = None,
                    context_refs: Optional[list[ContextRef]] = None, kb: Optional[KbChange] = None,
-                   reminder: Optional[ReminderChange] = None, party_name: str = "", msg_id: str = "") -> TeamMessage:
+                   reminder: Optional[ReminderChange] = None, party_name: str = "", msg_id: str = "",
+                   question: Optional[Question] = None, answer_to: Optional[str] = None,
+                   seen_text: Optional[str] = None) -> TeamMessage:
         """`at`: the stamp to record (a task event's message carries its history entry's stamp);
-        default now. `msg_id`: its id (linked projects keep a message under the same one); default new."""
+        default now. `msg_id`: its id (linked projects keep a message under the same one); default new.
+        `answer_to`: id of the question it answers, closed with it if still open and its text is
+        still `seen_text`."""
         if state is None:
             state = "delivered" if is_human(recipient) or is_project(recipient) else "queued"
         msg_id = msg_id or uuid.uuid4().hex[:12]
         attached: list[Attachment] = []
         if files:  # refused (too many, unknown, unfinished) before the message exists
             attached = await asyncio.to_thread(self._attachments().attach, files, msg_id)
+        asked = self._msgs[answer_to] if answer_to else None
+        bound = None
+        if asked is not None:
+            changed = asked.question.state == "open" and asked.text != seen_text
+            bound = AnswerTo(id=asked.id, text=seen_text, state="changed" if changed else asked.question.state)
         msg = TeamMessage(id=msg_id, sender=sender, recipient=recipient, text=text, at=at or _now(),
                           state=state, read=read, about=about or [], kind=kind, task=task, event=event, urgent=urgent,
                           attachments=attached, context_files=[f for f in (context_files or []) if f],
                           context_refs=context_refs or [], kb=kb, reminder=reminder, party_name=party_name,
+                          question=question, answer_to=bound,
                           n=self._seq + 1)
         self._remember(msg)
-        self._msg_records.append({"m": msg.model_dump()})
+        if bound is not None and bound.state == "open":
+            self._update_messages({asked.id}, question=asked.question.model_copy(update={"state": "answered"}))
+            self._msg_records[-1]["m"] = msg.model_dump()  # one record: never stored one without the other
+        else:
+            self._msg_records.append({"m": msg.model_dump()})
         self._ui_messages()
         await self._persist_messages()
         self._update_counts()
@@ -1667,7 +1873,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             used: list[str] = []
             seed = ""
             if session._engine_generation != rt.seeded_generation:
-                seed = self._render_seed(pm, used, await self._seed_convo(pm.member_id))
+                seed = self._render_seed(pm, used, await self._seed_convo(pm.member_id),
+                                         await self._seed_notes_log(pm.member_id))
                 rt.seeded_generation = session._engine_generation
                 rt.seed_index = len(session.all_items)
                 rt.reminder_at = len(seed) // 4  # the seed itself isn't growth: count from after it
@@ -1686,7 +1893,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             notes = self._item_reminders(member_id, events)
             items = [self._render_for(member_id, "inbox_item.md.j2", used=used, item={
                 "kind": m.kind, "id": m.id, "sender": self._sender_name(m),
-                "text": quoted(m.text) if is_project(m.sender) else m.text, "at": m.at,
+                "text": quoted(m.text) if is_project(m.sender) else self._shown_text(m, m.text), "at": m.at,
                 "project": self._name(m.sender) if is_project(m.sender) else "",
                 "task": m.task or "", "event": m.event or "",
                 "files": self._file_rows(files.get(m.id, []), session),
@@ -2116,23 +2323,33 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
                                                and d.get("state") == "delivered", n))[::-1]
         return convo[-n:]
 
+    async def _seed_notes_log(self, member_id: str) -> dict:
+        """The member's latest notes-log lines for its seed (both caps; newest whole lines)."""
+        return await asyncio.to_thread(
+            note_log.seed_tail, self._notes_log_path(member_id),
+            self._setting("notes_seed_lines", member_id), self._setting("notes_seed_chars", member_id))
+
     def _seed_work(self, member_id: str) -> dict:
-        """Talker seed: its queue in run order and the tasks it holds."""
+        """Talker seed: its queue in run order, the tasks it holds and its open questions."""
         queue = [{"id": i.id, "task": i.task, "priority": i.priority,
                   "state": "blocked" if i.state == "held" and i.blocked else i.state,
                   "instruction": _cap(i.instruction, 200), "reason": _cap(i.hold_reason, 200)}
                  for i in self.queue_of(member_id)]
         held = [{"id": t.id, "title": t.title, "delivered": t.delivered, "paused": t.paused}
                 for t in self.tasks if t.holder == member_id and not t.closed]
-        return {"queue": queue, "held": held}
+        questions = [{"id": m.id, "text": _cap(" ".join(m.text.split()), 200), "stops_work": m.question.stops_work}
+                     for m in self._open_questions() if m.sender == member_id]
+        return {"queue": queue, "held": held, "questions": questions[:_SEED_QUESTIONS],
+                "more_questions": len(questions[_SEED_QUESTIONS:])}
 
-    def _render_seed(self, pm: ProjectMember, used: list[str], convo: list[TeamMessage]) -> str:
+    def _render_seed(self, pm: ProjectMember, used: list[str], convo: list[TeamMessage],
+                     notes_log: dict | None = None) -> str:
         cap = self._setting("tail_text_chars", pm.member_id)
-        tail = [{"sender": self._sender_name(m), "recipient": self._name(m.recipient), "text": self._shown_text(m, _cap(m.text, cap)), "at": m.at}
+        tail = [{"sender": self._sender_name(m), "recipient": self._name(m.recipient), "text": self._shown_text(m, _cap(m.text, cap), cap), "at": m.at}
                 for m in convo]
         used.extend(["seed_persona.md.j2", "seed_work.md.j2", "seed_tail.md.j2", "seed_knowledge.md.j2"])
         return self._render_for(pm.member_id, "member_seed.md.j2", used=used, note=self.read_note(pm.member_id),
-                                tail=tail, work=self._seed_work(pm.member_id), **self._ctx(pm))
+                                notes_log=notes_log, tail=tail, work=self._seed_work(pm.member_id), **self._ctx(pm))
 
     def _render_for(self, member_id: str, template: str, used: Optional[list[str]] = None, **ctx) -> str:
         if used is not None:

@@ -11,15 +11,6 @@
     cursor: pointer;
 }
 
-/* A quoted part of a user message */
-.agent_pane__user_quote {
-    display: block;
-    margin: 0.25rem 0;
-    padding-left: 0.625rem;
-    border-left: 3px solid var(--color-border);
-    color: var(--color-text-muted);
-}
-
 /* A plain part of a user message, next to quoted parts */
 .agent_pane__user_plain {
     display: block;

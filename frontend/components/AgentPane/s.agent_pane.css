@@ -71,6 +71,13 @@
     }
 }
 
+/* Session tabs give up width before the row scrolls, so none starts hidden behind "+"; each keeps the beginning
+   of its name and its close button. */
+.agent_pane__tabs > .agent_pane__tab:not(.agent_pane__tab--member) {
+    flex-shrink: 1;
+    min-width: 5.875rem;
+}
+
 .agent_pane__tab--active {
     color: var(--color-text);
     border-bottom-color: var(--color-accent);

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 import uuid
 from typing import Optional
@@ -30,6 +31,7 @@ def _browser_manager() -> BrowserSessionManager:
 _SYNC_INTERVAL = 1.0
 _NETWORK_LOG_LIMIT = 500
 _CONSOLE_LOG_LIMIT = 200
+PAGE_LOAD_TIMEOUT = 10.0  # command line: open and navigate return after this at the latest
 
 
 # Clipboard text; where the clipboard API is missing or refuses (non-secure pages),
@@ -58,6 +60,7 @@ class BrowserSession(Observable):
     refresh_rate: int = 60  # display refresh (Hz): what the page's requestAnimationFrame runs at
     is_alive: bool
     is_streaming: bool
+    opened_while_loading: bool = False  # `mrgr browser open` returned before the page was loaded
     whep_url: Optional[str] = None
     devtools_open: bool = False
     # Populated only when devtools_open; private buffers always accumulate below
@@ -226,11 +229,43 @@ class BrowserSession(Observable):
 
     @ui_exposed
     @cli_exposed
-    async def navigate(self, url: str) -> None:
+    async def navigate(self, url: str) -> bool:
+        """Open `url` in a new tab. From the CLI: also wait for the page; False if it is still loading."""
+        from agent.app.deployment.deploy_caller import _caller_session_id
+        deadline = time.monotonic() + PAGE_LOAD_TIMEOUT
         await self._manager.navigate(self.id, url)
         infra = self._manager.get(self.id)
         if infra:
             self.current_url = infra.current_url
+        if not _caller_session_id.get():
+            return True
+        # Another address in current_url: a later navigation is still making its tab.
+        if infra and infra.is_alive and infra.tab_id is None and (infra.current_url or "").endswith(url):
+            raise RuntimeError("the page could not be opened")
+        return await self.wait_loaded(url, deadline)
+
+    async def wait_loaded(self, url: str, deadline: float) -> bool:
+        """Wait until CDP is connected to the tab of the last navigation and its document is parsed, so
+        that the next command works on it. False at `deadline` (time.monotonic()); the browser stays open."""
+        while (left := deadline - time.monotonic()) > 0:
+            infra = self._manager.get(self.id)
+            # A restart (new size) holds the change lock: Chromium is down only for a moment.
+            if infra is None or not (infra.is_alive or infra.change_lock.locked()):
+                raise RuntimeError("the browser was closed while it was loading")
+            cdp = infra.cdp_session
+            if cdp is not None and cdp.ws_url and cdp.ws_url.rsplit("/", 1)[-1] == infra.tab_id:
+                if url.startswith("about:blank"):
+                    return True
+                try:
+                    resp = await cdp.send_cmd("Runtime.evaluate", {
+                        "expression": "[location.href, document.readyState]", "returnByValue": True}, timeout=left)
+                    href, state = resp["result"]["value"]
+                    if href != "about:blank" and state in ("interactive", "complete"):
+                        return True
+                except Exception as e:  # noqa: BLE001
+                    logger.debug("browser %s: page not ready yet: %s", self.id, e)
+            await asyncio.sleep(max(0.0, min(0.1, deadline - time.monotonic())))
+        return False
 
     @ui_exposed
     def resize(self, width: int, height: int) -> None:
@@ -289,9 +324,9 @@ class BrowserSession(Observable):
 
     @ui_exposed
     @cli_exposed
-    def scroll(self, dy: float) -> None:
+    def scroll(self, dy: float, dx: float = 0) -> None:
         if self._injector is not None:
-            self._injector.scroll(dy)
+            self._injector.scroll(dy, dx)
 
     @ui_exposed
     @cli_exposed
@@ -397,6 +432,20 @@ class BrowserSession(Observable):
                 "deltaX": float(dx) / steps, "deltaY": float(dy) / steps,
             })
         return steps
+
+    @ui_exposed
+    @cli_exposed
+    async def touchpad(self, x: int, y: int, dx: float, dy: float, speed: int) -> None:
+        """Scroll like two fingers on a touchpad: one gesture at (x, y) of `speed` px/s, returns when
+        it is over. The browser can't stop a started gesture, so the caller keeps it short."""
+        infra = self._manager.get(self.id)
+        if infra is None or infra.cdp_session is None or not infra.cdp_session.connected:
+            raise RuntimeError("browser is not connected")
+        # The gesture's distances are the fingers' way: the opposite of the page's.
+        await infra.cdp_session.send_cmd("Input.synthesizeScrollGesture", {
+            "x": int(x), "y": int(y), "xDistance": -float(dx), "yDistance": -float(dy),
+            "speed": int(speed), "gestureSourceType": "mouse",
+        }, timeout=math.hypot(dx, dy) / speed + 10)
 
     @ui_exposed
     @cli_exposed

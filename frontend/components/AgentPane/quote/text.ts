@@ -1,14 +1,21 @@
-// Quoting chat text: the Markdown quote block for a selection, and the split of a message into plain and quoted parts.
+// Quoting chat text: Markdown quote lines in a prompt draft, and the split of a message into plain and quoted parts.
 
 const QUOTE_PREFIX = "> ";
 
-// The prompt with the selection added as a quote block (every line prefixed with "> "): a newline before the block
-// when the prompt has text, always a newline after it. `cursor` is the place right after the block.
-export function appendQuote(prompt: string, selection: string): { text: string; cursor: number } {
-    const lines = selection.replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "").split("\n");
-    const block = lines.map(line => QUOTE_PREFIX + line).join("\n") + "\n";
-    const text = (prompt ? prompt + "\n" : "") + block;
-    return { text, cursor: text.length };
+// A selection as it is kept while it waits over the input.
+export const trimQuote = (selection: string) => selection.replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
+
+// A prompt draft is one string, as it is sent: the quote blocks first, then the typed text. A blank line keeps two
+// quotes apart.
+export function joinDraft(quotes: string[], text: string): string {
+    return quotes.map(quote => quote.split("\n").map(line => QUOTE_PREFIX + line).join("\n") + "\n").join("\n") + text;
+}
+
+// The parts of a draft: `quotes` are the ones put over the input. A draft that no longer starts with them (sent, changed
+// elsewhere, or loaded without them) is all typed text.
+export function splitDraft(draft: string, quotes: string[]): { quotes: string[]; text: string } {
+    const prefix = joinDraft(quotes, "");
+    return prefix && draft.startsWith(prefix) ? { quotes, text: draft.slice(prefix.length) } : { quotes: [], text: draft };
 }
 
 export type MessagePart = { quoted: boolean; text: string };

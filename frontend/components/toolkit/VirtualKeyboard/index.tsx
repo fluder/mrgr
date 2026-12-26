@@ -25,6 +25,7 @@ export const VirtualKeyboard = container((props: {
     onCursorMove?: (pos: number) => void;
     onInsertText?: (text: string) => void;
     onSelectAll?: () => void;
+    header?: React.ReactNode;  // over the embedded edit box
     showEmbedded?: boolean;
     excludeRef?: React.RefObject<Element>;
     disableAutoClose?: boolean;
@@ -114,6 +115,7 @@ export const VirtualKeyboard = container((props: {
                     <span className="vkb__splitter_chevron" />
                 </div>
             )}
+            {store.showEmbedded && props.header && <div className="vkb__header">{props.header}</div>}
             {store.showEmbedded && (
                 <CursorDisplay
                     className={`vkb__embedded_input${(props.lines ?? 3) > 1 ? ' vkb__embedded_input--multiline' : ''}`}

@@ -306,8 +306,8 @@ class BrowserJail:
     def mouse_button(self, js_button: int, pressed: bool) -> None:
         self._input({"op": "button", "button": int(js_button), "pressed": bool(pressed)})
 
-    def scroll(self, dy: float) -> None:
-        self._input({"op": "scroll", "dy": float(dy)})
+    def scroll(self, dy: float, dx: float = 0) -> None:
+        self._input({"op": "scroll", "dy": float(dy), "dx": float(dx)})
 
     def key(self, keysym: int, pressed: bool) -> None:
         self._input({"op": "key", "keysym": int(keysym), "pressed": bool(pressed)})

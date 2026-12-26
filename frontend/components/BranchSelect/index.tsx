@@ -198,7 +198,7 @@ export const BranchSelect = container((props: {
             <ContextMenu store={store.actionsMenuStore} options={store.actionsMenuStore.options ?? []} />
 
             {store.resetDialogOpen && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("review_reset_title")}
                     message={t("review_reset_confirm")}
                     confirmLabel={t("review_reset_btn")}
@@ -222,7 +222,7 @@ export const BranchSelect = container((props: {
                         onEnter={store.createBranch}
                     />
                     <Clickable onClick={store.createBranch}>
-                        <button className="branch_select__create_btn" disabled={!store.newBranchName.trim()}>
+                        <button data-dialog-button="main" className="branch_select__create_btn" disabled={!store.newBranchName.trim()}>
                             {t("review_create_branch")}
                         </button>
                     </Clickable>
@@ -236,7 +236,7 @@ export const BranchSelect = container((props: {
                 >
                     <div className="branch_select__confirm_actions">
                         <Clickable onClick={store.confirmCheckout}>
-                            <button className="branch_select__confirm_btn branch_select__confirm_btn--primary">
+                            <button data-dialog-button="main" className="branch_select__confirm_btn branch_select__confirm_btn--primary">
                                 {t("review_switch_branch_switch_btn")} "{store.confirmBranch}"
                             </button>
                         </Clickable>

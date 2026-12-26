@@ -16,6 +16,7 @@ export interface VaultData {
     name: string;
     engine: string;
     keys: string[];
+    agents_allowed: boolean;
 }
 
 export class VaultStore {
@@ -24,6 +25,7 @@ export class VaultStore {
     name: string;
     engine: string;
     keys: string[];
+    agents_allowed: boolean;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -34,11 +36,13 @@ export class VaultStore {
         this.name = wrapEntity(data.name, transport, [...chainPath, "name"]);
         this.engine = wrapEntity(data.engine, transport, [...chainPath, "engine"]);
         this.keys = wrapEntity(data.keys, transport, [...chainPath, "keys"]);
+        this.agents_allowed = wrapEntity(data.agents_allowed, transport, [...chainPath, "agents_allowed"]);
         makeObservable(this, {
             id: observable,
             name: observable,
             engine: observable,
             keys: observable,
+            agents_allowed: observable,
         });
     }
 
@@ -52,6 +56,10 @@ export class VaultStore {
 
     async update_settings(name: any, engine: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "update_settings", [name, engine], {});
+    }
+
+    async set_agents_allowed(allowed: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "set_agents_allowed", [allowed], {});
     }
 
     async set_key(key: any, value: any): Promise<any> {

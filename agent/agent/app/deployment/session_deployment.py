@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Awaitable, Callable
 
+from agent.app.deployment import agent_envs
 from agent.shared.interfaces.project_container import IProjectContainer
 from agent.shared.exposure import cli_exposed
 
@@ -21,6 +22,14 @@ class SessionDeployment:
         self._project = project
         self._session_id = agent_session_id
         self._get_container = get_container
+
+    @cli_exposed
+    async def add_env(self, name: str, vault: str, instance: str, engine: str = "dtool") -> dict:
+        return await agent_envs.add(self._project, self._session_id, name, vault, instance, engine)
+
+    @cli_exposed
+    async def remove_env(self, env_id: str) -> None:
+        await agent_envs.remove(self._project, self._session_id, env_id)
 
     @cli_exposed
     async def target(self, env_id: str = "", branch: bool = False) -> str:
@@ -56,11 +65,7 @@ class SessionDeployment:
         env = self._project.deployment.envs.get(env_id)
         if env is None:
             raise ValueError(f"deployment environment {env_id!r} not found")
-        if not env.allows_worktree_deploy:
-            raise ValueError(
-                f"environment {env.name!r} does not allow worktree deploys "
-                "(the user can enable 'Allow agent worktree deploys' in its settings)"
-            )
+        env.check_agent(self._session_id, worktree=True)
         svc = next((s for s in env.services if s.name == service), None)
         if svc is None:
             raise ValueError(f"service {service!r} not found in environment {env.name!r}")

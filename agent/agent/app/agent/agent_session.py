@@ -1164,7 +1164,7 @@ class AgentSession(Observable):
             return None
         ctx = {"branch": self.workspace, "path": self.cwd, "guide": not self._workspace_guide_sent,
                "behind": 0, "changes": 0, "conflicts": [], "chain_conflicts": [], "chain_hint": "",
-               "resolving": None, "notices": [], "deploy_envs": [], "member": None}
+               "resolving": None, "notices": [], "deploy_envs": [], "manage_envs": [], "member": None}
         if self._member_context is not None:
             # Team member: its active task's worktree is where it works (see member_workspace.md.j2).
             try:
@@ -1177,6 +1177,7 @@ class AgentSession(Observable):
         project = user_session.project if user_session else None
         if project is not None:
             ctx["deploy_envs"] = sorted(e.name for e in project.deployment.envs.values() if e.allows_worktree_deploy)
+            ctx["manage_envs"] = sorted(e.name for e in project.deployment.envs.values() if e.allows_agent_manage_explicitly)
         container = await self._container_of(user_session)
         try:
             worktree = await self._worktree_in(container) if container is not None else None

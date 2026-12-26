@@ -3,7 +3,9 @@ import { commonmark, toggleStrongCommand, toggleEmphasisCommand, wrapInHeadingCo
 import { gfm, insertTableCommand } from "@milkdown/kit/preset/gfm";
 import { history as historyPlugin } from "@milkdown/kit/plugin/history";
 import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
-import { callCommand, $view } from "@milkdown/kit/utils";
+import { callCommand, getMarkdown, $view } from "@milkdown/kit/utils";
+import { Selection } from "@milkdown/kit/prose/state";
+import type { Node } from "@milkdown/kit/prose/model";
 import { initComponentStore, noop } from "@/utils/mobx";
 
 export type ToolbarAction = "heading" | "bold" | "italic" | "bullet" | "ordered" | "code" | "link" | "table";
@@ -103,6 +105,21 @@ export class MilkdownEditorStore {
 
     insertImage(src: string, alt: string) {
         this._editor?.action(callCommand(insertImageCommand.key, { src, alt }));
+    }
+
+    // The text as it is now (`onChange` lags behind typing) and its document; null while there is no editor.
+    snapshot(): { markdown: string; doc: Node } | null {
+        return this._editor?.action(ctx => ({ markdown: getMarkdown()(ctx), doc: ctx.get(editorViewCtx).state.doc })) ?? null;
+    }
+
+    // Takes `sent` (an earlier snapshot's document) off the start of the text, in place, so typing goes on.
+    // A text changed inside that part is left whole.
+    removeStart(sent: Node) {
+        this._editor?.action(ctx => {
+            const view = ctx.get(editorViewCtx);
+            const to = sent.content.findDiffStart(view.state.doc.content) ?? view.state.doc.content.size;
+            if (to >= Selection.atEnd(sent).from) view.dispatch(view.state.tr.delete(0, to));
+        });
     }
 
     focus() {

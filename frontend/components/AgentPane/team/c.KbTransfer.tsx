@@ -115,7 +115,7 @@ function ExportDialog(props: { team: ProjectTeamStore; member: ProjectMemberStor
                 <div className="activity_bar__dialog_actions">
                     <Clickable onClick={props.onClose}><button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_cancel")}</button></Clickable>
                     <Clickable onClick={() => { if (data) { download(name, data.text); props.onClose(); } }}>
-                        <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!data} data-testid="kb-export-download">{t("kb_download")}</button>
+                        <button data-dialog-button="main" className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!data} data-testid="kb-export-download">{t("kb_download")}</button>
                     </Clickable>
                 </div>
             </div>
@@ -175,7 +175,7 @@ function ImportDialog(props: { team: ProjectTeamStore; member: ProjectMemberStor
     const cancel = <Clickable onClick={props.onClose}><button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_cancel")}</button></Clickable>;
     const primary = (label: string, onClick: () => void, testId: string) => (
         <Clickable onClick={onClick}>
-            <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={busy} data-testid={testId}>{label}</button>
+            <button data-dialog-button="main" className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={busy} data-testid={testId}>{label}</button>
         </Clickable>
     );
     const choosing = has && step === "choose";

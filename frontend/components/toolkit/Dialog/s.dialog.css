@@ -82,3 +82,8 @@
         padding: 0.5rem;
     }
 }
+
+/* The box holds the focus when a dialog has no button or field to start on. */
+[data-dialog-box]:focus {
+    outline: none;
+}

@@ -94,6 +94,7 @@ class BrowserSession:
         self.x: XSession | None = None  # set once the display runs
         self.chromium_proc: asyncio.subprocess.Process | None = None
         self.current_url: str | None = None
+        self.tab_id: str | None = None  # the tab of the last navigate(); None until it is made
         self.is_mobile: bool = False
         self.cwd: str | None = None
         self.cdp_session = None
@@ -251,6 +252,7 @@ class BrowserSessionManager:
         if "://" not in url:
             url = "http://" + url
         session.current_url = url
+        session.tab_id = None
         logger.debug("browser: navigate (session=%s url=%s)", session_id, url)
         try:
             # Collect existing page tabs to close after opening the new one.
@@ -263,6 +265,7 @@ class BrowserSessionManager:
             ]
             # Encoded: the raw URL's own `&` would end the query and cut it off (losing e.g. an OAuth redirect_uri).
             new_tab = await cdp.http_json("PUT", f"/json/new?{urllib.parse.quote(url, safe='')}") or {}
+            session.tab_id = new_tab.get("id") if isinstance(new_tab, dict) else None
             for tab_id in old_ids:
                 await cdp.http_json("GET", f"/json/close/{tab_id}")
             if session.is_mobile:

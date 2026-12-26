@@ -109,10 +109,6 @@ export class ProjectStore {
     async restore_team(): Promise<any> {
         return callRpc(this._transport, this._chainPath, "restore_team", [], {});
     }
-
-    async restore_vaults(): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "restore_vaults", [], {});
-    }
 }
 
 registerEntity("Project", ProjectStore);

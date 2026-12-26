@@ -148,8 +148,8 @@ export class ProjectTeamStore {
         return callRpc(this._transport, this._chainPath, "set_contact", [member_id], {});
     }
 
-    async send_message(member_id: any, text: any, attachments?: any, context_files?: any, context_refs?: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "send_message", [member_id, text, attachments, context_files, context_refs], {});
+    async send_message(member_id: any, text: any, attachments?: any, context_files?: any, context_refs?: any, answer_to?: any, click?: any, seen_text?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "send_message", [member_id, text, attachments, context_files, context_refs, answer_to, click, seen_text], {});
     }
 
     async send_from_member(member_id: any, to: any, text: any, urgent?: any, files?: any): Promise<any> {
@@ -182,6 +182,14 @@ export class ProjectTeamStore {
 
     async react(msg_id: any, emoji: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "react", [msg_id, emoji], {});
+    }
+
+    async pin_message(member_id: any, n: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "pin_message", [member_id, n], {});
+    }
+
+    async unpin_message(member_id: any, n: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "unpin_message", [member_id, n], {});
     }
 
     async write_note(member_id: any, text: any): Promise<any> {

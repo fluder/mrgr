@@ -19,6 +19,7 @@ export interface TerminalSessionData {
     is_alive: boolean;
     claude_session_id: string | null;
     name: string | null;
+    owner: string | null;
     output_chunks: string[];
     output_seq: number;
 }
@@ -32,6 +33,7 @@ export class TerminalSessionStore {
     is_alive: boolean;
     claude_session_id: string | null;
     name: string | null;
+    owner: string | null;
     output_chunks: string[];
     output_seq: number;
     private _transport: AgentTransport;
@@ -47,6 +49,7 @@ export class TerminalSessionStore {
         this.is_alive = wrapEntity(data.is_alive, transport, [...chainPath, "is_alive"]);
         this.claude_session_id = wrapEntity(data.claude_session_id, transport, [...chainPath, "claude_session_id"]) ?? null;
         this.name = wrapEntity(data.name, transport, [...chainPath, "name"]) ?? null;
+        this.owner = wrapEntity(data.owner, transport, [...chainPath, "owner"]) ?? null;
         this.output_chunks = wrapEntity(data.output_chunks, transport, [...chainPath, "output_chunks"]);
         this.output_seq = wrapEntity(data.output_seq, transport, [...chainPath, "output_seq"]);
         makeObservable(this, {
@@ -57,6 +60,7 @@ export class TerminalSessionStore {
             is_alive: observable,
             claude_session_id: observable,
             name: observable,
+            owner: observable,
             output_chunks: observable,
             output_seq: observable,
         });

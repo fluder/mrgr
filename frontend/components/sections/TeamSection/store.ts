@@ -1,5 +1,6 @@
 import { comparer, reaction } from "mobx";
 import { initComponentStore } from "@/utils/mobx";
+import { markdownPreviewText } from "@/utils/plain_text";
 import { appStore } from "@/app_store";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 import type { ProjectTeamStore, ProjectMemberStore } from "@/app_store/agent";
@@ -9,9 +10,14 @@ import { t } from "@/i18n";
 // Title as shown on the board; id if untitled.
 export const taskTitle = (task: TeamTaskData) => task.title || task.id;
 
-// Board preview of a member's state note: the first 200 characters.
+// Board preview of a member's state note: the first 200 characters of its plain text.
 const NOTE_PREVIEW = 200;
-export const notePreview = (note: string) => note.length > NOTE_PREVIEW ? note.slice(0, NOTE_PREVIEW).trimEnd() + "…" : note;
+export const notePreview = (note: string) => {
+    const text = markdownPreviewText(note);
+    // A note of signs only still needs something to click.
+    if (!text) return "…";
+    return text.length > NOTE_PREVIEW ? text.slice(0, NOTE_PREVIEW).trimEnd() + "…" : text;
+};
 
 // Display name of a task party (member id, "user" or "mrgr").
 export function partyName(team: ProjectTeamStore, party: string | null | undefined): string {

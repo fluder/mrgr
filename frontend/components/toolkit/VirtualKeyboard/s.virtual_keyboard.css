@@ -23,6 +23,20 @@
     clip-path: inset(0 0 calc(100% - 2rem) 0);
 }
 
+/* The host's bars over the embedded edit box */
+.vkb__header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4375rem;
+    max-height: 6.5rem;
+    overflow-y: auto;
+    padding: 0 0.5625rem 0.4375rem;
+}
+
+.vkb__header:empty {
+    display: none;
+}
+
 /* Splitter bar — always visible, sits at the very top of the VKB */
 
 .vkb__splitter {

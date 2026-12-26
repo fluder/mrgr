@@ -415,6 +415,24 @@ class AcpAgentEngine(IAgentEngine):
             raise
         logger.info("acp: %s started in %s jail %s", argv[0], engine.name, proc.jail_id)
         conn = acp.ClientSideConnection(self, writer, reader)
+        # Some adapters (Claude) send status notifications the ACP router doesn't know; it raises
+        # Method not found and the connection logs an ERROR with traceback for each. Ignore those
+        # notifications here with one debug line per method name; unknown requests keep their error.
+        router = conn._conn._handler
+        unknown_notified: set[str] = set()
+
+        async def _handle(method: str, params: Any, is_notification: bool) -> Any:
+            try:
+                return await router(method, params, is_notification)
+            except acp.RequestError as e:
+                if is_notification and e.code == -32601:
+                    if method not in unknown_notified:
+                        unknown_notified.add(method)
+                        logger.debug("acp: ignored unknown notification %s", method)
+                    return None
+                raise
+
+        conn._conn._handler = _handle
         try:
             yield conn, proc
         finally:

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
-import { ContextMenu } from "@/components/toolkit/ContextMenu";
+import { ContextMenu, anchoredPosition, followAnchor } from "@/components/toolkit/ContextMenu";
 import { ContextMenuOption } from "@/components/toolkit/ContextMenu/store";
 import { Badge } from "@/components/toolkit/Badge";
 import { TextInput } from "@/components/toolkit/TextInput";
@@ -57,6 +57,8 @@ export const SelectInput = container((props: {
                     options={store.options as ContextMenuOption[]}
                     onClose={store.hidePopup}
                     onSelect={store.changeValue}
+                    anchor={rootRef}
+                    placement={store.placement}
                 />
             )}
             <Badge
@@ -71,27 +73,7 @@ export const SelectInput = container((props: {
 }, SelectInputStore);
 
 
-const VIEWPORT_MARGIN = 8;
-const ANCHOR_GAP = 2;
-
-type PopupPosition = { left: number; top?: number; bottom?: number; minWidth: number };
-
-// Place the fixed popup next to the anchor on the preferred side, flipping when the other side
-// has more room, and slide it horizontally to stay inside the viewport.
-function computePosition(anchor: DOMRect, popup: DOMRect, placement: "top" | "bottom"): PopupPosition {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const width = Math.max(popup.width, anchor.width);
-    const left = Math.max(VIEWPORT_MARGIN, Math.min(anchor.left, vw - width - VIEWPORT_MARGIN));
-    const above = anchor.top - VIEWPORT_MARGIN;
-    const below = vh - anchor.bottom - VIEWPORT_MARGIN;
-    const fitsPreferred = popup.height + ANCHOR_GAP <= (placement === "top" ? above : below);
-    const openUp = fitsPreferred ? placement === "top" : above > below;
-    // Anchor the edge that faces the trigger, so filtering (height changes) doesn't move it.
-    return openUp
-        ? { left, bottom: vh - anchor.top + ANCHOR_GAP, minWidth: anchor.width }
-        : { left, top: anchor.bottom + ANCHOR_GAP, minWidth: anchor.width };
-}
+type PopupPosition = ReturnType<typeof anchoredPosition>;
 
 const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React.RefObject<HTMLDivElement> }) => {
     const store = props.store;
@@ -100,6 +82,24 @@ const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React
     const submenu = store.activeSubmenu;
     const rows = store.rows;
     const offset = submenu ? 0 : store.submenuRows.length;
+    // Read while rendering: the search box takes the focus before any effect of this component runs.
+    const [opener] = useState(() => document.activeElement as HTMLElement | null);
+
+    // In a dialog, closing the list gives the focus back to where it was, else to the dialog:
+    // left on the body, Enter and Escape would miss it.
+    useLayoutEffect(() => {
+        const popup = popupRef.current!;
+        const box = props.anchorRef.current?.closest<HTMLElement>("[data-dialog-box]");
+        return () => {
+            const active = document.activeElement;
+            // The focus has already moved elsewhere: leave it there.
+            if (!box?.isConnected || (active && active !== document.body && !popup.contains(active))) return;
+            // Focusing a field on a touch screen would open the keyboard.
+            const usable = opener && box.contains(opener)
+                && !(isTouchDevice() && opener.matches("input, textarea, [contenteditable=true]"));
+            (usable ? opener : box).focus({ preventScroll: true });
+        };
+    }, []);
 
     useEffect(() => {
         const el = popupRef.current?.querySelector<HTMLElement>(".select_input__option.focused");
@@ -107,21 +107,27 @@ const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React
     }, [store.focusedIndex, rows.length, submenu]);
 
     useLayoutEffect(() => {
-        const update = () => {
+        return followAnchor(() => {
             const anchor = props.anchorRef.current;
             const popup = popupRef.current;
             if (!anchor || !popup) return;
-            setPosition(computePosition(anchor.getBoundingClientRect(), popup.getBoundingClientRect(), store.placement));
-        };
-        update();
-        window.addEventListener("resize", update);
-        // Capture phase: any scrolling ancestor moves the trigger.
-        window.addEventListener("scroll", update, true);
-        return () => {
-            window.removeEventListener("resize", update);
-            window.removeEventListener("scroll", update, true);
-        };
+            const list = popup.querySelector("ul.select_input__list");
+            // The height without the limit applied last time.
+            const height = popup.offsetHeight + (list ? list.scrollHeight - list.clientHeight : 0);
+            setPosition(anchoredPosition(anchor, popup.offsetWidth, height, store.placement));
+        });
     }, [submenu, store.placement]);
+
+    // The popup is hidden until it is measured, so nothing in it can take the focus before that.
+    // Left on a dialog behind the list, Enter would press the dialog's button.
+    const isPlaced = position !== null;
+    useEffect(() => {
+        const popup = popupRef.current;
+        if (!isPlaced || !popup || popup.contains(document.activeElement)) return;
+        // On touch the search box would open the keyboard over the list.
+        const search = isTouchDevice() ? null : popup.querySelector<HTMLInputElement>("input.select_input__search");
+        (search ?? popup).focus({ preventScroll: true });
+    }, [isPlaced]);
 
     // The search box unmounts inside a submenu; keep focus in the popup so keys still reach it.
     useEffect(() => {
@@ -139,22 +145,21 @@ const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React
             onClick={() => store.activateRow(i)}
             onMouseEnter={() => store.focusOption(i)}
         >
-            <span className="select_input__option_title">{option.title}</span>
+            <span className="select_input__option_title">{option.content ?? option.title}</span>
             {option.hint && <span className="select_input__option_hint">{option.hint}</span>}
         </li>
     );
 
-    const style: React.CSSProperties = position
-        ? { left: position.left, top: position.top ?? "auto", bottom: position.bottom ?? "auto", minWidth: position.minWidth }
-        // First pass: measure at the natural size without flashing at the wrong spot.
-        : { left: 0, top: 0, visibility: "hidden" };
+    // First pass: measure at the natural size without flashing at the wrong spot.
+    const style: React.CSSProperties = position ?? { left: 0, top: 0, visibility: "hidden" };
 
     let lastGroup: string | null | undefined = undefined;
     // Portal to body so overflow/transform on ancestors can't clip it or make them scroll.
     return createPortal(
         // Carries the owner's className so its popup rules still match; `contents` keeps those styles off body layout.
         <div className={"select_input__portal" + (store.className ? " " + store.className : "")} style={{ display: "contents" }}>
-            <div className="select_input__backdrop" onMouseDown={store.hidePopup} onTouchStart={store.hidePopup} />
+            {/* The press must not move the focus off what closing the list has just given it to. */}
+            <div className="select_input__backdrop" onMouseDown={e => { e.preventDefault(); store.hidePopup(); }} onTouchStart={store.hidePopup} />
             <div className="select_input__popup" ref={popupRef} tabIndex={-1} onKeyDown={store.keyDown} style={style}>
                 {submenu ? (
                     <ul className="select_input__list">

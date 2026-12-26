@@ -38,7 +38,7 @@ export const TechDebtDialog = observer(({ store }: { store: TechDebtDialogStore 
                     <button className="tech_debt_dialog__btn">{t("settings_cancel")}</button>
                 </Clickable>
                 <Clickable onClick={() => store.submit()}>
-                    <button
+                    <button data-dialog-button="main"
                         className="tech_debt_dialog__btn tech_debt_dialog__btn--primary"
                         disabled={!store.canSubmit}
                     >

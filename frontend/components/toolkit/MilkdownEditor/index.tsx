@@ -33,7 +33,7 @@ const LinkDialog = observer((props: { store: MilkdownEditorStore }) => {
                     <button className="milkdown_editor__tool_btn">{t("settings_cancel")}</button>
                 </Clickable>
                 <Clickable onClick={() => store.confirmLink()}>
-                    <button className="milkdown_editor__tool_btn">{t("md_link_ok")}</button>
+                    <button data-dialog-button="main" className="milkdown_editor__tool_btn">{t("md_link_ok")}</button>
                 </Clickable>
             </div>
         </Dialog>

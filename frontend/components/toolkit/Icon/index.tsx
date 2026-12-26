@@ -5,11 +5,14 @@ import "./s.icon.css";
 // font-size (1em) unless `size` (rem) is given. Add new icons to PATHS in the same style.
 const PATHS = {
     users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><path d="M15.5 4.7a3.5 3.5 0 0 1 0 6.6" /><path d="M18 14.3c2 .7 3.5 2.6 3.5 5.7" /></>,
+    paperPlane: <><path d="M21 3L10.5 13.5" /><path d="M21 3l-6.5 18-4-7.5-7.5-4z" /></>,
     paperclip: <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8-8" />,
     file: <><path d="M6 3h8l5 5v13H6z" /><path d="M14 3v5h5" /></>,
     image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5-9 9" /></>,
     link: <><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" /><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" /></>,
     pin: <><path d="M9 3h6l-1 6 3.5 3.5V14H6.5v-1.5L10 9z" fill="currentColor" /><path d="M12 14v7" /></>,
+    pushpin: <><path d="M14.5 3.5l6 6-2 .5-4 4-.5 4-1.5 1.5-8-8L6 8l4-.5 4-4z" /><path d="M8.5 15.5L3.5 20.5" /></>,
+    pushpinOff: <><path d="M14.5 3.5l6 6-2 .5-4 4-.5 4-1.5 1.5-8-8L6 8l4-.5 4-4z" /><path d="M8.5 15.5L3.5 20.5" /><path d="M3.5 3.5l17 17" /></>,
     expand: <path d="M4 4l6 6M4 4v5M4 4h5M20 20l-6-6M20 20v-5M20 20h-5" />,
     monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
     keyboard: <><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,

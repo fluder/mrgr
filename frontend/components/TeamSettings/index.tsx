@@ -120,7 +120,7 @@ export const TeamSettingsDialog = observer(function TeamSettingsDialog(props: {
             {store.changedCount > 0 && <span className="teams_settings__hint" data-testid="changed-count">{t("ts_n_changed").replace("{n}", String(store.changedCount))}</span>}
             <Clickable onClick={close}><button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_cancel")}</button></Clickable>
             <Clickable onClick={save}>
-                <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" data-testid="team-save" disabled={!store.dirty || store.busy}>{t("teams_save")}</button>
+                <button data-dialog-button="main" className="activity_bar__dialog_btn activity_bar__dialog_btn--create" data-testid="team-save" disabled={!store.dirty || store.busy}>{t("teams_save")}</button>
             </Clickable>
         </>
     );

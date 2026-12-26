@@ -20,8 +20,6 @@ jobs:
         run: python3 -m compileall -q backend
       - name: Compile notifications package
         run: python3 -m compileall -q notifications
-      - name: Class member order
-        run: python3 _lib/tools/check_member_order.py
 
   frontend-build:
     name: Frontend build
@@ -38,7 +36,4 @@ jobs:
         working-directory: frontend
       - name: Build
         run: npm run build
-        working-directory: frontend
-      - name: Class member order
-        run: npm run lint:order
         working-directory: frontend

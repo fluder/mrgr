@@ -98,7 +98,7 @@ export const TechDebtPane = observer((props: {
                 ))}
             </div>
             {toRemove && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("tech_debt_remove_title")}
                     message={t("tech_debt_remove_confirm").replace("{file}", toRemove.file)}
                     confirmLabel={t("tech_debt_remove_btn")}

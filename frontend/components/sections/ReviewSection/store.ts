@@ -1724,21 +1724,32 @@ export class ReviewSectionStore {
         }
     }
 
-    // Why the modal's action can't run now (a TranslationKey + {n}), or null.
-    submitDisabledReason(): { key: TranslationKey; n?: number } | null {
+    // Why the modal's action can't run now (what blocks and the next step; for conflicts also
+    // the conflicted changes with their files), or null.
+    submitDisabledReason(): { key: TranslationKey; conflicts?: { id: string; title: string; files: string }[] } | null {
         const m = this.submitModal;
         const g = m ? this.reviewSessions.find(x => x.id === m.sessionId) : undefined;
         if (!m || !g) return { key: "review_submit_hint_gone" };
         if (this.submittingSession === g.id || this.isPendingSession(g.id)) return { key: "review_agent_submitting" };
         if (this.submittingSession !== null) return { key: "review_submit_hint_other_running" };
         if (!g.loaded) return { key: "review_submit_hint_loading" };
-        if (this.isSessionChecking(g)) return { key: "review_agent_checking" };
+        if (this.isSessionChecking(g)) return { key: "review_submit_hint_checking" };
         if (this.isRepoBusy) return { key: "review_submit_hint_repo_busy" };
-        if (this.isLocked(g)) return { key: "review_submit_hint_with_agent" };
+        if (this.isLocked(g)) return { key: g.returned.length > 0 ? "review_submit_hint_with_agent" : "review_submit_hint_withdrawn" };
         const n = this.sessionCounts(g);
         if (m.option === "land") {
             if (n.ret > 0) return { key: "review_submit_hint_rejected" };
-            if (n.blocked > 0) return { key: "review_submit_hint_blocked", n: n.blocked };
+            if (n.blocked > 0) {
+                const conflicted = g.changes.filter(c => this.changeStatus(c) === "conflict");
+                return {
+                    key: conflicted.every(c => c.conflict_reason === "your_edits") ? "review_submit_hint_conflict_edits" : "review_submit_hint_conflict",
+                    conflicts: conflicted.map(c => ({
+                        id: c.change_id,
+                        title: (c.description || "").split("\n")[0] || c.change_id.slice(0, 12),
+                        files: c.conflict_files.join(", "),
+                    })),
+                };
+            }
             if (n.land === 0) return { key: "review_submit_hint_nothing" };
         } else if (m.option === "request") {
             if (n.ret === 0 && !m.message.trim()) return { key: "review_submit_hint_message" };

@@ -25,7 +25,7 @@ from agent.infra.engines.repository.detect import detect_repo_engine
 from agent.infra.engines.repository.jj.engine import JJManagedRepositoryEngine
 from agent.infra.logging import status_log
 
-from agent.log import error_origin, rpc as logger
+from agent.log import error_origin, log_error_type, rpc as logger
 from agent.shared.exposure import ui_exposed
 
 if TYPE_CHECKING:
@@ -59,6 +59,7 @@ class Project(Observable):
                 get_vault=lambda vid: self.vaults.get(vid) if vid else None,
                 notify_deploy_finish=self._on_deploy_finish,
                 session_label=self._session_label,
+                session_member=self._session_member,
             ),
         )
         self._storage = Sandbox(engine=get_local_storage_sandbox_engine(location, "agent_sessions"), kind="storage")
@@ -200,7 +201,8 @@ class Project(Observable):
     async def add_vault(self, name: str, engine: str) -> Vault | None:
         vault_id = str(uuid.uuid4())
         storage_session = self._vault_storage.create_session(vault_id)
-        vault = Vault.create(self.location, vault_id, name, engine, storage_session=storage_session)
+        vault = Vault.create(self.location, vault_id, name, engine, storage_session=storage_session,
+                             agent_vaults=self.deployment._agent_vaults)
         if vault is None:
             await self._vault_storage.destroy_session(vault_id)
             return None
@@ -210,13 +212,18 @@ class Project(Observable):
 
     @ui_exposed
     async def remove_vault(self, vault_id: str) -> None:
-        vault = self.vaults.get(vault_id)
-        self.vaults = {k: v for k, v in self.vaults.items() if k != vault_id}
-        if vault is not None and vault._storage_session is not None:
-            try:
-                await vault._storage_session.remove_file(f"{vault_id}.json")
-            except Exception:
-                logger.warning("Failed to delete vault config %s", vault_id, exc_info=True)
+        async with self.deployment._agent_vaults.lock:
+            self.deployment._agent_vaults.check_release(vault_id)
+            vault = self.vaults.get(vault_id)
+            self.vaults = {k: v for k, v in self.vaults.items() if k != vault_id}
+            if vault is not None:
+                async with vault._persist_lock:  # a save that comes later must not bring the vault back
+                    storage_session, vault._storage_session = vault._storage_session, None
+                    try:
+                        if storage_session is not None:
+                            await storage_session.remove_file(f"{vault_id}.json")
+                    except Exception:
+                        logger.warning("Failed to delete vault config %s", vault_id, exc_info=True)
         await self._vault_storage.destroy_session(vault_id)
 
     @ui_exposed
@@ -289,7 +296,6 @@ class Project(Observable):
         except Exception as e:
             logger.warning("Failed to restore the team of %s: %s", path_parts(self.location or "")[-1], error_origin(e))
 
-    @ui_exposed
     async def restore_vaults(self) -> None:
         listing = self._vault_storage.create_session("_list")
         try:
@@ -309,7 +315,9 @@ class Project(Observable):
                 name = data.get("name", "")
                 engine = data.get("engine", "local_folder")
                 storage_session = self._vault_storage.create_session(vault_id)
-                vault = Vault.create(self.location, vault_id, name, engine, storage_session=storage_session)
+                vault = Vault.create(self.location, vault_id, name, engine, storage_session=storage_session,
+                                     agent_vaults=self.deployment._agent_vaults,
+                                     agents_allowed=data.get("agents_allowed") is True)
                 if vault is not None:
                     self.vaults = {**self.vaults, vault_id: vault}
                 else:
@@ -317,6 +325,7 @@ class Project(Observable):
             except Exception:
                 logger.warning("Failed to restore vault from %s", entry["path"], exc_info=True)
         await self._vault_storage.destroy_session("_list")
+        self.deployment._agent_vaults.vaults_loaded = True
 
     # -- managed repository worktrees ----------
 
@@ -336,23 +345,51 @@ class Project(Observable):
         member = self.team.member_of_session(session_id) if self.team is not None else None
         return (member.name or member.member_id) if member is not None else f"session {session_id[:8]}"
 
+    def _session_member(self, session_id: str) -> str | None:
+        """The id of the team member whose agent session it is, None when it is of none. Raises when the
+        session was closed or the member removed from the team: the agent may still run for a moment."""
+        session = self.get_agent_session(session_id)
+        if session is None:
+            raise PermissionError("this agent session is closed")
+        if session.member_id is None:
+            return None
+        if self.team is None or all(m.member_id != session.member_id for m in self.team.members):
+            raise PermissionError("the member this agent works for is no longer in the team")
+        return session.member_id
+
     async def _on_deploy_finish(self, session_id: str, process, ok: bool) -> None:
-        """Send a system message to the team member who started a deploy when it finishes."""
+        # A task of the project: the next deploy of the service cancels the process's own.
+        self.create_task(self._send_deploy_finish(session_id, process, ok), name="deploy-finish").add_done_callback(log_error_type)
+
+    async def _send_deploy_finish(self, session_id: str, process, ok: bool) -> None:
+        """Send a system message to the team member who started a deploy when it finishes, after
+        the project's load if that still runs (it has no team before)."""
+        from .project_catalog import catalog
+        try:
+            await catalog.loaded(self)
+        except Exception:  # the load failed (logged there): there is no team to tell
+            return
         if self.team is None:
             return
         member = self.team.member_of_session(session_id)
         if member is None:
             return
-        status = "OK" if ok else "FAILED"
-        text = f"Deployment finished: {status}\n{process.name}"
+        if process.name.startswith("Bootstrap: "):
+            status = f"Bootstrap finished: {'OK' if ok else 'failed or stopped'}"
+        else:
+            status = f"Deployment finished: {'OK' if ok else 'FAILED'}"
+        text = f"{status}\n{process.name}"
         if not ok:
             tail = "\n".join(process.output_lines[-20:])
             text += f"\n\nLast output:\n{tail}"
         await self.team._send_system_message(member.member_id, text)
 
     async def _on_detached(self) -> None:
-        # Out of the catalog: its session list is stale, its gc must not judge the worktrees any more.
+        # Out of the catalog: its session list is stale, its gc must not judge the worktrees any more,
+        # and a load still running would add a team nobody stops after this.
+        from .project_catalog import catalog
         from .repository.managed import managed_repository_workspace as mrw
+        catalog.cancel_load(self)
         if self._on_review in mrw.review_listeners:
             mrw.review_listeners.remove(self._on_review)
         await super()._on_detached()

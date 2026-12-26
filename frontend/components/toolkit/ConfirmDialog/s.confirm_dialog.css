@@ -20,6 +20,11 @@
     transition: background-color 0.1s, opacity 0.1s;
 }
 
+.confirm_dialog__btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
 .confirm_dialog__btn--cancel {
     background-color: var(--color-bg-3);
     color: var(--color-text-muted);
@@ -51,5 +56,14 @@
 @media (pointer: fine) {
     .confirm_dialog__btn--danger:hover {
         background-color: color-mix(in srgb, var(--color-danger) 85%, black);
+    }
+}
+
+/* Phone: a confirmation with a field sits at the top, above the on-screen keyboard. It does not move when the
+   keyboard closes on the touch of a button, so that touch still reaches the button. */
+@media (max-width: 768px) {
+    .dialog__overlay:has(.confirm_dialog__actions):has(input) {
+        align-items: flex-start;
+        padding-top: 1rem;
     }
 }

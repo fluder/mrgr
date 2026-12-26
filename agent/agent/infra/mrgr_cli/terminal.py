@@ -3,7 +3,7 @@
 import sys
 import time
 
-from .client import TERMINALS, call, rpc
+from .client import DEPLOYMENT, TERMINALS, call, rpc
 from .output import col, hr
 
 
@@ -13,11 +13,11 @@ def cmd_terminal_list() -> None:
         print("no terminal sessions")
         return
     print(f"terminal sessions ({len(terminals)}):")
-    print(f"  {'ID':<36}  {'NAME':<28}  STATUS")
-    print(f"  {'─'*36}  {'─'*28}  ──────")
+    print(f"  {'ID':<36}  {'OWNER':<12}  {'NAME':<40}  STATUS")
+    print(f"  {'─'*36}  {'─'*12}  {'─'*40}  ──────")
     for t in terminals.values():
-        status = "alive" if t.get("is_alive") else "dead"
-        print(f"  {col(t['id'], 36)}  {col(t.get('name') or '(none)', 28)}  {status}")
+        status = "alive" if t.get("is_alive") else "ended"
+        print(f"  {col(t['id'], 36)}  {col(t.get('owner') or 'user', 12)}  {col(t.get('name') or '(none)', 40)}  {status}")
 
 
 def cmd_terminal_content(terminal_id: str, limit: int, offset: int) -> None:
@@ -38,6 +38,11 @@ def cmd_terminal_send(terminal_id: str, keys: str) -> None:
     print(f"sent {display} to {terminal_id}")
 
 
+def cmd_terminal_close(terminal_id: str) -> None:
+    rpc(DEPLOYMENT, call("destroy_terminal_session", terminal_id))
+    print(f"closed terminal {terminal_id}")
+
+
 _PROMPT_ENDS = ("$", "#", ">", "%")
 
 
@@ -54,13 +59,16 @@ def cmd_terminal_run(terminal_id: str, command: str, timeout: float) -> None:
     before = _scrollback(terminal_id)
     rpc(TERMINALS, terminal_id, call("send_keys", command + "\r"))
     start = last_change = time.monotonic()
-    text, finished = before, False
+    text, finished, alive = before, False, True
     while time.monotonic() - start < timeout:
         time.sleep(0.3)
         now = _scrollback(terminal_id)
         if now != text:
             text, last_change = now, time.monotonic()
             continue
+        if not alive:  # it ended, and the text read since is the last
+            break
+        alive = rpc(TERMINALS, terminal_id, "is_alive")
         new = _new_output(before, text, command)
         tail = new[-1].rstrip() if new else ""
         # Done: something came after the command line, the last line is a shell prompt again
@@ -72,7 +80,9 @@ def cmd_terminal_run(terminal_id: str, command: str, timeout: float) -> None:
     new = _new_output(before, text, command)
     body = new[1:-1] if finished else new[1:]  # without the echoed command line and the new prompt
     print("\n".join(line.strip("\r") for line in body).strip("\n"))
-    if not finished:
+    if not alive:
+        print("(the terminal has ended: open a new one to go on)", file=sys.stderr)
+    elif not finished:
         print(f"(no prompt back after {timeout:g}s: the command may still run; "
               f"read more with 'mrgr terminal content {terminal_id}')", file=sys.stderr)
 

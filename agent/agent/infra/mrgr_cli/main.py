@@ -1,29 +1,18 @@
-"""The full `mrgr` client: every command of the usage text (usage.py), read by docopt."""
+"""The full `mrgr` client: every command of the usage text (usage.py), read by docopt.
+
+`dispatch` runs a command for both clients, see quick.py."""
 
 import re
 import sys
 
-from docopt import docopt
-
 from . import usage
 from .client import set_command
-from .browser import (
-    cmd_browser_click, cmd_browser_content, cmd_browser_key, cmd_browser_list, cmd_browser_move,
-    cmd_browser_navigate, cmd_browser_screenshot, cmd_browser_scroll, cmd_browser_status, cmd_browser_type,
-    cmd_browser_attach, cmd_browser_detach, cmd_browser_downloads,
-    cmd_browser_download, cmd_browser_drop, cmd_browser_upload, cmd_browser_console, cmd_browser_eval,
-    cmd_browser_open, cmd_browser_close, cmd_browser_fps,
-)
-from .deployment import (
-    cmd_deployment_control, cmd_deployment_deploy_branch, cmd_deployment_deploy_worktree, cmd_deployment_envs, cmd_deployment_status,
-    cmd_deployment_stream,
-)
-from .network import cmd_browser_network
-from .cdp import cmd_browser_cdp
-from .output import install_marker_escaping, target_params
-from .terminal import cmd_terminal_content, cmd_terminal_list, cmd_terminal_run, cmd_terminal_send
+from .output import fail, install_marker_escaping, target_params
 from .team import print_command_reminder, run_command
-from .worktree import cmd_worktree_conflicts, cmd_worktree_list, cmd_worktree_commit, cmd_worktree_status, cmd_worktree_sync
+
+_SSH_RUNS_NO_COMMAND = (
+    "`mrgr deployment <env> ssh` takes only --server=<name> and runs no command. Open the terminal with "
+    "`mrgr deployment <env> ssh`, then run commands in it with `mrgr terminal run <terminal_id> \"<command>\"`.")
 
 
 def _command_help(doc: str, argv: list[str]) -> str | None:
@@ -76,10 +65,24 @@ def main() -> None:
     if help_text is not None:
         print(help_text)
         sys.exit(0)
-    args = docopt(usage.__doc__)
+    from docopt import DocoptExit, docopt
+    try:
+        args = docopt(usage.__doc__)
+    except DocoptExit:
+        words = [a for a in sys.argv[1:] if not a.startswith("-")]
+        if words[:1] == ["deployment"] and words[2:3] == ["ssh"]:
+            fail(_SSH_RUNS_NO_COMMAND)  # what was typed is not repeated: it may hold a secret
+        raise
     set_command(args, sys.argv[1:])
+    dispatch(args)
 
-    if args["terminal"]:
+
+def dispatch(args: dict) -> None:
+    """Run the command. A group's code is loaded only when it is called."""
+    if args.get("terminal"):
+        from .terminal import (
+            cmd_terminal_close, cmd_terminal_content, cmd_terminal_list, cmd_terminal_run, cmd_terminal_send,
+        )
         tid = args["<terminal_id>"]
         if args["list"]:
             cmd_terminal_list()
@@ -89,8 +92,10 @@ def main() -> None:
             cmd_terminal_run(tid, " ".join(args["<command>"]), timeout=float(args["--timeout"] or 30))
         elif args["send"]:
             cmd_terminal_send(tid, " ".join(args["<keys>"]))
+        elif args["close"]:
+            cmd_terminal_close(tid)
 
-    elif args["android"]:
+    elif args.get("android"):
         from .android import (
             cmd_android_install, cmd_android_key, cmd_android_screenshot, cmd_android_shell, cmd_android_start,
             cmd_android_status, cmd_android_stop, cmd_android_swipe, cmd_android_tap, cmd_android_type,
@@ -117,7 +122,15 @@ def main() -> None:
         elif args["shell"]:
             cmd_android_shell(" ".join(args["<command>"]))
 
-    elif args["browser"]:
+    elif args.get("browser"):
+        from .browser import (
+            cmd_browser_click, cmd_browser_content, cmd_browser_key, cmd_browser_list, cmd_browser_move,
+            cmd_browser_navigate, cmd_browser_screenshot, cmd_browser_scroll, cmd_browser_status, cmd_browser_touchpad,
+            cmd_browser_type, cmd_browser_wheel,
+            cmd_browser_attach, cmd_browser_detach, cmd_browser_downloads,
+            cmd_browser_download, cmd_browser_drop, cmd_browser_upload, cmd_browser_console, cmd_browser_eval,
+            cmd_browser_open, cmd_browser_close, cmd_browser_fps,
+        )
         bid = args["<browser_id>"]
         modifiers = int(args["--modifiers"] or 0)
         if args["list"]:
@@ -127,6 +140,7 @@ def main() -> None:
         elif args["close"]:
             cmd_browser_close(bid)
         elif args["cdp"]:
+            from .cdp import cmd_browser_cdp
             cmd_browser_cdp(bid)
         elif args["status"]:
             cmd_browser_status(bid)
@@ -151,6 +165,15 @@ def main() -> None:
                 bid, target_params(args), float(args["--dx"] or 0), float(args["--dy"] or 0), bool(args["--to"]),
                 int(args["--steps"] or 0), float(args["--duration"] or 1000),
             )
+        elif args["wheel"]:
+            notches = {name: args[f"--{name}"] for name in ("up", "down", "left", "right")
+                       if args[f"--{name}"] is not None}
+            cmd_browser_wheel(bid, target_params(args), notches, float(args["--duration"] or 1000))
+        elif args["touchpad"]:
+            cmd_browser_touchpad(
+                bid, target_params(args), float(args["--dx"] or 0), float(args["--dy"] or 0),
+                float(args["--duration"] or 1000),
+            )
         elif args["console"]:
             cmd_browser_console(bid, int(args["--limit"] or 200), args["--filter"] or "", bool(args["--clear"]))
         elif args["eval"]:
@@ -172,17 +195,29 @@ def main() -> None:
         elif args["drop"]:
             cmd_browser_drop(bid, args["<selector>"], args["<names>"])
         elif args["network"]:
+            from .network import cmd_browser_network
             cmd_browser_network(
                 bid, int(args["--limit"] or 100), args["--filter"] or "", bool(args["--sse"]), bool(args["--clear"]),
             )
 
-    elif args["deployment"]:
+    elif args.get("deployment"):
+        from .deployment import (
+            cmd_deployment_add, cmd_deployment_remove,
+            cmd_deployment_bootstrap, cmd_deployment_control, cmd_deployment_deploy_branch, cmd_deployment_deploy_worktree, cmd_deployment_envs, cmd_deployment_status,
+            cmd_deployment_ssh, cmd_deployment_stream,
+        )
         env = args["<env>"]
         services = args["<services>"] or []
         if args["envs"]:
             cmd_deployment_envs()
+        elif args["add"]:
+            cmd_deployment_add(args["<name>"], args["--vault"], args["--env"], args["--engine"])
+        elif args["remove"]:
+            cmd_deployment_remove(args["<name>"])
         elif args["list"] or args["status"]:
             cmd_deployment_status(env, services)
+        elif args["bootstrap"]:
+            cmd_deployment_bootstrap(env, verbose=bool(args["--verbose"]))
         elif args["deploy"] and args["--branch"]:
             cmd_deployment_deploy_branch(env, services, verbose=bool(args["--verbose"]))
         elif args["deploy"]:  # --worktree is the default now (still accepted)
@@ -196,12 +231,33 @@ def main() -> None:
                 follow=follow,
                 for_seconds=for_seconds,
             )
+        elif args["ssh"]:
+            cmd_deployment_ssh(env, args["--server"] or "")
         elif args["stop"]:
             cmd_deployment_control("stop", env, services)
         elif args["restart"]:
             cmd_deployment_control("restart", env, services)
 
-    elif args["worktree"]:
+    elif args.get("vault"):
+        from .vault import cmd_vault_delete, cmd_vault_files, cmd_vault_key, cmd_vault_list, cmd_vault_read, cmd_vault_set, cmd_vault_write
+        vault, file = args["<vault>"], args["<file>"]
+        if args["list"]:
+            cmd_vault_list()
+        elif args["files"]:
+            cmd_vault_files(vault)
+        elif args["read"]:
+            cmd_vault_read(vault, file)
+        elif args["write"]:
+            cmd_vault_write(vault, file, args["--from"])
+        elif args["set"]:
+            cmd_vault_set(vault, args["<key>"], args["--from"])
+        elif args["delete"]:
+            cmd_vault_delete(vault, file)
+        elif args["key"]:
+            cmd_vault_key(vault)
+
+    elif args.get("worktree"):
+        from .worktree import cmd_worktree_conflicts, cmd_worktree_list, cmd_worktree_commit, cmd_worktree_status, cmd_worktree_sync
         if args["conflicts"]:
             cmd_worktree_conflicts()
         elif args["list"]:

@@ -174,7 +174,7 @@ class Host:
             elif op == "button":
                 inj.mouse_button(int(m["button"]), bool(m["pressed"]))
             elif op == "scroll":
-                inj.scroll(float(m["dy"]))
+                inj.scroll(float(m["dy"]), float(m.get("dx", 0)))
             elif op == "key":
                 inj.key(int(m["keysym"]), bool(m["pressed"]))
         except (KeyError, TypeError, ValueError):

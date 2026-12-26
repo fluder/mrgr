@@ -8,9 +8,11 @@
     teammates  list of .name, .role, .on (bool) - the other members of the team in this project
     project    .name, .branch
     note       str, the member's state note ("" when none)
+    notes_log  .lines (list of .at, .text, oldest first), .omitted (bool): latest log lines
     tail       list of .sender, .recipient, .text, .at - the recent conversation, oldest first
-    knowledge  .entries (list of .id, .kind, .text, .why, .from_user), .more (list of .id, .kind,
-               .title: beyond the size cap), .rules (the rules and preferences), .count
+    knowledge  .groups (list of .kind, .title, .entries), .entries (list of .id, .kind, .text,
+               .why, .from_user), .more (list of .id, .kind, .title: beyond the size cap),
+               .rules (the rules and preferences), .count
 #}
 {% include "seed_persona.md.j2" %}
 

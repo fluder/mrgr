@@ -110,6 +110,7 @@ async def _resolve_chain(root: Any, chain: list, *, channel: str, inject_session
         # Arguments in brief (common.brief_args): file contents and secrets never reach the log.
         brief = brief_args([*((str(i), a) for i, a in enumerate(step.args)), *step.kwargs.items()])
         logger.debug("%s.%s(%s)", type(result).__name__, step.method,
+                     "typed text" if step.method == "send_keys" else  # may be a password
                      ", ".join(repr(v) if k.isdigit() else f"{k}={v!r}" for k, v in brief.items()))
         args, kwargs = _inject_session(attr, step.args, step.kwargs, inject_session)
         result = attr(*args, **kwargs)

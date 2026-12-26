@@ -36,7 +36,9 @@ logger = logging.getLogger(__name__)
 SYSTEM = "mrgr"
 SUBMIT_REMINDERS = 2    # turns that end without `mrgr submit` are reminded this many times
 KEEP_FINISHED = 200     # finished items kept in queue.json (the UI lists the latest ones)
+FINISHED = ("done", "removed", "failed")  # the states an item never leaves: only these are cut
 GENERIC = "generic"     # the member's builtin task: not on the board, no hand-in, scratch folder
+RESET_START_WAIT = 120  # seconds a reset of the generic task waits for an item that is just starting
 
 
 def _entry(event: str, text: str) -> dict:
@@ -297,18 +299,38 @@ class DoerOps:
         """`mrgr task reset generic` (talker, doer, the user): clean folder + fresh doer session now;
         a running item goes back into the queue. The work runs after this call returns, so a doer
         resetting itself gets its answer before its process is closed."""
-        sid = (self._doers.get(member_id) or {}).get(GENERIC)
-        session = self._session(sid)
-        item = self._running_item(sid) if sid else None
-        if item is not None:
-            self._put_item(item.model_copy(update={"state": "queued", "session_id": "", "started_at": ""}))
-            await self._save_queue()
-        self._log(member_id, "generic_reset_asked", by=by or member_id, item=item.id if item else "")
+        mark = (GENERIC, member_id)  # the reset's own mark: no item starts until the folder is replaced
+        if mark in self._doer_starting:
+            return "the generic task is already being reset"
+
+        async def put_back() -> tuple[Optional[AgentSession], Optional[QueueItem]]:
+            sid = (self._doers.get(member_id) or {}).get(GENERIC)
+            session, item = self._session(sid), self._running_item(sid) if sid else None
+            if item is not None:
+                self._put_item(item.model_copy(update={"state": "queued", "session_id": "", "started_at": ""}))
+                await self._save_queue()
+            return session, item
+
+        self._doer_starting.add(mark)
+        try:
+            _, item = await put_back()
+            self._log(member_id, "generic_reset_asked", by=by or member_id, item=item.id if item else "")
+        except BaseException:
+            self._doer_starting.discard(mark)
+            self._kick_doer(member_id)
+            raise
 
         async def later() -> None:
-            await asyncio.sleep(0.5)
-            self._doer_starting.add(member_id)  # no item starts while the folder is replaced
+            gave_up, waited = False, 0.0
             try:
+                await asyncio.sleep(0.5)
+                while member_id in self._doer_starting:  # an item was just starting: let it finish that
+                    if waited >= RESET_START_WAIT:
+                        gave_up = True
+                        raise TimeoutError(f"an item is still starting after {RESET_START_WAIT} s")
+                    await asyncio.sleep(0.1)
+                    waited += 0.1
+                session, _ = await put_back()  # also an item that started meanwhile
                 if session is not None:
                     if session.is_streaming:
                         await session.interrupt()
@@ -320,8 +342,13 @@ class DoerOps:
             except Exception:
                 logger.warning("team: generic reset of %s failed", member_id, exc_info=True)
             finally:
-                self._doer_starting.discard(member_id)
+                self._doer_starting.discard(mark)
             self._kick_doer(member_id)
+            if gave_up:
+                await self._add(sender=SYSTEM, recipient=member_id, kind="task_event", task=GENERIC, text=(
+                    f"The generic task was not reset: an item was still starting after {RESET_START_WAIT} s. "
+                    "Its folder is unchanged. Try again with `mrgr task reset generic`."))
+                self._kick(member_id)
 
         self.create_task(later())
         return ("the generic task is being reset: clean folder at the current branch, fresh doer session"
@@ -390,7 +417,7 @@ class DoerOps:
         member_id = pm.member_id
         await self._get_container()  # before _worktree_path: it reads the repository's state
         folder = self._worktree_path(task)
-        if not folder:
+        if not folder and task.id != GENERIC:  # the generic folder is made below
             raise RuntimeError(f"task {task.id} has no folder")
         sid = (self._doers.get(member_id) or {}).get(task.id)
         session = self._session(sid)
@@ -521,7 +548,7 @@ class DoerOps:
         self.queue = items
 
     async def _save_queue(self) -> None:
-        finished = [i for i in self.queue if i.state not in ("queued", "running")]
+        finished = [i for i in self.queue if i.state in FINISHED]
         if len(finished) > KEEP_FINISHED:
             drop = {i.id for i in finished[:-KEEP_FINISHED]}
             self.queue = [i for i in self.queue if i.id not in drop]
@@ -688,7 +715,7 @@ class DoerOps:
             pm = self._member(member_id)
         except ValueError:
             return
-        if not pm.on or self._doer_busy(member_id):
+        if not pm.on or self._doer_busy(member_id) or (GENERIC, member_id) in self._doer_starting:
             return
         item = self._next_item(member_id)
         if item is None:
@@ -724,8 +751,11 @@ class DoerOps:
                    "note_limit": self._setting("task_note_tokens", member_id),
                    "folder": session.cwd, "instruction": item.instruction, "item": item.id,
                    "generic": task.id == GENERIC,
+                   "marked_vaults": any(v.agents_allowed for v in self._project.vaults.values()),
                    "deploy_envs": sorted(e.name for e in self._project.deployment.envs.values()
-                                         if e.allows_worktree_deploy)}
+                                         if e.allows_worktree_deploy),
+                   "manage_envs": sorted(e.name for e in self._project.deployment.envs.values()
+                                         if e.allows_agent_manage_explicitly)}
             used: list[str] = []
             # Fresh: the seed with the item's own instruction (also for a broken item whose session
             # went cold); a continued broken item gets the short "interrupted" prompt.
@@ -914,8 +944,8 @@ class DoerOps:
 
     async def _close_doer_process(self, member_id: str, session: AgentSession, reason: str) -> None:
         if reason == "paused" and (session.is_streaming or self._running_item(session.id) is not None
-                                   or member_id in self._doer_starting):
-            return  # it got work meanwhile
+                                   or member_id in self._doer_starting or (GENERIC, member_id) in self._doer_starting):
+            return  # it got work meanwhile, or a reset closes it
         try:
             await session.stop_engine()
         except Exception:

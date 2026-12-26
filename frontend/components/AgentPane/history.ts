@@ -6,6 +6,9 @@ export type HistoryWindow<T> = { items: T[]; more: boolean };  // what older_ite
 
 export const WINDOW_ROWS = 150;
 const MAX_HELD_ROWS = 300;  // older rows a chat at its end keeps beyond those that fill its view
+export const MAX_REACH_ROWS = 20 * WINDOW_ROWS;  // how far back `reach` reads
+
+export type Reached = "there" | "gone" | "too_far" | "failed";
 
 const smallest = (rows: HistoryRow[]) => rows.reduce<number | null>((min, r) => r.n !== null && (min === null || r.n < min) ? r.n : min, null);
 const largest = (rows: HistoryRow[]) => rows.reduce<number | null>((max, r) => r.n !== null && (max === null || r.n > max) ? r.n : max, null);
@@ -30,6 +33,8 @@ export class ChatHistory<T extends HistoryRow> {
     private gaps = 0;
     private hold = false;  // the gap opened at the end of a list on screen: the rows behind it wait until it is closed
     private filling = false;
+    private reaching = false;  // reading back to one row: the chat does not count as at its end, so nothing is let go
+    private request: Promise<void> = Promise.resolve();  // the last request for older rows
     private stop: () => void;
 
     // `live` is undefined while the chat's entity is not there.
@@ -82,9 +87,9 @@ export class ChatHistory<T extends HistoryRow> {
         const before = smallest(this.rows) ?? Number.MAX_SAFE_INTEGER;
         if (before <= 0) return;
         const generation = this.generation;
-        const forRoom = this.follows();  // a list at its end asks only while its rows do not fill the view
+        const forRoom = this.atEnd();  // a list at its end asks only while its rows do not fill the view
         runInAction(() => { this.loading = true; });
-        this.fetch(before, WINDOW_ROWS).then(
+        this.request = this.fetch(before, WINDOW_ROWS).then(
             answer => runInAction(() => {
                 this.loading = false;
                 const have = new Set(this.rows.map(row => row.n));  // looks at the live part: that may reset
@@ -104,6 +109,36 @@ export class ChatHistory<T extends HistoryRow> {
         );
     }
 
+    // Reads window after window until the row numbered `n` is there. The rows are held until `arrived`, which the
+    // caller owes after "there" (once it has moved its list to the row) and to give up; after `cancelled` it reads no more.
+    async reach(n: number, cancelled: () => boolean): Promise<Reached> {
+        this.reaching = true;
+        while (!cancelled()) {
+            const rows = this.rows;
+            if (rows.some(row => row.n === n)) return "there";
+            const oldest = smallest(rows);
+            if (this.gapAfter !== null) return "failed";  // rows are missing in the middle: nothing can be told yet
+            if ((oldest !== null && oldest < n) || !this.more) return "gone";
+            if (rows.length >= MAX_REACH_ROWS) return "too_far";
+            const waited = this.loading;
+            if (!waited) {
+                this.failed = null;  // a press is a new ask
+                this.load(true);
+            }
+            await this.request;
+            if (!waited && (this.failed || (this.more && smallest(this.rows) === oldest))) return "failed";
+        }
+        return "failed";  // cancelled: nobody reads this
+    }
+
+    arrived() {
+        this.reaching = false;
+    }
+
+    private atEnd(): boolean {
+        return !this.reaching && this.follows();
+    }
+
     dispose() {
         this.stop();
         this.generation++;
@@ -120,7 +155,7 @@ export class ChatHistory<T extends HistoryRow> {
     }
 
     private releasable(): boolean {
-        return this.older.length > this.needed + MAX_HELD_ROWS && this.gapAfter === null && this.follows();
+        return this.older.length > this.needed + MAX_HELD_ROWS && this.gapAfter === null && this.atEnd();
     }
 
     private release() {

@@ -208,7 +208,7 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
             )}
 
             {confirmRemove && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("ssh_keys_remove_title")}
                     message={t("ssh_keys_remove_confirm").replace("{name}", confirmRemove.name)}
                     confirmLabel={t("ssh_keys_remove")}

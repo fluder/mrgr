@@ -6,6 +6,7 @@ Usage:
   mrgr terminal content <terminal_id> [--limit=<n>] [--offset=<n>]
   mrgr terminal run <terminal_id> [--timeout=<s>] [--] <command>...
   mrgr terminal send <terminal_id> [--] <keys>...
+  mrgr terminal close <terminal_id>
   mrgr browser list
   mrgr browser open [<url>]
   mrgr browser close <browser_id>
@@ -19,6 +20,8 @@ Usage:
   mrgr browser click <browser_id> [<selector>] [--x=<n>] [--y=<n>] [--button=<btn>] [--double] [--modifiers=<n>]
   mrgr browser move <browser_id> [<selector>] [--x=<n>] [--y=<n>]
   mrgr browser scroll <browser_id> [<selector>] [--x=<n>] [--y=<n>] [--dx=<n>] [--dy=<n>] [--to] [--steps=<n>] [--duration=<ms>]
+  mrgr browser wheel <browser_id> [<selector>] [--x=<n>] [--y=<n>] [--up=<n>] [--down=<n>] [--left=<n>] [--right=<n>] [--duration=<ms>]
+  mrgr browser touchpad <browser_id> [<selector>] [--x=<n>] [--y=<n>] [--dx=<n>] [--dy=<n>] [--duration=<ms>]
   mrgr browser type <browser_id> [--] <text>...
   mrgr browser key <browser_id> <key> [--modifiers=<n>]
   mrgr browser network <browser_id> [--limit=<n>] [--filter=<text>] [--sse] [--clear]
@@ -40,12 +43,23 @@ Usage:
   mrgr android install <apk>
   mrgr android shell [--] <command>...
   mrgr deployment envs
+  mrgr deployment add <name> --vault=<vault> --env=<instance> [--engine=<engine>]
+  mrgr deployment remove <name>
   mrgr deployment <env> list
   mrgr deployment <env> deploy [<services>...] [--branch | --worktree] [--verbose]
+  mrgr deployment <env> bootstrap [--verbose]
   mrgr deployment <env> stop <services>...
   mrgr deployment <env> restart <services>...
   mrgr deployment <env> status [<services>...]
   mrgr deployment <env> logs [<services>...] [--lines=<n>] [--follow] [--for=<s>]
+  mrgr deployment <env> ssh [--server=<name>]
+  mrgr vault list
+  mrgr vault files <vault>
+  mrgr vault read <vault> <file>
+  mrgr vault write <vault> <file> [--from=<path>]
+  mrgr vault set <vault> <key> [--from=<path>]
+  mrgr vault delete <vault> <file>
+  mrgr vault key <vault>
   mrgr worktree conflicts
   mrgr worktree list
   mrgr worktree commit <message> [--summary=<text>]
@@ -60,9 +74,16 @@ Usage:
   mrgr msg confirm <id>
   mrgr msg ack <id>
   mrgr msg react <id> <emoji>
+  mrgr msg ask [--advice=<text>] [--answer=<text>]... [--stops-work] <to> [--] [<text>...]
+  mrgr msg questions
+  mrgr msg change <id> [--advice=<text>] [--answer=<text>]... [--stops-work] [--] [<text>...]
+  mrgr msg withdraw <id>
+  mrgr msg reopen <id>
   mrgr notes write [--] <text>...
   mrgr notes set <section> [--] [<text>...]
   mrgr notes append <section> [--] <text>...
+  mrgr notes log [--] <text>...
+  mrgr notes history [--search=<words>] [--since=<day>]
   mrgr notes [show]
   mrgr inbox list
   mrgr task list [--closed]
@@ -127,6 +148,10 @@ Usage:
   mrgr task resolve [--change=<c>]... [--done | --abort]
 
 Options:
+  --vault=<vault>      `deployment add`: a vault marked for agents (see `mrgr vault list`).
+  --env=<instance>     `deployment add`: the name of the server in _stack/instances.yml.
+  --engine=<engine>    `deployment add`: only dtool [default: dtool].
+  --from=<path>        `vault write`, `vault set`: the file with the content (default: the standard input).
   -h --help            Show this screen.
   --limit=<n>          Maximum lines/entries to return [default: 200].
   --offset=<n>         Lines from end to skip (for pagination) [default: 0].
@@ -141,6 +166,11 @@ Options:
   --to                 Scroll the page to bring the element into view (requires <selector>).
   --steps=<n>          scroll: send dx/dy as <n> small wheel events, like a user scrolling.
   --duration=<ms>      scroll --steps: spread the events over <ms> milliseconds [default: 1000].
+                       wheel: spread two or more notches; touchpad: length of the scroll, at most 10000.
+  --up=<n>             wheel: <n> notches up (one direction per call).
+  --down=<n>           wheel: <n> notches down.
+  --left=<n>           wheel: <n> notches to the left.
+  --right=<n>          wheel: <n> notches to the right.
   --filter=<text>      Filter network entries by URL, event name, or data substring
                        (console: by text).
   --sse                Show only SSE connections with status and recent messages.
@@ -157,9 +187,16 @@ Options:
   --worktree           Old name of the default (active task's folder); still accepted.
   --verbose            Stream the full deploy log as it runs (default: one dot per 15 s;
                        last 100 lines printed on failure).
-  --timeout=<s>        terminal run: seconds to wait for the prompt to come back [default: 30].
+  --timeout=<s>        terminal run: seconds to wait for the prompt to come back (30 if left out).
+  --server=<name>      deployment ssh: the server, when the environment has more than one.
   --versions           task show: list the versions of the task description (who, when).
   --version=<n>        task show: print version <n> of the task description (1 = the first).
+  --advice=<text>      msg ask|change: what you advise, one line
+  --answer=<text>      msg ask|change: a short answer to choose from (repeatable, max 5); with --advice the
+                       first one is the advised one; all given ones replace the old ones
+  --stops-work         msg ask|change: your work stands still until the answer (listed first)
+  --since=<day>        notes history: only lines logged on or after this UTC day (YYYY-MM-DD).
+  --search=<words>     notes history: only lines containing all these words (case-insensitive).
   --summary=<text>     worktree commit: the description of ALL your handed-in changes together,
                        used when the user lands them as one commit (replaces the earlier one;
                        updated also when there is nothing new to hand in).
@@ -168,6 +205,9 @@ Terminals:
   To run a shell command use `terminal run <id> "<command>"`: it types the line, presses Enter
   itself (don't add a newline or Enter) and prints the output once the prompt is back (`--timeout`).
   `terminal send` types raw keys only (answers to interactive prompts, Ctrl keys).
+  `terminal list` shows who opened each one (OWNER) and whether it has ended: an ended one takes no input,
+  `terminal content` still shows its text. `terminal close <id>` closes it, its text goes too. Agents may
+  close only terminals opened by agents, never the user's.
 
 Team members:
   `now` prints the server time (UTC), the clock all stamps come from (messages, task events,
@@ -184,7 +224,7 @@ Team members:
   refused while that project is not loaded); `msg ack <id>` marks a message shown during your
   turn as handled (otherwise it is delivered again after the turn), or a message you got that needs no
   answer (a turn that ends without answering a person who wrote to you gets one reminder; the user or a Telegram
-  person whose message you ack without a reaction and don't write to after it sees a ✅ on it when your turn ends); `msg react <id> <emoji>` puts one emoji on a message you sent or got (the same again removes it): use it instead of Ok/thanks messages; on a message you got it counts as `msg ack` (no ack after it; it stays handled if you remove the emoji); it never wakes anyone, the other side sees it with its next turn (a reaction of the user or a Telegram person on your messages does wake you: answer it only if it needs an answer); on a Telegram person's message it shows in Telegram too (an emoji Telegram does not allow as a reaction shows as 👍, the output says so); `notes write <text>` replaces your whole state note, `notes set <section> <text>` replaces one `## <section>` of it (created if missing, empty text removes it), `notes append <section> <line>` adds a line to one; `notes` prints it; `inbox list`
+  person whose message you ack without a reaction and don't write to after it sees a ✅ on it when your turn ends); `msg react <id> <emoji>` puts one emoji on a message you sent or got (the same again removes it): use it instead of Ok/thanks messages; on a message you got it counts as `msg ack` (no ack after it; it stays handled if you remove the emoji); it never wakes anyone, the other side sees it with its next turn (a reaction of the user or a Telegram person on your messages does wake you: answer it only if it needs an answer); on a Telegram person's message it shows in Telegram too (an emoji Telegram does not allow as a reaction shows as 👍, the output says so); `msg ask user <text>` asks the user a question that waits in the chat until it is answered (only what stops your work or what only the user can decide; held as a draft like `msg send`, and in the same place: a held message or question to the user is replaced by the next `msg send` or `msg ask`, the output names it; a Telegram person gets it as plain text, without a state; not for teammates); `msg questions` lists your open ones; `msg change <id>` changes an open question: it replaces the text or options you give and keeps the rest (`--advice=` or one `--answer=` left empty takes them off, `--stops-work` can't be taken off); `msg withdraw <id>` takes a question off; `msg reopen <id>` opens an answered or withdrawn one again (refused while an answer you have not read waits); `notes write <text>` replaces your whole state note, `notes set <section> <text>` replaces one `## <section>` of it (created if missing, empty text removes it), `notes append <section> <line>` adds a line to one; the state note holds only the present and has a size limit (over it a write is refused, unless it makes the note no longer than it is); `notes log <line>` adds one UTC-stamped line to your notes log, `notes history [--search=<words>] [--since=<day>]` reads the newest log lines (oldest first within the selection, output limited), and the latest log lines come back in your seed after a restart; `notes` prints your state note; `inbox list`
   shows messages not delivered to you yet. `task …` works with the team's tasks (`--note` is kept in
   the task's history and goes with the event to the people involved; mrgr sends the user no task
   reports: report task status to the user yourself, per your send.user rules): `start` gives
@@ -277,6 +317,68 @@ Scope:
   Every command acts on the project that owns the current agent session.
   <env> is a deployment environment name (see `mrgr deployment envs`);
   deploy/status/logs without <services> cover all services.
+  deploy, stop and restart are refused on an environment that does not allow agents to manage
+  it (the user's switch "Allow agents to manage" in its settings); logs and status always work.
+  `deployment <env> restart` builds nothing and brings no changes of the vault or of the
+  deployment settings: use deploy for that.
+  `deployment <env> bootstrap` sets up the server of <env> and follows the output like a deploy;
+  only for a fresh server: on one in use it can reboot it, restart docker and the
+  registry, and close the Kubernetes ports to the outside.
+  Stopping the run does not stop a command that is already running on the server.
+  `deployment <env> ssh` opens a terminal on a server of <env> (prints its id for `mrgr terminal`, the user
+  sees it too). You are root there and can read everything on that server: only where the user allows it.
+  Look with `mrgr terminal list` first: when one to that server is open, go on in it. Run commands with
+  `mrgr terminal run <id> "<command>"` (it gives no exit code: add `; echo $?`). The user can step in at any time.
+  It stays open after your work: `mrgr terminal close <id>` when the work on the server is really over. It ends
+  when the user switches agents off for <env>, changes its engine, server or vault, or removes <env>, and when
+  the member that opened it is removed from the team.
+
+Deployment environments of your own:
+  `deployment add` adds an environment that agents manage, with a vault marked for them, never prod, and says
+  what is still missing; `deployment remove` removes one that an agent added (its services on the server, the
+  vault and the key stay). The user turns on deploys from a worktree in its settings; without that use
+  `deploy --branch`.
+
+A new environment, deployment add and vault, step by step:
+  1. The user makes a vault and ticks "Agents may use and manage" in its settings.
+  2. `mrgr vault key <vault>` makes the SSH key and prints its public line.
+  3. The user adds that line for root on the server (the deployment logs in as root with this key) and sends
+     the IP and, for https, the DNS name.
+  4. `mrgr vault write <vault> vault.yml` with the IP and all secrets (YAML); if other environments use the
+     vault already, add each value with `mrgr vault set` instead.
+  5. `mrgr deployment add <name> --vault=<vault> --env=<instance>`
+  6. Write _stack in the project (below) and hand it in.
+  7. The user lands it: the server is set up from the branch, not from your folder.
+  8. `mrgr deployment <name> bootstrap` sets up the server.
+  9. `mrgr deployment <name> deploy --branch`
+  10. `mrgr deployment <name> status`, and `logs` when something does not run.
+  The files in _stack:
+    stack.yml      `namespace: <project>`, `instances: !include instances.yml`, `services: !include services.yml`
+    instances.yml  <instance>, the name given to --env, then its servers by name, each with `public_ip` (another
+                   SSH port as "ip:port") and, for the main one, `root: true`
+    services.yml   the services by name; `build` (folder of the image), `cmd` and `volumes` are some of the keys
+    vars.yml       if there is one: settings such as `user: root` and `key_filename: root.pem`
+  The IP and the secrets stay in the vault, _stack only looks them up: public_ip: "{{ vault.instances.test.public_ip }}"
+  reads instances > test > public_ip of vault.yml. Never write vault.yml or root.pem into the project yourself:
+  each deploy takes them from the vault.
+
+Vaults:
+  A vault holds the secrets of an environment. Only the user marks one for agents; in a marked vault you may
+  read and change everything, of the others you see only the name.
+  `vault list` shows the vaults of the project; `vault files <vault>` the files of a marked one
+  and the names of the single values the user has set on the page, which win over vault.yml;
+  `vault read` prints a file, never one that holds a private key;
+  `vault write` takes the content from the standard input or from `--from=<path>` (text, at most 256 KB) and
+  replaces an existing file, but never a private key in root.pem: delete that first;
+  it replaces the whole file, and a vault.yml that is not valid YAML is refused;
+  `vault set <vault> <key>` changes one value in vault.yml and keeps all others, also when somebody else sets one
+  at the same time: use it for a vault that several environments share. `a.b` is b below a. The value comes from
+  the standard input or `--from=<path>`, never as an argument, and is stored as text without its last line end:
+    printf %s "$PASSWORD" | mrgr vault set demo-vault db.password
+  Comments in vault.yml are lost. Its environments get the value with their next deploy;
+  `vault delete` deletes a file;
+  `vault key <vault>` makes an SSH key in root.pem, where the deployment looks for it, and prints the public
+  line for the server; if root.pem is there it changes nothing and prints the line of that key.
 
 Browser sessions:
   `browser open [<url>]` opens a browser of your own (prints its id; the user sees it in
@@ -284,6 +386,9 @@ Browser sessions:
   browsers opened by members, and at most 3 member browsers are open per project. Ad hoc browser
   checks use mrgr browser sessions; Playwright only attached to a mrgr browser via `browser cdp`,
   never headless.
+  `browser open` and `browser navigate` return when the page is loaded, or after about 10 s with
+  "the page is still loading, try again" (the browser stays open). A localhost address given to
+  `open` is loaded only with the first command after it, which attaches the browser (see below).
   `browser cdp <id>` opens a tunnel from this session to the DevTools port of a browser this
   session opened and prints its ws://127.0.0.1:<port>/devtools/browser/<id> URL, for
   Playwright's `chromium.connect_over_cdp(url)` (use `browser.contexts[0]`; the user watches
@@ -306,12 +411,16 @@ Browser debugging:
   whether or not devtools are open in the UI. `browser eval <id> <js>` (or --file=<path>) runs JS
   in the page, awaits a promise result and prints it (objects as JSON); a JS error exits non-zero.
   `browser scroll ... --steps=<n> [--duration=<ms>]` scrolls like a user (many small wheel events).
+  `browser wheel <id>` turns a mouse wheel: the page sees one event of 120 px per notch (wheelDelta 120).
+  `browser touchpad <id>` scrolls like two fingers: the page sees many small steps, wheelDelta = -1 x delta
+  (a real MacBook may send other factors). The run-out after the fingers lift can not be imitated.
+  A cancelled touchpad command scrolls on in the browser until its --duration is over.
   `browser fps <id>` shows the page's frame rate (the browser display's refresh rate, which
   requestAnimationFrame follows; not the stream's framerate); `browser fps <id> 60|120` sets it
   (kept across resizes); a new rate reloads the page, like a resize. A new browser starts at 60.
 
 Browser input targeting:
-  For click/move/scroll, specify either <selector> (CSS) or --x/--y coordinates.
+  For click/move/scroll/wheel/touchpad, specify either <selector> (CSS) or --x/--y coordinates.
   When a selector is given, coordinates are resolved from the element's bounding box center.
 
 Key names for 'browser key':

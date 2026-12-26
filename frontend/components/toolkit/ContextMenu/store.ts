@@ -9,6 +9,8 @@ export interface ContextMenuOption {
     isDisabled?: boolean;
     // Rich content rendered instead of `title` when present (title stays the plain-text label).
     content?: ReactNode;
+    // Second line under the title in small muted text, e.g. why a disabled option can not be picked.
+    note?: string;
 }
 
 export class ContextMenuStore {

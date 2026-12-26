@@ -57,7 +57,7 @@ This is separate from the optional build-time `ca` secret of a private image var
 | `/workspace` | `mrgr_workspace` | Project code that agents work on. This is `MRGR_ROOT_FOLDER`. |
 | `/mrgr` | `mrgr_data` | All runtime data: repositories, deployments, agent sessions, local storage. A single volume covers everything under `MRGR_DATA_ROOT`. |
 
-You can use named volumes (as above) or host-path bind mounts. The entrypoint (`agent/docker/entrypoint.sh`) fixes ownership on startup, so files created on a previous run with a different UID still work after you change `PUID`.
+You can use named volumes (as above) or host-path bind mounts. On startup the entrypoint (`agent/docker/entrypoint.sh`) gives `/mrgr` with everything in it to `PUID:PGID`. For `/home/mrgr` and `/workspace` it changes only the folder itself, and only when it belongs to root (`/home/mrgr` also when `PUID` changes the user's UID). It does not touch what is inside these two, and leaves a `/workspace` of any other user as it is: set the owner of those files yourself, also after you change `PUID`.
 
 ## Docker access modes
 

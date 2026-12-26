@@ -146,7 +146,8 @@
 }
 
 .deploy_section__env_select {
-    flex: 0 0 auto;
+    /* A long name gives way and is cut off. */
+    flex: 0 1 auto;
     min-width: 6.25rem;
 }
 
@@ -159,6 +160,8 @@
 }
 
 .deploy_section__env_option_name {
+    /* The name, not the icon before it, sets the option's text baseline. */
+    align-self: baseline;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -186,7 +189,7 @@
 
 .deploy_section__search_input {
     flex: 1;
-    min-width: 0;
+    min-width: 5.5rem;
     background: var(--color-input-bg);
     border: 1px solid var(--color-input-border);
     color: var(--color-text);
@@ -652,9 +655,10 @@
 
 .deploy_section__error_banner_icon {
     flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    height: 1.3rem; /* one line of the summary */
     font-size: 0.9375rem;
-    font-family: sans-serif;
-    margin-top: 1px;
 }
 
 /* ── Empty state ── */
@@ -1146,6 +1150,7 @@
 }
 
 .deploy_section__terminal_tab {
+    position: relative;
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -1175,10 +1180,30 @@
     border-bottom-color: var(--color-accent);
 }
 
-.deploy_section__terminal_tab_label {
+.deploy_section__terminal_tab_label,
+.deploy_section__terminal_tab_owner {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 8.75rem;
+}
+
+.deploy_section__terminal_tab_owner {
+    opacity: 0.6;
+}
+
+/* An ended terminal: a stop square inside the left padding, so the tab keeps its width. */
+.deploy_section__terminal_tab.ended::before {
+    content: "";
+    position: absolute;
+    left: 0.375rem;
+    top: calc(50% - 0.1875rem);
+    width: 0.375rem;
+    height: 0.375rem;
+    background: var(--color-text-muted);
+}
+
+.deploy_section__terminal_tab.ended .deploy_section__terminal_tab_label {
+    opacity: 0.6;
 }
 
 .deploy_section__terminal_tab_close {
@@ -1420,4 +1445,67 @@
     color: var(--color-error);
     font-size: 0.75rem;
     white-space: pre-wrap;
+}
+
+/* ── Bootstrap ── */
+
+/* As high as the select and the search field beside it. */
+.deploy_section__bootstrap_btn {
+    align-self: stretch;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0 0.625rem;
+    white-space: nowrap;
+    font-family: inherit;
+    font-size: 0.75rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-3);
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color 0.1s;
+}
+
+@media (pointer: fine) {
+    .deploy_section__bootstrap_btn:hover {
+        color: var(--color-text);
+    }
+}
+
+.deploy_section__log_stop_btn {
+    position: absolute;
+    top: 0.5rem;
+    right: 1rem;
+    z-index: 10;
+    padding: 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    border-radius: 0.1875rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-3);
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.deploy_section__card_btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* Right under the message, which keeps the distance to what follows it. */
+.deploy_section__bootstrap_warning {
+    margin: -0.6875rem 0 0.6875rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--color-error);
+}
+
+.deploy_section__bootstrap_confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3125rem;
+    margin-bottom: 0.6875rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
 }

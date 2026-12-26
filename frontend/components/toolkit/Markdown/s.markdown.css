@@ -104,6 +104,14 @@
     font-weight: 600;
 }
 
+/* Pictures stand apart from text: a row of their own, wrapping when there is no room */
+.markdown__images {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.375rem;
+}
+
 /* Wide tables scroll inside their wrapper instead of stretching the container */
 .markdown__table_wrap {
     margin: 0.5em 0;

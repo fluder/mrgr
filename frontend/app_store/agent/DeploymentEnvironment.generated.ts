@@ -23,6 +23,10 @@ export interface DeploymentEnvironmentData {
     error: string | null;
     is_refreshing: boolean;
     services_at: string;
+    supports_bootstrap: boolean;
+    is_bootstrapping: boolean;
+    agents_manage: boolean;
+    made_by_agent: boolean;
 }
 
 export class DeploymentEnvironmentStore {
@@ -37,6 +41,10 @@ export class DeploymentEnvironmentStore {
     error: string | null;
     is_refreshing: boolean;
     services_at: string;
+    supports_bootstrap: boolean;
+    is_bootstrapping: boolean;
+    agents_manage: boolean;
+    made_by_agent: boolean;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -53,6 +61,10 @@ export class DeploymentEnvironmentStore {
         this.error = wrapEntity(data.error, transport, [...chainPath, "error"]) ?? null;
         this.is_refreshing = wrapEntity(data.is_refreshing, transport, [...chainPath, "is_refreshing"]);
         this.services_at = wrapEntity(data.services_at, transport, [...chainPath, "services_at"]);
+        this.supports_bootstrap = wrapEntity(data.supports_bootstrap, transport, [...chainPath, "supports_bootstrap"]);
+        this.is_bootstrapping = wrapEntity(data.is_bootstrapping, transport, [...chainPath, "is_bootstrapping"]);
+        this.agents_manage = wrapEntity(data.agents_manage, transport, [...chainPath, "agents_manage"]);
+        this.made_by_agent = wrapEntity(data.made_by_agent, transport, [...chainPath, "made_by_agent"]);
         makeObservable(this, {
             id: observable,
             name: observable,
@@ -64,6 +76,10 @@ export class DeploymentEnvironmentStore {
             error: observable,
             is_refreshing: observable,
             services_at: observable,
+            supports_bootstrap: observable,
+            is_bootstrapping: observable,
+            agents_manage: observable,
+            made_by_agent: observable,
         });
     }
 
@@ -81,6 +97,10 @@ export class DeploymentEnvironmentStore {
 
     async refresh_old_services(): Promise<any> {
         return callRpc(this._transport, this._chainPath, "refresh_old_services", [], {});
+    }
+
+    async bootstrap(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "bootstrap", [], {});
     }
 }
 

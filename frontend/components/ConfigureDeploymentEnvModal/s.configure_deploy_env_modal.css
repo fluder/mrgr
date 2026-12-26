@@ -1,4 +1,16 @@
+/* A form taller than the window scrolls; title, environment tabs and Cancel / Save stay. */
+.dialog__box:has(.configure_deploy_env_modal__body) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100% - 1.125rem);
+}
+
+.dialog__box:has(.configure_deploy_env_modal__body) .dialog__body {
+    min-height: 0;
+}
+
 .configure_deploy_env_modal__body {
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 0;
@@ -34,6 +46,7 @@
 /* ── Tabs bar ── */
 
 .configure_deploy_env_modal__tabs_bar {
+    flex-shrink: 0;
     display: flex;
     flex-direction: row;
     align-items: stretch;
@@ -142,7 +155,23 @@
     display: flex;
     flex-direction: column;
     gap: 0.6875rem;
-    padding-top: 0.875rem;
+    min-height: 0;
+    overflow-y: auto;
+    /* Out to the box's edges: the scrollbar sits there and focus rings are not cut. */
+    margin: 0 -1.125rem;
+    padding: 0.875rem 1.125rem 0;
+}
+
+/* The scrollbar takes its room from the right padding, so the fields end where Save does. */
+@media (pointer: fine) {
+    .configure_deploy_env_modal__form {
+        scrollbar-gutter: stable;
+        padding-right: 0.5625rem;
+    }
+}
+
+.configure_deploy_env_modal__form > * {
+    flex-shrink: 0;
 }
 
 .configure_deploy_env_modal__field {
@@ -234,4 +263,62 @@
     font-size: 0.6875rem;
     color: var(--color-text-muted);
     margin-top: 0.125rem;
+}
+
+/* The engine's part of the form, a column like the form around it. */
+.configure_deploy_env_modal__engine {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6875rem;
+}
+
+.configure_deploy_env_modal__engine--locked {
+    opacity: 0.55;
+}
+
+/* Under the switch's text: the checkbox with its margins, then the gap. */
+.configure_deploy_env_modal__switch_more {
+    padding-left: calc(20px + 0.5rem);
+}
+
+.configure_deploy_env_modal__more_btn {
+    display: block;
+    margin-top: 0.125rem;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 0.6875rem;
+    color: var(--color-accent);
+    cursor: pointer;
+}
+
+@media (pointer: fine) {
+    .configure_deploy_env_modal__more_btn:hover {
+        color: var(--color-accent-hover);
+    }
+}
+
+@media (pointer: coarse) {
+    .configure_deploy_env_modal__more_btn {
+        padding: 0.25rem 0.75rem 0.25rem 0;
+    }
+}
+
+.configure_deploy_env_modal__checkbox--blocked {
+    color: var(--color-text-muted);
+    cursor: default;
+}
+
+.configure_deploy_env_modal__hint--reason {
+    color: var(--color-text);
+}
+
+.configure_deploy_env_modal__error {
+    flex-shrink: 0;
+    max-height: 6rem;
+    overflow-y: auto;
+    font-size: 0.75rem;
+    color: var(--color-error);
+    overflow-wrap: anywhere;
 }

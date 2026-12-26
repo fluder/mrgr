@@ -18,8 +18,8 @@ class DeployPhases(Protocol):
 
 
 class IDeploymentEngine(ABC):
-    # True when restart() rebuilds from the source folder (so it redeploys that folder's code).
-    restart_rebuilds: bool = False
+    # True when the engine can set up a fresh server for an env (stream_bootstrap).
+    supports_bootstrap: bool = False
 
     @classmethod
     async def get_metadata(cls, project_path: str | None, settings: dict) -> dict:
@@ -35,6 +35,12 @@ class IDeploymentEngine(ABC):
     @abstractmethod
     async def get_attach_command(self, service: str, vault_data: dict, env: str | None = None) -> dict:
         """Return {'cmd': list[str], 'cwd': str|None} to spawn an interactive shell in a service."""
+        ...
+
+    @abstractmethod
+    async def get_ssh_command(self, server: str, vault_data: dict, env: str | None = None) -> dict:
+        """Return {'cmd': list[str], 'cwd': str|None, 'server': str} to open SSH to a server of env ('' = its
+        only one). cmd must not leave a local shell when the connection ends."""
         ...
 
     def service_folders(self, service: str) -> list[str] | None:
@@ -57,7 +63,9 @@ class IDeploymentEngine(ABC):
     async def stop(self, services: list[str], vault_data: dict, env: str | None = None) -> dict: ...
 
     @abstractmethod
-    async def restart(self, services: list[str], vault_data: dict, env: str | None = None) -> dict: ...
+    async def restart(self, services: list[str], vault_data: dict, env: str | None = None) -> dict:
+        """Start services again on the image they have: no build, no changed vault or settings."""
+        ...
 
     @abstractmethod
     async def logs(self, services: list[str], vault_data: dict, lines: int = 100, env: str | None = None) -> dict: ...
@@ -68,3 +76,7 @@ class IDeploymentEngine(ABC):
     @abstractmethod
     def stream_deploy(self, services: list[str], vault_data: dict, env: str | None = None,
                       phases: DeployPhases | None = None) -> AsyncIterator[str]: ...
+
+    def stream_bootstrap(self, vault_data: dict, env: str | None = None) -> AsyncIterator[str]:
+        """Set up env's fresh server so that the first deploy works; output and end like stream_deploy."""
+        raise ValueError("this deployment engine cannot set up a server")

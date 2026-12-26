@@ -60,7 +60,7 @@ export const ReplayDebug = observer(function ReplayDebug() {
                                     submitOnEnter
                                     onEnter={() => store.addMarkWithCut()}
                                 />
-                                <button
+                                <button data-dialog-button="main"
                                     className="replay_debug__btn"
                                     disabled={store.markName.trim() === "" || store.cutState === "loading"}
                                     onClick={() => store.addMarkWithCut()}

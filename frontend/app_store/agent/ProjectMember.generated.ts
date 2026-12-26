@@ -6,6 +6,7 @@ import { makeObservable, observable } from "mobx";
 import { applyJsonPatch, JsonPatchOp } from "@/app_store/rpc/json_patch";
 import { AgentTransport, callRpc } from "@/app_store/rpc/rpc";
 import { registerEntity, wrapEntity } from "@/app_store/rpc/entity";
+import { PinData } from "./Pin.generated";
 
 export interface ProjectMemberData {
     // Stamped onto every @observable model's dump at runtime (see
@@ -24,6 +25,8 @@ export interface ProjectMemberData {
     next_reminder_text: string;
     unread: number;
     chat: string[];
+    pins: PinData[];
+    questions: string[];
     last_rotation: string | null;
     active_task: string | null;
     doer_task: string | null;
@@ -48,6 +51,8 @@ export class ProjectMemberStore {
     next_reminder_text: string;
     unread: number;
     chat: string[];
+    pins: PinData[];
+    questions: string[];
     last_rotation: string | null;
     active_task: string | null;
     doer_task: string | null;
@@ -74,6 +79,8 @@ export class ProjectMemberStore {
         this.next_reminder_text = wrapEntity(data.next_reminder_text, transport, [...chainPath, "next_reminder_text"]);
         this.unread = wrapEntity(data.unread, transport, [...chainPath, "unread"]);
         this.chat = wrapEntity(data.chat, transport, [...chainPath, "chat"]);
+        this.pins = wrapEntity(data.pins, transport, [...chainPath, "pins"]);
+        this.questions = wrapEntity(data.questions, transport, [...chainPath, "questions"]);
         this.last_rotation = wrapEntity(data.last_rotation, transport, [...chainPath, "last_rotation"]) ?? null;
         this.active_task = wrapEntity(data.active_task, transport, [...chainPath, "active_task"]) ?? null;
         this.doer_task = wrapEntity(data.doer_task, transport, [...chainPath, "doer_task"]) ?? null;
@@ -95,6 +102,8 @@ export class ProjectMemberStore {
             next_reminder_text: observable,
             unread: observable,
             chat: observable,
+            pins: observable,
+            questions: observable,
             last_rotation: observable,
             active_task: observable,
             doer_task: observable,

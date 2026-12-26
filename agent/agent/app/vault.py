@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import json
 import logging
+import threading
 
 from pydantic import Field, PrivateAttr
 
@@ -11,6 +13,7 @@ from agent.shared.interfaces.vault import IVault
 from agent.shared.interfaces.vault_engine import IVaultEngine
 from agent.infra.engines.vault.local_folder.local_folder import LocalFolderVaultEngine
 
+from agent.app.deployment.agent_vaults import AgentVaults, whole_save
 from agent.app.sandbox_session import SandboxSession
 from agent.shared.exposure import ui_exposed
 
@@ -32,9 +35,15 @@ class Vault(Observable, IVault):
     name: str = Field(default="")
     engine: str = Field(default="local_folder")
     keys: list[str] = Field(default_factory=list)
+    # Agents may use and change everything in here. Only the user sets it (set_agents_allowed).
+    agents_allowed: bool = False
 
     _vault_engine: IVaultEngine = PrivateAttr()
     _storage_session: SandboxSession | None = PrivateAttr(default=None)
+    _agent_vaults: AgentVaults | None = PrivateAttr(default=None)
+    # Held (in a thread) by what agents do with the files: one at a time.
+    _files_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _persist_lock: asyncio.Lock = PrivateAttr(default_factory=asyncio.Lock)  # keeps saves in order
 
     def __init__(
         self,
@@ -42,12 +51,14 @@ class Vault(Observable, IVault):
         project_path: str,
         vault_id: str | None = None,
         storage_session: SandboxSession | None = None,
+        agent_vaults: AgentVaults | None = None,
         **data,
     ):
         vault_engine = _default_vault_engine(project_path, vault_id)
         super().__init__(**data)
         self._vault_engine = vault_engine
         self._storage_session = storage_session
+        self._agent_vaults = agent_vaults
         self.create_task(self._refresh_keys())
 
     @classmethod
@@ -59,6 +70,8 @@ class Vault(Observable, IVault):
         engine: str = "local_folder",
         *,
         storage_session: SandboxSession | None = None,
+        agent_vaults: AgentVaults | None = None,
+        agents_allowed: bool = False,
     ) -> "Vault | None":
         if engine != "local_folder":
             logger.warning("unsupported vault engine %r, skipping vault creation", engine)
@@ -70,6 +83,8 @@ class Vault(Observable, IVault):
                 id=vault_id,
                 name=name,
                 storage_session=storage_session,
+                agent_vaults=agent_vaults,
+                agents_allowed=agents_allowed,
             )
         except Exception:
             logger.warning("failed to create vault for %r", vault_id, exc_info=True)
@@ -86,6 +101,28 @@ class Vault(Observable, IVault):
             self.engine = engine
             self._reinit_engine(engine)
         self.create_task(self._persist())
+
+    @ui_exposed
+    async def set_agents_allowed(self, allowed: bool) -> None:
+        """The user's mark. Taking it off is refused while agents manage an environment with this vault."""
+        allowed = allowed is True
+        async with self._agent_vaults.lock:
+            if allowed == self.agents_allowed:
+                return
+            if not allowed:
+                self._agent_vaults.check_release(self.id)
+            async with self._persist_lock:
+                if self._storage_session is None:
+                    raise ValueError("this vault does not exist any more")
+                try:
+                    await whole_save(self._save(allowed))
+                except BaseException as e:
+                    self.create_task(self._persist())  # the file may be half changed
+                    if not isinstance(e, Exception):  # cancelled
+                        raise
+                    logger.warning("Failed to save the mark of vault %s", self.id, exc_info=True)
+                    raise RuntimeError("the vault could not be saved, nothing was changed") from e
+                self.agents_allowed = allowed
 
     @ui_exposed
     async def set_key(self, key: str, value: str) -> None:
@@ -130,15 +167,17 @@ class Vault(Observable, IVault):
         return {"keys": resolved_keys, "files": resolved_files}
 
     async def _persist(self) -> None:
-        if self._storage_session is None:
-            return
-        try:
-            data = {"id": self.id, "name": self.name, "engine": self.engine}
-            await self._storage_session.write_file(
-                f"{self.id}.json", json.dumps(data, ensure_ascii=False)
-            )
-        except Exception:
-            logger.warning("Failed to persist vault %s", self.id, exc_info=True)
+        async with self._persist_lock:
+            if self._storage_session is None:
+                return
+            try:
+                await self._save(self.agents_allowed)
+            except Exception:
+                logger.warning("Failed to persist vault %s", self.id, exc_info=True)
+
+    async def _save(self, agents_allowed: bool) -> None:
+        data = {"id": self.id, "name": self.name, "engine": self.engine, "agents_allowed": agents_allowed}
+        await self._storage_session.write_file(f"{self.id}.json", json.dumps(data, ensure_ascii=False))
 
     async def _refresh_keys(self) -> None:
         self.keys = await self._vault_engine.list_keys()

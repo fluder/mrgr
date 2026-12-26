@@ -70,7 +70,10 @@ async def _root(conn: CliConnection, name: str) -> Any:
         # Bound to the caller: an agent drives only its own emulator.
         from agent.app.android.cli_facade import AndroidCli
         return AndroidCli(project, conn.agent_session_id)
-    raise ValueError(f"unknown chain root {name!r}; expected 'project', 'container', 'worktree', 'team', 'android' or 'session_deployment'")
+    if name == "vault":
+        from agent.app.vault_cli import VaultCli
+        return VaultCli(project)
+    raise ValueError(f"unknown chain root {name!r}; expected 'project', 'container', 'worktree', 'team', 'android', 'vault' or 'session_deployment'")
 
 
 async def _auto_attach_browser(conn: CliConnection, root: Any, chain) -> None:
@@ -155,12 +158,16 @@ async def _handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
     if head.method == "project" and rest[0].method == "team":
         # Team members act only through the `team` root, bound to themselves.
         raise PermissionError("use the `team` root: `mrgr team|msg|notes|task …`")
+    if head.method == "project" and rest[0].method == "vaults":
+        # The names of the values in it, also of a vault not marked for agents.
+        raise PermissionError("use the `vault` root: `mrgr vault …`")
     if head.method != "team":
         # Terminal, browser, deployment and the worktree are a doer's; a talker has
         # only the `team` root (messages, tasks, queue, KB, notes, reminders).
         from agent.app.team.cli_facade import TALKER, refuse, session_side
         if session_side(_project_of(conn.agent_session_id), conn.agent_session_id) == TALKER:
-            raise refuse(TALKER, {"container": "mrgr worktree", "worktree": "mrgr worktree", "session_deployment": "mrgr deployment"}.get(
+            raise refuse(TALKER, {"container": "mrgr worktree", "worktree": "mrgr worktree", "session_deployment": "mrgr deployment",
+                                  "vault": "mrgr vault"}.get(
                 head.method, "mrgr terminal / browser / deployment"))
     _caller_session_id.set(conn.agent_session_id)
     root = await _root(conn, head.method)

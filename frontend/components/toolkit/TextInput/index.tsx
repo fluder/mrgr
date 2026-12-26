@@ -38,6 +38,10 @@ export const TextInput = container((props: {
     // Called after the text has been written to the DOM, whoever changed it (typing, or the owner setting the value:
     // sending a prompt, switching drafts). The owner's own effect runs before this child has the new value.
     onValueRendered?: () => void;
+    // Shown over the on-screen keyboard's own edit box, for what stands over this input and the keyboard covers.
+    keyboardHeader?: React.ReactNode;
+    // A new object opens the on-screen keyboard (touch): for a button that asks the user to type. Focus alone does not.
+    keyboardRequest?: object | null;
 }) => {
     const store = props.store;
     const className = "text_input " + (props.isTextArea ? "text_input--textarea " : "") + (props.className || "");
@@ -92,6 +96,24 @@ export const TextInput = container((props: {
         );
     };
 
+    const openKeyboard = () => {
+        if (store.selectOnFocus) {
+            store.setSelectionRange(0, store.value.length);
+        } else {
+            store.setCursor(store.value.length);
+        }
+        const rect = (textareaRef.current ?? plainInputRef.current)?.getBoundingClientRect();
+        store.openKeyboard(!!rect && rect.bottom > window.innerHeight - VKB_HEIGHT);
+        hiddenInputRef.current?.focus();
+    };
+
+    const lastRequest = useRef(props.keyboardRequest);  // one already there when the input mounts is old
+    useEffect(() => {
+        if (props.keyboardRequest === lastRequest.current) return;
+        lastRequest.current = props.keyboardRequest;
+        if (IS_TOUCH && props.keyboardRequest && !store.vkbVisible) openKeyboard();
+    }, [props.keyboardRequest]);
+
     if (IS_TOUCH) {
         // Show the cursor overlay when VKB is open and the embedded display is not shown.
         const showOverlay = store.vkbVisible && !store.vkbShowEmbedded;
@@ -107,14 +129,7 @@ export const TextInput = container((props: {
                 // Overlay or embedded display handles cursor repositioning.
                 return;
             }
-            if (store.selectOnFocus) {
-                store.setSelectionRange(0, store.value.length);
-            } else {
-                store.setCursor(store.value.length);
-            }
-            const rect = (textareaRef.current ?? plainInputRef.current)?.getBoundingClientRect();
-            store.openKeyboard(!!rect && rect.bottom > window.innerHeight - VKB_HEIGHT);
-            hiddenInputRef.current?.focus();
+            openKeyboard();
         };
 
         // When the overlay is active it renders all text visually — the real
@@ -202,6 +217,7 @@ export const TextInput = container((props: {
                     onInsertText={(text) => store.insertText(text)}
                     onSelectAll={() => store.setSelectionRange(0, store.value.length)}
                     showEmbedded={store.vkbShowEmbedded}
+                    header={props.keyboardHeader}
                     excludeRef={excludeRef}
                     enableSplitter={props.enableSplitter}
                     password={store.password}

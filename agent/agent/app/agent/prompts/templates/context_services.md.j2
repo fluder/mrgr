@@ -2,3 +2,5 @@ Context deployment services (use the `mrgr` CLI: `mrgr deployment <env> status|l
 {% for ref in services %}
 - {{ ref.id }} in environment {{ ref.env }}: `mrgr deployment {{ ref.env | shquote }} logs {{ ref.id | shquote }}` (returns last 200 lines; add `--follow --for=<s>` to stream for <s> seconds)
 {% endfor %}
+Deploy, stop and restart work only on environments that allow agents to manage them (the user's switch "Allow agents to manage" in the environment's settings); logs and status always work.
+Where the user allows agents to manage the environment, `mrgr deployment <env> ssh` opens a terminal on its server: you are root there and see everything on it. Go on in an open one (`mrgr terminal list`), run commands with `mrgr terminal run <id> "<command>"`; the user sees them and can step in. `mrgr terminal close <id>` when the work on the server is over.

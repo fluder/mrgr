@@ -99,6 +99,8 @@ export type VirtualListHandle<T = any> = {
     // Stop following and put the row at the top of the view, `offset` px further down the list (negative: the row
     // ends up that far below the top). No-op for a key the list does not hold.
     scrollToItem: (key: string, options?: { offset?: number; smooth?: boolean }) => void;
+    // Whether the whole row is in the view, less `insetPx` at its top.
+    isRowInView: (key: string, insetPx?: number) => boolean;
     // The rows in the view less `insetPx` at its top and at its bottom; null while the list is hidden.
     view: (insetPx?: number) => ListView<T> | null;
     following: () => boolean;  // stays at the end as rows arrive
@@ -282,13 +284,19 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         remember();
         h.scrollToIndex(index, { align: "start", offset, smooth });
     };
+    const isRowInView = (key: string, insetPx = 0) => {
+        const el = scrollerOf(), row = el?.querySelector(`[data-key="${CSS.escape(key)}"]`);
+        if (!el || !row) return false;
+        const within = el.getBoundingClientRect(), box = row.getBoundingClientRect();
+        return box.top >= within.top + insetPx && box.bottom <= within.bottom;
+    };
     const view = (insetPx = 0): ListView<T> | null => {
         const h = listRef.current, d = dims.current;  // cached sizes: callable from the scroll path without a layout read
         if (!h || !d || !laidOut() || !shownItems.current.length) return null;
         const first = rowAt(h, h.scrollOffset + insetPx), last = rowAt(h, h.scrollOffset + d.ch - insetPx);
         return { rows: shownItems.current, first, last, following: atBottom.current };
     };
-    React.useImperativeHandle(ref, () => ({ scrollToEnd: jumpToEnd, scrollToItem, view, following: () => atBottom.current }));
+    React.useImperativeHandle(ref, () => ({ scrollToEnd: jumpToEnd, scrollToItem, isRowInView, view, following: () => atBottom.current }));
     const keepPlace = () => {
         if (!listRef.current) return;
         noteAnchor();

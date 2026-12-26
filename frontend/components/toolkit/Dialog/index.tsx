@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import { createPortal } from "react-dom";
 import { useAction } from "@/components/toolkit/InputProvider";
+import { DialogBox, type DialogFocusStart } from "./c.DialogBox";
 import "./s.dialog.css";
 
 
@@ -12,6 +13,7 @@ export function Dialog(props: {
     fillOnPhone?: boolean;
     /** Render in the body, above the settings overlay (z-index 2000) and outside the pane it is opened from. */
     onTop?: boolean;
+    focusStart?: DialogFocusStart;
     children: React.ReactNode;
 }) {
     const overlayRef = useRef<HTMLDivElement>(null);
@@ -29,7 +31,7 @@ export function Dialog(props: {
             ref={overlayRef}
             onMouseDown={e => { if (e.target === overlayRef.current) props.onClose(); }}
         >
-            <div className={`dialog__box${props.wide ? " dialog__box--wide" : ""}${props.fillOnPhone ? " dialog__box--fill-phone" : ""}`}>
+            <DialogBox focusStart={props.focusStart} fieldEnter className={`dialog__box${props.wide ? " dialog__box--wide" : ""}${props.fillOnPhone ? " dialog__box--fill-phone" : ""}`}>
                 <div className="dialog__header">
                     <span className="dialog__title">{props.title}</span>
                     <button className="dialog__close" onClick={props.onClose}>✕</button>
@@ -37,7 +39,7 @@ export function Dialog(props: {
                 <div className="dialog__body">
                     {props.children}
                 </div>
-            </div>
+            </DialogBox>
         </div>
     );
     return props.onTop ? createPortal(overlay, document.body) : overlay;

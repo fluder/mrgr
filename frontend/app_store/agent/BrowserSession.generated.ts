@@ -23,6 +23,7 @@ export interface BrowserSessionData {
     refresh_rate: number;
     is_alive: boolean;
     is_streaming: boolean;
+    opened_while_loading: boolean;
     whep_url: string | null;
     devtools_open: boolean;
     network_log: Record<string, unknown>[];
@@ -50,6 +51,7 @@ export class BrowserSessionStore {
     refresh_rate: number;
     is_alive: boolean;
     is_streaming: boolean;
+    opened_while_loading: boolean;
     whep_url: string | null;
     devtools_open: boolean;
     network_log: Record<string, unknown>[];
@@ -79,6 +81,7 @@ export class BrowserSessionStore {
         this.refresh_rate = wrapEntity(data.refresh_rate, transport, [...chainPath, "refresh_rate"]);
         this.is_alive = wrapEntity(data.is_alive, transport, [...chainPath, "is_alive"]);
         this.is_streaming = wrapEntity(data.is_streaming, transport, [...chainPath, "is_streaming"]);
+        this.opened_while_loading = wrapEntity(data.opened_while_loading, transport, [...chainPath, "opened_while_loading"]);
         this.whep_url = wrapEntity(data.whep_url, transport, [...chainPath, "whep_url"]) ?? null;
         this.devtools_open = wrapEntity(data.devtools_open, transport, [...chainPath, "devtools_open"]);
         this.network_log = wrapEntity(data.network_log, transport, [...chainPath, "network_log"]);
@@ -103,6 +106,7 @@ export class BrowserSessionStore {
             refresh_rate: observable,
             is_alive: observable,
             is_streaming: observable,
+            opened_while_loading: observable,
             whep_url: observable,
             devtools_open: observable,
             network_log: observable,
@@ -178,8 +182,8 @@ export class BrowserSessionStore {
         return callRpc(this._transport, this._chainPath, "mouse_button", [button, pressed], {});
     }
 
-    async scroll(dy: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "scroll", [dy], {});
+    async scroll(dy: any, dx?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "scroll", [dy, dx], {});
     }
 
     async key(keysym: any, pressed: any): Promise<any> {
@@ -216,6 +220,10 @@ export class BrowserSessionStore {
 
     async wheel(x: any, y: any, dx: any, dy: any, steps: any, duration_ms: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "wheel", [x, y, dx, dy, steps, duration_ms], {});
+    }
+
+    async touchpad(x: any, y: any, dx: any, dy: any, speed: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "touchpad", [x, y, dx, dy, speed], {});
     }
 
     async get_console_log(): Promise<any> {

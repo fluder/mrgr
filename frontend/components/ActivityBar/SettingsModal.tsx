@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP, UI_SCALE_DEFAULT } from "@/app_store/settings";
 import { useAction } from "@/components/toolkit/InputProvider";
 import { TextInput } from "@/components/toolkit/TextInput";
+import { DialogBox } from "@/components/toolkit/Dialog/c.DialogBox";
 
 // Number field on the shared TextInput. The text being typed lives in a view-local draft, so
 // partial input like "0." survives; a complete number is committed at once (the settings store
@@ -69,7 +70,7 @@ export const SettingsModal = container((props: { store: ActivityBarStore }) => {
             data-input-focus="move"
             onMouseDown={() => store.cancelSettings()}
         >
-            <div
+            <DialogBox
                 className="activity_bar__dialog activity_bar__settings_modal"
                 onMouseDown={e => e.stopPropagation()}
             >
@@ -241,10 +242,10 @@ export const SettingsModal = container((props: { store: ActivityBarStore }) => {
                         <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_cancel")}</button>
                     </Clickable>
                     <Clickable onClick={() => { if (store.canSaveSettings) store.saveSettings(); }}>
-                        <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" disabled={!store.canSaveSettings}>{t("settings_save")}</button>
+                        <button className="activity_bar__dialog_btn activity_bar__dialog_btn--create" data-dialog-button="main" disabled={!store.canSaveSettings}>{t("settings_save")}</button>
                     </Clickable>
                 </div>
-            </div>
+            </DialogBox>
         </div>
     );
 }, ActivityBarStore);

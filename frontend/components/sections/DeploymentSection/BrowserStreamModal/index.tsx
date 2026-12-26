@@ -4,6 +4,7 @@ import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { BrowserStreamModalStore, NETWORK_FILTERS, matchesNetworkFilter } from "./store";
+import { shownAddress } from "../store";
 import type { NetworkFilter } from "./store";
 import { StreamViewer, StreamViewerApi } from "@/components/toolkit/StreamViewer";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
@@ -71,7 +72,7 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
     useEffect(() => { setUrlInput(store.url); }, [store.browserSessionId]);
     useEffect(() => {
         const url = store.session?.current_url;
-        if (url && !urlInputFocusedRef.current) setUrlInput(url);
+        if (url && !urlInputFocusedRef.current) setUrlInput(shownAddress(url));
     }, [store.session?.current_url]);
 
     // Close display config panel on click outside

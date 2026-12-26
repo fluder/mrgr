@@ -6,6 +6,10 @@ Ten agents write ten times the code, and there's still only one of you to unders
 
 No app store and no desktop to pair with. Open mrgr in your phone's browser, add it to your home screen, and you have a full-screen app with your whole dev environment in it.
 
+![Pizza demo film](docs/assets/pizza-film.gif)
+
+*Recorded demo with cut waiting times: one wish on the phone, a small team builds, tests and fixes a pizza order page, then review and land.*
+
 <!-- TODO: screenshot or GIF from a phone: agent chat → review → streamed browser -->
 
 > **Status: alpha.** mrgr is built by a single maintainer and has no automated test suite yet. Expect rough edges and breaking changes.

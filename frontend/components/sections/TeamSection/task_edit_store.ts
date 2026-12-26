@@ -2,6 +2,7 @@ import { makeAutoObservable, runInAction } from "mobx";
 import { t } from "@/i18n";
 import type { ProjectTeamStore } from "@/app_store/agent";
 import { MilkdownEditorStore } from "@/components/toolkit/MilkdownEditor/store";
+import type { Node } from "@milkdown/kit/prose/model";
 import { MAX_FILE_BYTES, MAX_FILES, formatSize, uniqueName } from "@/components/AgentPane/attachments/files";
 import { uploadAttachment } from "@/components/AgentPane/attachments/api";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
@@ -48,6 +49,17 @@ export class TaskTextDraft {
         this._uploaded.clear();
         this.editor = this._newEditor();
         this.editorKey++;
+    }
+
+    // After a send of `sent`: empties the editor, but keeps what was typed or added since.
+    clearSent(sent: Node | undefined) {
+        const now = this.editor.snapshot();
+        if (!sent || !now || (now.doc.eq(sent) && !this.pending)) {
+            this.reset();
+            return;
+        }
+        this.editor.removeStart(sent);
+        this.text = this.editor.snapshot()?.markdown ?? this.text;
     }
 
     // Uploads each picture and puts it into the text at the cursor.
@@ -199,9 +211,11 @@ export class TaskEditStore {
         this.error = null;
         this.sending = true;
         try {
+            const sent = this.comment.editor.snapshot();
+            if (sent) this.comment.setText(sent.markdown);
             const { text, files } = this.comment.payload;
             await this._team.ui_comment_task(this.taskId, text, files);
-            runInAction(() => this.comment.reset());
+            runInAction(() => this.comment.clearSent(sent?.doc));
         } catch (e: any) {
             runInAction(() => { this.error = e?.message ?? String(e); });
         } finally {

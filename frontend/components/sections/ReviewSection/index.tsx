@@ -280,6 +280,9 @@ export const AgentChangesControls = observer((props: { store: ReviewSectionStore
     );
 });
 
+// A held Enter repeats a button's click; a header toggles once per press.
+const ignoreKeyRepeat = (e: React.KeyboardEvent) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); };
+
 // Changes handed in by agent sessions, one section per session: decide per file (approve /
 // reject with a reason), then Submit the session — approved changes land on the branch
 // (uncommitted or as commits), rejected ones go back to the agent with the reasons.
@@ -324,8 +327,10 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                         const tree = store.isChangeTree(g.id);
                         return (
                             <div key={g.id} className={"review_section__agent_group" + (locked ? " review_section__agent_group--locked" : "") + (collapsed ? " review_section__agent_group--collapsed" : "")}>
-                                <div className="review_section__agent_session">
-                                    <button className="review_section__agent_title" onClick={() => store.toggleSessionCollapsed(g.id)}>
+                                {/* The whole header toggles. The title button has no handler of its own: its click (mouse or Enter)
+                                    arrives here once. Buttons beside it stop their clicks. */}
+                                <div className="review_section__agent_session" onClick={() => store.toggleSessionCollapsed(g.id)}>
+                                    <button className="review_section__agent_title" onKeyDown={ignoreKeyRepeat}>
                                         <span className="review_section__agent_caret">{collapsed ? "▸" : "▾"}</span>
                                         <span className="review_section__agent_desc" title={g.title}>{g.title}</span>
                                     </button>
@@ -349,7 +354,7 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                             data-testid="review-by-change"
                                             title={t(tree ? "review_agent_by_files" : "review_agent_by_change")}
                                             aria-pressed={tree}
-                                            onClick={() => store.toggleChangeTree(g.id)}
+                                            onClick={e => { e.stopPropagation(); store.toggleChangeTree(g.id); }}
                                         >
                                             <svg style={{ width: "0.875rem", height: "0.875rem" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                                                 <path d="M4 4v14a2 2 0 0 0 2 2h4" />
@@ -376,8 +381,8 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                     const expanded = store.isChangeExpanded(ch.change_id);
                                     return (
                                         <div key={ch.change_id} className={"review_section__agent_change review_section__agent_change--" + status}>
-                                            <div className="review_section__agent_row">
-                                                <button className="review_section__agent_title" onClick={() => store.toggleChangeExpanded(ch.change_id)}>
+                                            <div className="review_section__agent_row" onClick={() => store.toggleChangeExpanded(ch.change_id)}>
+                                                <button className="review_section__agent_title" onKeyDown={ignoreKeyRepeat}>
                                                     <span className="review_section__agent_caret">{expanded ? "▾" : "▸"}</span>
                                                     <span className="review_section__agent_index">{idx + 1}</span>
                                                     <span className="review_section__agent_desc">{ch.description.split("\n")[0] || t("review_agent_no_description")}</span>
@@ -401,9 +406,9 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                                 )}
                                                 <span className="review_section__agent_meta">{ch.files.length} · {formatAge(ch.timestamp)}</span>
                                                 {!locked && (store.isPending(`change|${ch.change_id}`)
-                                                    ? <span className="review_section__agent_fa"><span className="review_section__file_action_spinner" aria-hidden /></span>
+                                                    ? <span className="review_section__agent_fa" onClick={e => e.stopPropagation()}><span className="review_section__file_action_spinner" aria-hidden /></span>
                                                     : (
-                                                        <span className="review_section__agent_tg" data-s={store.changeFileState(ch)} data-testid="review-change-toggle">
+                                                        <span className="review_section__agent_tg" data-s={store.changeFileState(ch)} data-testid="review-change-toggle" onClick={e => e.stopPropagation()}>
                                                             <Clickable onClick={() => store.approveChange(ch.change_id)}>
                                                                 <button className="review_section__agent_tg_cell review_section__agent_tg_cell--ok" data-testid="review-approve-change" title={store.isChecking(ch) ? t("review_agent_checking") : t("review_agent_approve_change")} disabled={store.isChecking(ch)}
                                                                     aria-label={t("review_agent_approve_change")}>{ICON_CHECK}</button>
@@ -865,7 +870,7 @@ export const ReviewSection = container((props: {
             ) : changesContent}
 
             {store.revertAllDialogOpen && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("review_revert_all_title")}
                     message={t("review_revert_all_confirm")}
                     confirmLabel={t("review_revert_all_btn")}
@@ -876,7 +881,7 @@ export const ReviewSection = container((props: {
             )}
 
             {store.fileToRemove && (
-                <ConfirmDialog
+                <ConfirmDialog focusStart="cancel"
                     title={t("review_remove_file_title")}
                     message={t("review_remove_file_confirm").replace("{path}", store.fileToRemove)}
                     confirmLabel={t("review_remove_file_btn")}

@@ -37,6 +37,9 @@ knowledge:
       When you are blocked, say at once what you need and from whom. Silent waiting looks like work and costs hours.
   - kind: rule
     text: |-
+      If all you want to say is "I saw it", "I am working on it" or "please wait", put one reaction (👀 seen and working, 👍 agreed) and write no text. Write text only for something new, such as a result, a question, a decision, a blocker or a changed time. Send the result as text later.
+  - kind: rule
+    text: |-
       Write a decision down when it is made: about one task into that task, a lasting rule into your knowledge.
     why: a restarted session keeps only its notes, its knowledge and the last few messages.
   - kind: rule
@@ -176,7 +179,7 @@ knowledge:
       After a mistake in teamwork, think first how the tool or the process could make it impossible, and propose that. A rule for yourself comes second.
   - kind: rule
     text: |-
-      Answer a question about how something works in two steps: one line now with what you know and that you are checking, the full answer when it is checked.
+      Answer a question about how something works in two steps: one line now with what you know (if nothing yet, only 👀), the full answer when it is checked.
   - kind: rule
     text: |-
       Ask one short question when "the issue" could mean two things, and repeat by name what you understood when the user answers only with a number.
@@ -238,7 +241,7 @@ knowledge:
       Explain a bug as numbered steps in plain words: the state, the action, what should happen, what goes wrong.
   - kind: preference
     text: |-
-      Write to the user about deliveries, questions, real problems and changes of a task's status. Do not send "still working" messages.
+      Write to the user about deliveries, questions, real problems and changes of a task's status.
   - kind: preference
     text: |-
       Announce a change of a task's status to the user in this block, one block per task, also when several tasks change in one message. Icons: 🆕 created, ▶️ started or assigned, 🔁 reopened, 🏁 delivered. A delivery also names what was not checked.
@@ -253,9 +256,6 @@ knowledge:
   - kind: preference
     text: |-
       Show the work queue as one line per task: who has it and whether it is running, queued, waiting for the user or done.
-  - kind: preference
-    text: |-
-      React with an emoji when you have nothing to add, for example 👍 for agreed and 👀 for "seen, working on it". Do not send a text as well.
   - kind: preference
     text: |-
       Keep a task title to about five words that say what to do. Only a bug report may name the symptom instead.
@@ -338,9 +338,9 @@ reminders:
       Write the new request into the description first. Then give the task to the member who did it before.
     task.paused: Put it on your "waiting for the user" list, with the question whose answer ends the pause.
     message.user: |-
-      Is it a question or an order? "Can we ...?" waits for a go. For new work, look for an existing task first. If you have nothing new to say, react instead of writing.
+      Is it a question or an order? "Can we ...?" waits for a go. For new work, look for an existing task first. If you only want to say "seen", "working on it" or "please wait", put one reaction (👀 or 👍) and write no text.
     message.member: |-
-      Answer, or react if there is nothing to add. If it asks for work, find or create the task first. If it holds a decision about a task, write it into that task.
+      Answer, or put one reaction and write no text if you have nothing new to say. If it asks for work, find or create the task first. If it holds a decision about a task, write it into that task.
     idle.alert: |-
       Is the member stuck, waiting for you, or finished without handing back? Answer the open question or name the next step.
   timed:
@@ -349,7 +349,7 @@ reminders:
         Team review. Who is idle without work? Is each running task on plan, or stuck, growing or past its token stop? Is anything waiting for your answer? Is the test environment used well? Fix it at once, and write to the user only if you need the user. Switch it off when no work is running.
     - every: 1h
       text: |-
-        Does anything wait for the user that you have not asked yet, or that has changed since? Send one short message with numbered questions. If nothing is new or the user is away, send nothing. Switch it off when your waiting list is empty.
+        Does anything wait for the user that you have not asked yet, or that has changed since? Ask each with `mrgr msg ask`. If nothing is new or the user is away, send nothing. Switch it off when your waiting list is empty.
       enabled: false
     - every: daily 08:00
       text: |-

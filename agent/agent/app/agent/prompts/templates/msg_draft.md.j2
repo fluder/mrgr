@@ -1,8 +1,9 @@
 {#
-  Team member: the answer to its first `mrgr msg send` of a turn to a recipient (the message is held).
+  Team member: the answer to its first `mrgr msg send` / `mrgr msg ask` of a turn to a recipient (the message is held).
 
   Variables: id (draft id), to (recipient name), address (as the member wrote it),
-             tag (send.user | send.member), rules (list of str: the member's KB entries with that tag)
+             tag (send.user | send.member), rules (list of str: the member's KB entries with that tag),
+             question (bool: it was `mrgr msg ask`)
 #}
 NOT SENT YET: your message to {{ to }} is held as draft {{ id }}. Check it against your rules for these messages:
 {% if rules %}
@@ -15,5 +16,6 @@ NOT SENT YET: your message to {{ to }} is held as draft {{ id }}. Check it again
 {% endif %}
 
 Then either send it as it is: `mrgr msg confirm {{ id }}`
-or send the fixed text, which replaces the draft and goes out at once: `mrgr msg send {{ address }} '…'`
+or send the fixed text, which replaces the draft and goes out at once: {% if question %}`mrgr msg ask {{ address }} '…'` with all its options{% else %}`mrgr msg send {{ address }} '…'`{% endif %}
+
 Your later messages to {{ to }} in this turn go out directly.

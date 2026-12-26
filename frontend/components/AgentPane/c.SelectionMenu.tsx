@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { SelectionPill } from "@/components/toolkit/SelectionPill";
+import { quotedSelection } from "./quote/selection";
 
 const GAP_PX = 28;     // below the selection: the touch selection handles hang right under its end
 const MARGIN_PX = 8;
@@ -27,7 +28,7 @@ function useFinePointer(): boolean {
 // dot under the selection end. On touch: a floating menu right below the selection (the phone's own
 // selection menu is above it), kept inside the screen. The buttons keep the selection when pressed.
 export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuote: (text: string) => void }) {
-    const [state, setState] = React.useState<{ text: string; x: number; y: number } | null>(null);
+    const [state, setState] = React.useState<{ text: string; x: number; y: number; range: Range } | null>(null);
     const ref = React.useRef<HTMLDivElement>(null);   // the pill, or the dot with a mouse
     const quote = React.useRef(props.onQuote);
     quote.current = props.onQuote;
@@ -39,14 +40,14 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
         { title: t("agent_selection_quote"), value: "quote" },
     ], []);
     // Runs Copy / Quote, then drops the selection and hides the menu at once; a new selection shows it again.
-    const act = (value: string, text: string) => {
+    const act = (value: string, { text, range }: { text: string; range: Range }) => {
         if (value === "copy") navigator.clipboard.writeText(text).catch(() => {});
-        else quote.current(text);
+        else quote.current(quotedSelection(range, text));
         document.getSelection()?.removeAllRanges();
         setState(null);
     };
-    const openMenu = (x: number, y: number, text: string) => {
-        menuStore.current!.show(x, y, options, (value) => act(value, text));
+    const openMenu = (x: number, y: number, picked: { text: string; range: Range }) => {
+        menuStore.current!.show(x, y, options, (value) => act(value, picked));
     };
     const stateRef = React.useRef(state);
     stateRef.current = state;
@@ -58,7 +59,7 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
             const current = stateRef.current, root = props.getRoot();
             if (!current || !root || !(e.target instanceof Node) || !root.contains(e.target)) return;
             e.preventDefault();
-            openMenu(e.clientX, e.clientY, current.text);
+            openMenu(e.clientX, e.clientY, current);
         };
         document.addEventListener("contextmenu", onContextMenu);
         return () => document.removeEventListener("contextmenu", onContextMenu);
@@ -77,7 +78,7 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
             const last = rects[rects.length - 1];
             const text = selection.toString();
             if (!last || !text) { setState(null); return; }
-            setState({ text, x: last.right, y: last.bottom });
+            setState({ text, x: last.right, y: last.bottom, range: selection.getRangeAt(0).cloneRange() });
         };
         document.addEventListener("selectionchange", update);
         window.addEventListener("scroll", update, true);   // the timeline scrolls under the selection
@@ -113,15 +114,14 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
                 <button type="button" className="selection_menu__dot" ref={ref as any} data-testid="selection-dot"
                         aria-label={t("agent_selection_copy") + " / " + t("agent_selection_quote")}
                         onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}
-                        onClick={e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom, state.text); }} />,
+                        onClick={e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom, state); }} />,
                 document.body)}
             <ContextMenu store={menuStore.current} options={options} />
         </>;
     }
     if (!state) return null;
-    const text = state.text;
     return <SelectionPill ref={ref} testId="selection-menu" buttons={[
-        { label: t("agent_selection_copy"), onClick: () => act("copy", text) },
-        { label: t("agent_selection_quote"), onClick: () => act("quote", text) },
+        { label: t("agent_selection_copy"), onClick: () => act("copy", state) },
+        { label: t("agent_selection_quote"), onClick: () => act("quote", state) },
     ]} />;
 }

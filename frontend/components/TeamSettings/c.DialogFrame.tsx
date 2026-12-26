@@ -1,6 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { DialogBox } from "@/components/toolkit/Dialog/c.DialogBox";
 import "./s.team_settings.css";
 
 // Same frame as the global Settings dialog: title row (optional right side), vertical tabs, content, actions.
@@ -12,7 +13,7 @@ export function DialogFrame(props: {
     // Portal to body: inside the agent pane the fixed overlay is covered by the pane's own bottom panels.
     return createPortal(
         <div className="activity_bar__dialog_overlay" data-input-component="team-settings" data-input-focus="move" data-testid={props.testId} onMouseDown={props.onClose}>
-            <div className="activity_bar__dialog activity_bar__settings_modal team_settings__modal" onMouseDown={e => e.stopPropagation()}>
+            <DialogBox className="activity_bar__dialog activity_bar__settings_modal team_settings__modal" onMouseDown={e => e.stopPropagation()}>
                 <div className="team_settings__title_row">
                     <div className="activity_bar__dialog_title">{props.title}</div>
                     {props.right}
@@ -28,7 +29,7 @@ export function DialogFrame(props: {
                     <div className="activity_bar__dialog_body activity_bar__settings_content activity_bar__settings_content--wide">{props.children}</div>
                 </div>
                 <div className="activity_bar__dialog_actions">{props.actions}</div>
-            </div>
+            </DialogBox>
         </div>,
         document.body
     );

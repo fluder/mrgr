@@ -52,6 +52,7 @@ class Worker:
         self._proc: asyncio.subprocess.Process | None = None
         self._master_fd: int = -1
         self._reader_task: asyncio.Task | None = None
+        self._close_task: asyncio.Task | None = None
         self.last_raw: bytes = b""
 
     async def start(self) -> None:
@@ -75,9 +76,19 @@ class Worker:
 
     async def close(self) -> None:
         """Terminate the process and clean up."""
+        if self._close_task is None:
+            fd, self._master_fd = self._master_fd, -1
+            task, self._reader_task = self._reader_task, None
+            self._close_task = asyncio.ensure_future(self._close(fd, task))
+        await asyncio.shield(self._close_task)
+
+    async def _close(self, fd: int, task: asyncio.Task | None) -> None:
+        """End the reader first, then close the PTY and wait for or kill the process."""
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
         try:
-            os.close(self._master_fd)
-        except OSError:
+            os.close(fd)
+        except (OSError, ValueError):
             pass
         if self._proc is not None:
             try:
@@ -85,8 +96,6 @@ class Worker:
             except asyncio.TimeoutError:
                 self._proc.kill()
                 await self._proc.wait()
-        if self._reader_task is not None:
-            await self._reader_task
 
     async def _spawn(self, *, stderr=None) -> None:
         """Set up PTY, configure terminal, and spawn the subprocess.
@@ -145,7 +154,9 @@ class Worker:
         while True:
             try:
                 chunk: bytes | None = await loop.run_in_executor(None, _read_chunk)
-            except OSError:
+            except (OSError, ValueError):
+                break
+            if self._master_fd < 0:
                 break
 
             if chunk is None:

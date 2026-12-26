@@ -69,6 +69,8 @@ def main(root_folder: str, api_url: str, token: str, agent_sessions_root: str | 
     enabled = [a.strip() for a in settings.LOG_ASPECTS.split(",") if a.strip()]
     logging.config.dictConfig({
         "version": 1,
+        # Keep loggers created before this setup enabled (early modules and third-party libraries).
+        "disable_existing_loggers": False,
         "formatters": {
             "standard": {
                 "()": SafeFormatter,
