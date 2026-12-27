@@ -19,7 +19,6 @@ export class ChatHistory<T extends HistoryRow> {
     loading = false;
     follows: () => boolean = () => true;  // the chat's list is at its end
     shown: () => boolean = () => false;  // the chat's list is on screen
-    alignEnd = false;  // rows that do not fill the view belong at its bottom: a gap at the end could not be joined
 
     private version = 0;  // bumped when `older` changes apart from a change of the live part
     private older: T[] = [];
@@ -177,7 +176,6 @@ export class ChatHistory<T extends HistoryRow> {
             if (before.length) {
                 this.reset();
                 this.room = false;
-                this.alignEnd = false;
             }
         } else if (first !== null) {
             const still = new Set(live.map(this.key));
@@ -234,7 +232,6 @@ export class ChatHistory<T extends HistoryRow> {
                     const have = new Set(this.seen.map(row => row.n));
                     this.older = answer.items.concat(late).filter(row => !have.has(row.n));
                     this.more = this.room = answer.more;
-                    this.alignEnd = true;  // should the window be too short to fill the view
                     return;
                 }
                 const have = new Set(this.older.concat(this.seen).map(row => row.n));
@@ -249,7 +246,6 @@ export class ChatHistory<T extends HistoryRow> {
                 this.gapAfter = null;
             }),
             () => settle(() => {
-                this.alignEnd ||= this.follows();
                 this.reset();
             }, true),
         );

@@ -19,7 +19,7 @@ import { t } from "@/i18n";
 import { BootstrapDialogs } from "./c.BootstrapDialogs";
 import { ansiToHtml } from "@/utils/ansi";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
-import { TabList, TAB_ACTIVE_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
+import { TabList, TAB_ACTIVE_ATTR, TAB_REORDER_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
 import "./s.deploy_section.css";
 
 const SUB_TABS: Array<{ key: SubTab; label: string }> = [
@@ -415,12 +415,14 @@ export const DeploymentSection = container((props: {
     );
 
     const logTabBar = (
-        <TabList className={`deploy_section__log_pane_tabs ${SWIPE_GUARD_CLASS}`} activeKey={store.activeLogTabId} fades>
+        <TabList className={`deploy_section__log_pane_tabs ${SWIPE_GUARD_CLASS}`} activeKey={store.activeLogTabId} fades
+            onReorder={(_, from, to) => store.reorderLogTabs(from, to)}>
             {store.logTabs.map(tab => (
                 <div
                     key={tab.id}
                     className={"deploy_section__log_pane_tab" + (store.activeLogTabId === tab.id ? " active" : "")}
                     {...{ [TAB_ACTIVE_ATTR]: store.activeLogTabId === tab.id ? "" : undefined }}
+                    {...{ [TAB_REORDER_ATTR]: "log" }}
                     onClick={() => store.selectLogTab(tab.id)}
                 >
                     <span className="deploy_section__log_pane_tab_label">{tab.label}</span>
@@ -693,17 +695,19 @@ export const DeploymentSection = container((props: {
     const effectiveActiveTerminalId = store.activeTerminalTabId &&
         store.terminalSessions.some(s => s.id === store.activeTerminalTabId)
         ? store.activeTerminalTabId
-        : store.terminalSessions[0]?.id ?? null;
+        : store.terminalTabs[0]?.id ?? null;
 
     const desktopTerminalContent = (
         <div className="deploy_section__terminal_panel">
-            <TabList className={`deploy_section__terminal_tabs_bar ${SWIPE_GUARD_CLASS}`} activeKey={effectiveActiveTerminalId} fades>
-                {store.terminalSessions.map(session => (
+            <TabList className={`deploy_section__terminal_tabs_bar ${SWIPE_GUARD_CLASS}`} activeKey={effectiveActiveTerminalId} fades
+                onReorder={store.canOrderTerminals ? (_, from, to) => store.reorderTerminalTabs(from, to) : undefined}>
+                {store.terminalTabs.map(session => (
                     <div
                         key={session.id}
                         className={"deploy_section__terminal_tab" + (session.id === effectiveActiveTerminalId ? " active" : "") + (session.is_alive ? "" : " ended")}
                         title={session.is_alive ? undefined : t("deploy_terminal_ended")}
                         {...{ [TAB_ACTIVE_ATTR]: session.id === effectiveActiveTerminalId ? "" : undefined }}
+                        {...{ [TAB_REORDER_ATTR]: store.canOrderTerminals ? "terminal" : undefined }}
                         onClick={() => store.setActiveTerminalTab(session.id)}
                     >
                         <span className="deploy_section__terminal_tab_label">{session.name || session.id}</span>

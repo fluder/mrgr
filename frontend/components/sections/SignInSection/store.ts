@@ -1,6 +1,8 @@
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { ApiServerError } from "@/utils/api";
+import { LOGIN_EXPIRED_KEY } from "@/app_store/account";
+import { t } from "@/i18n";
 
 
 export class SignInSectionStore {
@@ -11,6 +13,10 @@ export class SignInSectionStore {
 
     constructor() {
         initComponentStore(this);
+        if (sessionStorage.getItem(LOGIN_EXPIRED_KEY)) {
+            sessionStorage.removeItem(LOGIN_EXPIRED_KEY);
+            this.error = t("login_expired");
+        }
     }
 
     setEmail(value: string) {

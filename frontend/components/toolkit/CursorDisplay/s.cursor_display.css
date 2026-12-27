@@ -104,41 +104,6 @@
     z-index: 200;
 }
 
-.cursor_display__ctx_menu {
-    position: fixed;
-    z-index: 201;
-    display: flex;
-    align-items: stretch;
-    height: 2.25rem;
-    background-color: var(--color-bg-3);
-    border: 1px solid var(--color-border);
-    border-radius: 0.5rem;
-    overflow: hidden;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-
-.cursor_display__ctx_item {
-    flex: 1;
-    padding: 0 0.75rem;
-    background: none;
-    border: none;
-    color: var(--color-text);
-    font-size: 0.8125rem;
-    font-family: inherit;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.cursor_display__ctx_item:active {
-    background-color: var(--color-border);
-}
-
-.cursor_display__ctx_divider {
-    width: 1px;
-    background-color: var(--color-border);
-    flex-shrink: 0;
-}
-
 .cursor_display__mag_caret {
     display: inline-block;
     width: 0.125rem;

@@ -10,6 +10,8 @@ export interface StreamEndpointConsumerOpts {
     url?: string;
     authToken?: string;
     args?: string;
+    // The server or the network closed the connection; the consumer retries by itself.
+    onClosed?: () => void;
 }
 
 
@@ -37,7 +39,8 @@ export class StreamEndpoint {
             if (!this.consumerOpts.authToken) {
                 throw("Auth token is not set for SSEConsumer");
             }
-            this.consumer = new SSEStreamConsumer(this.consumerOpts.url!, {"token": this.consumerOpts.authToken!}, this.repositories);
+            this.consumer = new SSEStreamConsumer(this.consumerOpts.url!, {"token": this.consumerOpts.authToken!}, this.repositories,
+                this.consumerOpts.onClosed);
             this.syncManager = new SyncManager(this.consumerOpts.url!, {"Authorization": this.consumerOpts.authToken!}, this.repositories);
             this.consumer.start();
             this.syncManager.start();

@@ -25,6 +25,7 @@ export interface BrowserSessionData {
     is_streaming: boolean;
     opened_while_loading: boolean;
     whep_url: string | null;
+    small_whep_url: string | null;
     devtools_open: boolean;
     network_log: Record<string, unknown>[];
     console_log: Record<string, unknown>[];
@@ -53,6 +54,7 @@ export class BrowserSessionStore {
     is_streaming: boolean;
     opened_while_loading: boolean;
     whep_url: string | null;
+    small_whep_url: string | null;
     devtools_open: boolean;
     network_log: Record<string, unknown>[];
     console_log: Record<string, unknown>[];
@@ -83,6 +85,7 @@ export class BrowserSessionStore {
         this.is_streaming = wrapEntity(data.is_streaming, transport, [...chainPath, "is_streaming"]);
         this.opened_while_loading = wrapEntity(data.opened_while_loading, transport, [...chainPath, "opened_while_loading"]);
         this.whep_url = wrapEntity(data.whep_url, transport, [...chainPath, "whep_url"]) ?? null;
+        this.small_whep_url = wrapEntity(data.small_whep_url, transport, [...chainPath, "small_whep_url"]) ?? null;
         this.devtools_open = wrapEntity(data.devtools_open, transport, [...chainPath, "devtools_open"]);
         this.network_log = wrapEntity(data.network_log, transport, [...chainPath, "network_log"]);
         this.console_log = wrapEntity(data.console_log, transport, [...chainPath, "console_log"]);
@@ -108,6 +111,7 @@ export class BrowserSessionStore {
             is_streaming: observable,
             opened_while_loading: observable,
             whep_url: observable,
+            small_whep_url: observable,
             devtools_open: observable,
             network_log: observable,
             console_log: observable,
@@ -170,6 +174,10 @@ export class BrowserSessionStore {
         return callRpc(this._transport, this._chainPath, "prolong_stream", [], {});
     }
 
+    async prolong_small_stream(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "prolong_small_stream", [], {});
+    }
+
     async stop_streaming(): Promise<any> {
         return callRpc(this._transport, this._chainPath, "stop_streaming", [], {});
     }
@@ -188,6 +196,10 @@ export class BrowserSessionStore {
 
     async key(keysym: any, pressed: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "key", [keysym, pressed], {});
+    }
+
+    async key_tap(keysym: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "key_tap", [keysym], {});
     }
 
     async insert_text(text: any): Promise<any> {

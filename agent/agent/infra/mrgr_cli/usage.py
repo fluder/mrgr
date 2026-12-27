@@ -89,6 +89,7 @@ Usage:
   mrgr task list [--closed]
   mrgr task search <words>...
   mrgr task show <id> [--versions | --version=<n>]
+  mrgr task diff <id> [--change=<c>] [--stat] [--lines=<n>] [--] [<paths>...]
   mrgr task new <id> [--title=<t>] [--ref=<r>] [--parent=<p>] [--no-story] [--description=<d>] [--note=<n>] [--tag=<t>]... [--file=<path>]... [--force]
   mrgr task start <id> [--title=<t>] [--ref=<r>] [--parent=<p>] [--description=<d>] [--note=<n>]
   mrgr task switch <id>
@@ -177,7 +178,10 @@ Options:
   --clear              Clear the network/console log after displaying.
   --wait=<s>           android start: seconds to wait until Android has booted [default: 900].
   --ms=<n>             android swipe: duration in milliseconds [default: 300].
-  --lines=<n>          Number of log lines to fetch [default: 200].
+  --lines=<n>          Number of log lines to fetch (200 if left out); task diff: the most lines to
+                       print, file list included (400 if left out), with 150 characters for each of
+                       them in total; a line is cut at 300.
+  --stat               task diff: only the changes and the list of files, no diff.
   --follow             Follow log output (stream instead of returning).
   --for=<s>            Stop following after <s> seconds (default 60 s with --follow).
   --branch             deploy: ship the project's branch (reviewed work). Without it, deploy
@@ -233,7 +237,11 @@ Team members:
   `<<<<<<<` / `>>>>>>>` as text: the files are named, remove the markers and hand in again); `transfer` hands it to a teammate, `deliver` puts it into the user's
   Review, `withdraw` takes a delivered task back out of it (after the user returned changes,
   `queue add` and `describe|squash|split` work without it; `deliver` again after the rework); `drop` deletes handed-in changes for
-  good, content included; to reorganise changes instead use `describe` (new message), `squash`
+  good, content included; `diff` reads the handed-in changes of any task of the project (you need not
+  hold it) and changes nothing: the files with lines added / removed, then the net diff of all its
+  changes, or of one (`--change`), only of the given files / folders (from the repository root). Before
+  QA or delivery read it: `--stat` first, then path by path. Work not handed in is not in it, landed
+  changes are only named; to reorganise changes instead use `describe` (new message), `squash`
   (fold a change into an earlier one), `split` (move some files into a new change before it),
   `move` (move changes, all without --change, to the end of another task you hold; a task left
   empty is closed; to split a task: `task new B`, then `task move A --change=… --into=B`);

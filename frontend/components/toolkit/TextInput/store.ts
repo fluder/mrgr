@@ -22,6 +22,8 @@ export class TextInputStore {
     vkbSelEnd: number = 0;
     vkbVisible: boolean = false;
     vkbShowEmbedded: boolean = false;
+    // Where the field was long-pressed (viewport x) while its Paste menu is open. Here, as two displays can show it.
+    menuX: number | null = null;
     vkbStore: VirtualKeyboardStore = new VirtualKeyboardStore();
     // Tracks the current selection range for text insertion/deletion.
     // Not observable — MobX doesn't need to track raw selection bookkeeping.
@@ -63,7 +65,12 @@ export class TextInputStore {
         this.vkbShowEmbedded = value;
     }
 
+    setMenu(x: number | null) {
+        this.menuX = x;
+    }
+
     openKeyboard(showEmbedded: boolean) {
+        this.menuX = null;
         this.vkbShowEmbedded = showEmbedded;
         this.vkbVisible = true;
         history.pushState({ vkb: true }, "");
@@ -90,6 +97,7 @@ export class TextInputStore {
 
     closeKeyboard() {
         this.vkbVisible = false;
+        this.menuX = null;
         const handler = this._popstateHandler;
         this._popstateHandler = null;
         if (handler) {
@@ -118,6 +126,7 @@ export class TextInputStore {
     }
 
     handleVkbKey(key: string) {
+        this.menuX = null;
         if (key === "Enter") {
             if (this.onEnter && (!this.isTextArea || this.submitOnEnter)) {
                 this.onEnter(this.value);

@@ -1,5 +1,5 @@
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
-import { commonmark, toggleStrongCommand, toggleEmphasisCommand, wrapInHeadingCommand, wrapInBulletListCommand, wrapInOrderedListCommand, createCodeBlockCommand, toggleLinkCommand, insertImageCommand, imageSchema } from "@milkdown/kit/preset/commonmark";
+import { commonmark, toggleStrongCommand, toggleEmphasisCommand, wrapInHeadingCommand, wrapInBulletListCommand, wrapInOrderedListCommand, createCodeBlockCommand, toggleLinkCommand, insertImageCommand, imageSchema, htmlSchema, remarkPreserveEmptyLinePlugin } from "@milkdown/kit/preset/commonmark";
 import { gfm, insertTableCommand } from "@milkdown/kit/preset/gfm";
 import { history as historyPlugin } from "@milkdown/kit/plugin/history";
 import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
@@ -7,12 +7,24 @@ import { callCommand, getMarkdown, $view } from "@milkdown/kit/utils";
 import { Selection } from "@milkdown/kit/prose/state";
 import type { Node } from "@milkdown/kit/prose/model";
 import { initComponentStore, noop } from "@/utils/mobx";
+import { isBrTag } from "@/utils/markdown";
 
 export type ToolbarAction = "heading" | "bold" | "italic" | "bullet" | "ordered" | "code" | "link" | "table";
 
 // Serialization options chosen so that an untouched document round-trips with as few
 // textual differences as possible (dash bullets, dash rules, compact tables).
 const STRINGIFY_OPTIONS = { bullet: "-" as const, rule: "-" as const, tablePipeAlign: false, tableCellPadding: false };
+
+// Without Milkdown's "preserve empty line" plugin: with it every empty paragraph (and empty table cell)
+// is written to the Markdown as a `<br />` tag. Without it an empty line is only a paragraph break.
+const EMPTY_LINE_AS_TAG: unknown[] = [remarkPreserveEmptyLinePlugin.plugin, remarkPreserveEmptyLinePlugin.options];
+const COMMONMARK = commonmark.filter(p => !EMPTY_LINE_AS_TAG.includes(p));
+
+// A list item may not start with a blank line in Markdown: what follows would fall out of the item.
+// So an empty paragraph in an item is written with nothing between it and the next block.
+type JoinNode = { type: string; children?: unknown[] };
+const joinInListItem = (left: JoinNode, _right: JoinNode, parent: JoinNode) =>
+    parent.type === "listItem" && left.type === "paragraph" && !left.children?.length ? -1 : undefined;
 
 export class MilkdownEditorStore {
     value: string = "";
@@ -49,7 +61,7 @@ export class MilkdownEditorStore {
             .config(ctx => {
                 ctx.set(rootCtx, root);
                 ctx.set(defaultValueCtx, this.value);
-                ctx.update(remarkStringifyOptionsCtx, o => ({ ...o, ...STRINGIFY_OPTIONS }));
+                ctx.update(remarkStringifyOptionsCtx, o => ({ ...o, ...STRINGIFY_OPTIONS, join: [...(o.join ?? []), joinInListItem] }));
                 ctx.update(editorViewOptionsCtx, o => ({
                     ...o,
                     attributes: {
@@ -62,9 +74,10 @@ export class MilkdownEditorStore {
                     if (markdown !== prev) this.onChange(markdown);
                 });
             })
-            .use(commonmark)
+            .use(COMMONMARK)
             .use(gfm)
             .use(this._imageView())
+            .use(this._htmlView())
             .use(historyPlugin)
             .use(listener)
             .create();
@@ -100,6 +113,18 @@ export class MilkdownEditorStore {
                     return true;
                 },
             };
+        });
+    }
+
+    // HTML in the text is shown as its source. A `<br>` (saved by older versions for empty lines) shows as
+    // nothing, so its line looks empty; the text keeps it as written.
+    _htmlView() {
+        return $view(htmlSchema.node, () => (node) => {
+            const dom = document.createElement("span");
+            dom.dataset.type = "html";
+            dom.dataset.value = node.attrs.value;
+            if (!isBrTag(node.attrs.value)) dom.textContent = node.attrs.value;
+            return { dom };
         });
     }
 

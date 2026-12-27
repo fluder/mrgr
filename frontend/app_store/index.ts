@@ -96,7 +96,8 @@ class AppStore {
         this.streamEndpoint.updateConsumerOpts({
             consumerType: "SSE",
             url: `${this.apiUrl}/api/stream/`,
-            authToken: this.account.token ?? undefined
+            authToken: this.account.token ?? undefined,
+            onClosed: () => this.account.checkLogin()
         });
         this.streamEndpoint.start();
         this.agent.connect(this.account.token!, this.apiUrl);

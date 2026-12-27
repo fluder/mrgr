@@ -13,6 +13,7 @@ holds everything the browser needs:
 - **ffmpeg** (on request): x11grab → RTSP to mediamtx. It publishes to a local forwarder, which
   goes out like the browser: through ``--egress-proxy`` (Fence: Fence's proxy → mrgr-agent's
   egress proxy) or directly (nsjail: the jail's own network).
+- a second, **small ffmpeg** (on request) for the small video, with a forwarder of its own.
 - **resize** (RandR: size and refresh rate) and **input** (XTEST) over one X connection that
   stays open: a mode created by a client that exits is gone again, so ``xrandr --newmode`` in a
   subprocess never worked.
@@ -23,6 +24,7 @@ JSON object per line:
     → {"id": 1, "op": "chromium_start", "flags": [...]}        ← {"id": 1, "ok": true}
     → {"op": "move", "x": 10, "y": 20}                         (input: no id, no reply)
     ← {"event": "exit", "what": "chromium" | "ffmpeg", "code": 0}
+    ← {"event": "exit", "what": "ffmpeg_small", "code": 1, "error": "..."}
 
 mrgr-agent treats everything coming back as untrusted (Chromium shares this jail). Speaks no X
 to anyone outside the jail. At module level it imports only the stdlib and the stdlib-only
@@ -48,7 +50,8 @@ _MAX_LINE = 1 << 20
 
 # ── shared with mrgr-agent (unjailed X sessions) ─────────────────────────────
 
-from agent.infra.xsession.x11 import RandR, cvt_modeline, ffmpeg_argv, relay_stderr  # noqa: E402,F401  (re-exported)
+from agent.infra.xsession.x11 import (  # noqa: E402,F401  (re-exported)
+    RandR, cvt_modeline, ffmpeg_argv, relay_stderr, small_ffmpeg_argv, stderr_tail)
 
 
 def _split_url(url: str, default_port: int) -> tuple[str, str, int, str]:
@@ -75,6 +78,8 @@ class Host:
         self.chromium: asyncio.subprocess.Process | None = None
         self.ffmpeg: asyncio.subprocess.Process | None = None
         self.forwarder: asyncio.AbstractServer | None = None
+        self.small: asyncio.subprocess.Process | None = None  # the small video's ffmpeg
+        self.small_forwarder: asyncio.AbstractServer | None = None
         self.injector = None
         self.randr: RandR | None = None  # keeps its X connection open; used from one thread
         self._writer: asyncio.StreamWriter | None = None
@@ -130,6 +135,12 @@ class Host:
         if current is proc:  # not a process we already replaced
             self._event({"event": "exit", "what": what, "code": code})
 
+    async def _watch_small(self, proc: asyncio.subprocess.Process, url: str) -> None:
+        error = await stderr_tail(proc.stderr, url)
+        code = await proc.wait()
+        if self.small is proc:  # not stopped or replaced
+            self._event({"event": "exit", "what": "ffmpeg_small", "code": code, "error": error})
+
     # ── control channel ──────────────────────────────────────────────────────
 
     def _event(self, obj: dict) -> None:
@@ -149,7 +160,7 @@ class Host:
                 except ValueError:
                     continue
                 rid = msg.get("id")
-                if op in ("move", "button", "scroll", "key"):
+                if op in ("move", "button", "scroll", "key", "key_tap"):
                     self._input(op, msg)
                     continue
                 try:
@@ -177,6 +188,8 @@ class Host:
                 inj.scroll(float(m["dy"]), float(m.get("dx", 0)))
             elif op == "key":
                 inj.key(int(m["keysym"]), bool(m["pressed"]))
+            elif op == "key_tap":
+                inj.key_tap(int(m["keysym"]))
         except (KeyError, TypeError, ValueError):
             pass
 
@@ -216,7 +229,28 @@ class Host:
             proc, self.ffmpeg = self.ffmpeg, None
             await self._stop(proc)
             return None
+        if op == "small_start":
+            self._kill_small()
+            url = await self._rtsp_via_forwarder(str(m["url"]), "small_forwarder")
+            argv = small_ffmpeg_argv(self.display, int(m["width"]), int(m["height"]), url)
+            self.small = await asyncio.create_subprocess_exec(*argv, env=self._env, stdin=subprocess.DEVNULL,
+                                                              stderr=subprocess.PIPE)
+            asyncio.get_running_loop().create_task(self._watch_small(self.small, url))
+            return {"pid": self.small.pid}
+        if op == "small_stop":
+            self._kill_small()
+            return None
         raise ValueError(f"unknown op {op!r}")
+
+    def _kill_small(self) -> None:
+        """End the small ffmpeg without waiting: ops run one after the other, the input too.
+        _watch_small reaps it."""
+        proc, self.small = self.small, None
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+        if self.small_forwarder is not None:
+            self.small_forwarder.close()
+            self.small_forwarder = None
 
     @staticmethod
     async def _stop(proc: asyncio.subprocess.Process | None) -> None:
@@ -237,15 +271,16 @@ class Host:
 
     # ── RTSP out ─────────────────────────────────────────────────────────────
 
-    async def _rtsp_via_forwarder(self, url: str) -> str:
-        """A local TCP forwarder to the RTSP server (through the egress proxy if there is one);
-        returns ``url`` pointing at it."""
+    async def _rtsp_via_forwarder(self, url: str, name: str = "forwarder") -> str:
+        """A local TCP forwarder to the RTSP server (through the egress proxy if there is one), kept
+        as ``self.<name>``; returns ``url`` pointing at it."""
         userinfo, at, _ = url.partition("://")[2].partition("/")[0].rpartition("@")
         scheme, host, port, rest = _split_url(url.replace(userinfo + at, "", 1), 554)
         if scheme.lower() != "rtsp":
             raise ValueError("stream url must be rtsp://")
-        if self.forwarder is not None:
-            self.forwarder.close()
+        old = getattr(self, name)
+        if old is not None:
+            old.close()
         egress = self.egress
 
         async def forward(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -267,8 +302,9 @@ class Host:
                 return
             await splice(reader, writer, ur, uw)
 
-        self.forwarder = await asyncio.start_server(forward, "127.0.0.1", 0)
-        fport = self.forwarder.sockets[0].getsockname()[1]
+        server = await asyncio.start_server(forward, "127.0.0.1", 0)
+        setattr(self, name, server)
+        fport = server.sockets[0].getsockname()[1]
         return f"rtsp://{userinfo}{at}127.0.0.1:{fport}{rest}"
 
 
@@ -280,6 +316,7 @@ async def _main(ns: argparse.Namespace) -> None:
         loop.add_signal_handler(sig, stop.set)
     await host.start()
     await stop.wait()
+    host._kill_small()
     for proc in (host.ffmpeg, host.chromium, host.xvfb):
         await Host._stop(proc)
 

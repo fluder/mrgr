@@ -1,14 +1,13 @@
 import React from "react";
-import { createPortal } from "react-dom";
 import { t } from "@/i18n";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { SelectionPill } from "@/components/toolkit/SelectionPill";
 import { quotedSelection } from "./quote/selection";
+import { SelectionDots, useFingerPress } from "./c.SelectionDots";
 
 const GAP_PX = 28;     // below the selection: the touch selection handles hang right under its end
 const MARGIN_PX = 8;
-const DOT_GAP_PX = 4;  // the mouse dot sits right under the selection end
 
 const FINE_POINTER = "(pointer: fine)";
 
@@ -24,15 +23,16 @@ function useFinePointer(): boolean {
     return fine;
 }
 
-// Copy / Quote for the text selected inside `getRoot()`. With a mouse: a context menu opened by right click or by a small
-// dot under the selection end. On touch: a floating menu right below the selection (the phone's own
+// Copy / Quote for the text selected inside `getRoot()`. With a mouse: a context menu opened by right click or by the
+// small dots at the two ends of the selection, which also drag them. On touch: a floating menu right below the selection (the phone's own
 // selection menu is above it), kept inside the screen. The buttons keep the selection when pressed.
 export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuote: (text: string) => void }) {
     const [state, setState] = React.useState<{ text: string; x: number; y: number; range: Range } | null>(null);
-    const ref = React.useRef<HTMLDivElement>(null);   // the pill, or the dot with a mouse
+    const ref = React.useRef<HTMLDivElement>(null);   // the pill
     const quote = React.useRef(props.onQuote);
     quote.current = props.onQuote;
     const fine = useFinePointer();
+    const finger = useFingerPress();
     const menuStore = React.useRef<ContextMenuStore>();
     if (!menuStore.current) menuStore.current = new ContextMenuStore();
     const options = React.useMemo(() => [
@@ -105,22 +105,18 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
         const left = view?.offsetLeft ?? 0, top = view?.offsetTop ?? 0;
         const vw = view?.width ?? window.innerWidth, vh = view?.height ?? window.innerHeight;
         el.style.left = `${left + Math.max(MARGIN_PX, Math.min(state.x - left - width / 2, vw - width - MARGIN_PX))}px`;
-        el.style.top = `${top + Math.max(MARGIN_PX, Math.min(state.y - top + (fine ? DOT_GAP_PX : GAP_PX), vh - height - MARGIN_PX))}px`;
+        el.style.top = `${top + Math.max(MARGIN_PX, Math.min(state.y - top + GAP_PX, vh - height - MARGIN_PX))}px`;
     }, [state, fine]);
 
     if (fine) {
         return <>
-            {state && createPortal(
-                <button type="button" className="selection_menu__dot" ref={ref as any} data-testid="selection-dot"
-                        aria-label={t("agent_selection_copy") + " / " + t("agent_selection_quote")}
-                        onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}
-                        onClick={e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom, state); }} />,
-                document.body)}
+            {state && !finger.current && <SelectionDots root={props.getRoot() ?? document.body}
+                                                       onOpen={(x, y) => openMenu(x, y, state)} />}
             <ContextMenu store={menuStore.current} options={options} />
         </>;
     }
     if (!state) return null;
-    return <SelectionPill ref={ref} testId="selection-menu" buttons={[
+    return <SelectionPill ref={ref} testId="selection-menu" className="selection_menu--chat" container={props.getRoot()?.parentElement} buttons={[
         { label: t("agent_selection_copy"), onClick: () => act("copy", state) },
         { label: t("agent_selection_quote"), onClick: () => act("quote", state) },
     ]} />;

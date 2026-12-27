@@ -87,7 +87,7 @@ function ChatListView<T>(props: ChatListProps<T>, ref: React.ForwardedRef<Virtua
         <>
             {banners && <Banners targets={targets} text={banners.text} onGo={goTo} />}
             <Observer>{() => (
-                <VirtualList<T> {...listProps} items={history.rows as T[]} startRoom={history.hasRoom} alignEnd={history.alignEnd} loadingStart={history.loading}
+                <VirtualList<T> {...listProps} items={history.rows as T[]} startRoom={history.hasRoom} alignEnd loadingStart={history.loading}
                                 onNearStart={(byUser, gesture) => history.load(byUser, gesture)} ref={setList} onViewChange={viewChanged} classNames={LIST_CLASSES} />
             )}</Observer>
         </>

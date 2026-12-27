@@ -1,4 +1,4 @@
-/* Small handle under the end of the selection (mouse): opens the same Copy / Quote menu */
+/* Small handle at each end of the selection (mouse): drags that end, a click opens the Copy / Quote menu */
 .selection_menu__dot {
     position: fixed;
     z-index: 1000;
@@ -8,10 +8,33 @@
     border: 1px solid var(--color-text);
     border-radius: 50%;
     background-color: var(--color-accent);
-    cursor: pointer;
+    cursor: grab;
+}
+
+/* A larger area to grab than what is seen */
+.selection_menu__dot::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+    border-radius: 50%;
+}
+
+.selection_menu__dot:hover {
+    transform: scale(1.5);
+}
+
+/* The text under a dragged dot must be what the pointer finds */
+.selection_menu__dot--dragging,
+.selection_menu__dot--dragging::after {
+    pointer-events: none;
 }
 
 /* A plain part of a user message, next to quoted parts */
 .agent_pane__user_plain {
     display: block;
+}
+
+/* The touch menu lies in the chat's pane: over the message box, under the open team list (20); it goes with the pane */
+.selection_menu.selection_menu--chat {
+    z-index: 15;
 }

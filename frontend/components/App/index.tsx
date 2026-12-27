@@ -15,7 +15,7 @@ import { AgentPane } from "@/components/AgentPane";
 import { Split, SplitPane } from "@/components/toolkit/Split";
 import { useSwipe } from "@/utils/swipe";
 import { useAction, useInputManager } from "@/components/toolkit/InputProvider";
-import { AppViewStore } from "./store";
+import { AGENT_PANE_MIN_PX, AppViewStore } from "./store";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import { AgentSetup } from "@/components/AgentSetup";
 import type { Section } from "@/app_store/state";
@@ -186,7 +186,7 @@ export const App = container((props: {
                     onDragEnd={() => store.commitAgentSizes()}
                 >
                     <SplitPane minSize={100}>{sections}</SplitPane>
-                    <SplitPane minSize={store.isAgentOpen ? 80 : 0}>{agentPane}</SplitPane>
+                    <SplitPane minSize={store.isAgentOpen ? AGENT_PANE_MIN_PX : 0}>{agentPane}</SplitPane>
                 </Split>
                 {agentScreen}
             </main>

@@ -3,6 +3,7 @@ import type { AnyInputEvent, Binding, BindingCondition, GesturePhase, InputModif
 const TAP_MAX_MOVE_PX = 8;
 const TAP_MAX_VEL = 0.5;
 const LONG_PRESS_MS = 500;
+const FLING_REST_MS = 100;
 const VELOCITY_ALPHA = 0.4;
 const INERTIA_FRICTION = 0.97;
 const INERTIA_MIN_VEL = 0.5;
@@ -39,6 +40,7 @@ export class InputManager {
     private scopeResolver: (stack: string[]) => string[] = stack => stack;
 
     // ── Touch state ──────────────────────────────────────────────────────────
+    private pickUpRows = new Map<HTMLElement, number>();  // rows with their own long press: last scroll time
     private touchPhase: 'idle' | 'scroll' | 'pinch' | 'long_press' = 'idle';
     private longPressTimer: number | null = null;
     // Pointer id that drives the current one-finger scroll (set when the touched element has touch-action none), null when the touch moves drive it.
@@ -93,6 +95,29 @@ export class InputManager {
 
     setBindings(bindings: Binding[]): void {
         this.bindings = bindings;
+    }
+
+    // Native panning would take a claimed long press away from its handler (touchcancel): an element on which a long press drags registers here.
+    blockPanDuringLongPress(el: HTMLElement): () => void {
+        const onTouchMove = (e: TouchEvent) => { if (this.touchPhase === 'long_press' && e.cancelable) e.preventDefault(); };
+        const onScroll = () => { this.pickUpRows.set(el, performance.now()); };
+        this.pickUpRows.set(el, -Infinity);
+        el.addEventListener('touchmove', onTouchMove, { passive: false });
+        el.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+            this.pickUpRows.delete(el);
+            el.removeEventListener('touchmove', onTouchMove);
+            el.removeEventListener('scroll', onScroll);
+        };
+    }
+
+    // The inertia tracked here runs on after a natively scrolled row has come to rest (at its end, say), so for a row
+    // with a long press of its own only the row's scroll events tell whether a touch stops a fling.
+    private stopsFling(target: EventTarget | null): boolean {
+        for (const [row, scrolledAt] of this.pickUpRows) {
+            if (target instanceof Node && row.contains(target)) return performance.now() - scrolledAt < FLING_REST_MS;
+        }
+        return this.scrollInertiaRafId !== null;
     }
 
     // Lets the app replace a stack that names nothing or something no longer on screen.
@@ -513,7 +538,7 @@ export class InputManager {
         this.stopLongPressTimer();
         if (e.touches.length === 1) {
             // A touch that stops a running fling is not a long press.
-            const stopsFling = this.scrollInertiaRafId !== null;
+            const stopsFling = this.stopsFling(e.target);
             this.stopScrollInertia();
             const t = e.changedTouches[0];
             this.touchPhase = 'scroll';

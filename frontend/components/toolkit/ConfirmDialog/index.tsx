@@ -14,6 +14,8 @@ export function ConfirmDialog(props: {
     cancelLabel?: string;
     danger?: boolean;
     confirmDisabled?: boolean;
+    /** See Dialog. */
+    topOnPhone?: boolean;
     /** Between the message and the buttons. */
     children?: React.ReactNode;
     /** "cancel" for what deletes, resets or discards; "main" for closing and stopping. */
@@ -22,7 +24,7 @@ export function ConfirmDialog(props: {
     onCancel: () => void;
 }) {
     return (
-        <Dialog title={props.title} onClose={props.onCancel} focusStart={props.focusStart}>
+        <Dialog title={props.title} onClose={props.onCancel} focusStart={props.focusStart} topOnPhone={props.topOnPhone}>
             <p className="confirm_dialog__message">{props.message}</p>
             {props.children}
             <div className="confirm_dialog__actions">

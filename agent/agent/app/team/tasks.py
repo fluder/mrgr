@@ -20,6 +20,7 @@ from agent.shared.types.repository import chain_conflict_note
 
 from . import task_store
 from .bm25 import Bm25, tokens
+from .task_diff import DEFAULT_LINES, lay_out, repo_paths, untouched
 from agent.shared.exposure import ui_exposed
 
 logger = logging.getLogger(__name__)
@@ -499,6 +500,38 @@ class TaskOps:
         changes = list(ws.commits.values())
         return [{"id": c.change_id, "title": (c.description or "").splitlines()[0] if c.description else "",
                  "files": [f.path for f in c.files], "conflicted": conflicted.get(c.change_id, [])} for c in changes]
+
+    async def task_diff(self, task_id: str, change: Optional[str] = None, paths: Optional[list[str]] = None,
+                        limit: int = DEFAULT_LINES, stat: bool = False) -> dict:
+        """The diff of the task's handed-in changes together, or of one of them (`mrgr task diff`).
+        Only reads: no folder is recorded, no conflict check runs."""
+        task = self._task(task_id)
+        paths = repo_paths(paths or [])
+        if limit < 1:
+            raise ValueError("--lines: a whole number above 0")
+        if change is not None and not change.strip():
+            raise ValueError("--change is empty: give the id of a change, or leave it out for all changes")
+        repo = (await self._get_container()).repo
+        branch = repo.state().session_branch(task.worktree) if task.worktree else None
+        commits = []
+        if branch:
+            desc = await repo.worktree_descriptor(await repo.workspace_descriptor(branch), task.worktree)
+            commits = await desc.list_commits()
+        # Landing makes new commits of the changes: only their titles are known.
+        landed = [h.text.split("\n", 1)[0] for h in task.history if h.event == "landed"]
+        if not commits:
+            raise ValueError(f"task {task_id} has no handed-in changes to show (work not handed in is not shown)"
+                             + (f"; already landed: {'; '.join(landed)}" if landed else ""))
+        picked = [c for c in commits if c.change_id.startswith(change)] if change else commits
+        if not picked or (change and len(picked) > 1):
+            raise ValueError(f"{change!r} is {'more than one change' if picked else 'not a handed-in change'} of task "
+                             f"{task_id}; it has: {', '.join(c.change_id[:12] for c in commits)}")
+        files = await desc.read_diff(picked[-1].commit_id, compare_with_base=not change, commits=commits,
+                                     paths=None if "." in paths else paths)
+        if missing := untouched(paths, files):
+            raise ValueError(f"the diff does not touch {', '.join(missing)}")
+        return {"id": task.id, "changes": [{"id": c.change_id[:12], "title": c.title} for c in picked],
+                "one": bool(change), "landed": landed, **await asyncio.to_thread(lay_out, files, limit, stat)}
 
     @staticmethod
     def _returned(task: TeamTask) -> bool:

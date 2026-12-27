@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SelectionPill } from "@/components/toolkit/SelectionPill";
+import { t } from "@/i18n";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import "./s.cursor_display.css";
 
@@ -118,8 +120,6 @@ function offsetFromPointInContainer(container: HTMLElement, x: number, y: number
 const LONG_PRESS_MS = 450;
 const DRAG_THRESHOLD_PX = 6;
 
-const MENU_W = 186;
-const MENU_H = 36;
 const MENU_MARGIN = 8;
 
 export const CursorDisplay = (props: {
@@ -133,8 +133,13 @@ export const CursorDisplay = (props: {
     onCursorMove?: (pos: number) => void;
     onInsertText?: (text: string) => void;
     onSelectAll?: () => void;
+    /** Viewport x of the long press the menu stands at, null while closed. Held here without onMenu. */
+    menuX?: number | null;
+    onMenu?: (x: number | null) => void;
     className?: string;
     password?: boolean;
+    /** The field takes one line: a line break at the end of a paste is dropped. */
+    oneLine?: boolean;
     /** Number of visible lines. >1 enables wrapping and Y-aware cursor positioning. */
     lines?: number;
     style?: React.CSSProperties;
@@ -164,7 +169,15 @@ export const CursorDisplay = (props: {
     const [, setTick] = useState(0);
     const bump = () => setTick(t => t + 1);
 
-    const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+    const [ownMenuX, setOwnMenuX] = useState<number | null>(null);
+    const menuX = props.onMenu ? props.menuX ?? null : ownMenuX;
+    const setMenuX = (x: number | null) => (propsRef.current.onMenu ?? setOwnMenuX)(x);
+    const [refused, setRefused] = useState(false);
+    const pillRef = useRef<HTMLDivElement>(null);
+    // Set by Paste: no character of a pasted password is revealed.
+    const pastedRef = useRef(false);
+
+    useEffect(() => { if (menuX === null) setRefused(false); }, [menuX]);
 
     // Password masking: track which index is temporarily revealed (last typed char).
     const [revealIndex, setRevealIndex] = useState<number | null>(null);
@@ -179,7 +192,9 @@ export const CursorDisplay = (props: {
         }
         const prev = prevMaskRef.current;
         prevMaskRef.current = { len: props.value.length, cursor: props.cursorPos };
-        if (props.value.length > prev.len && props.cursorPos > prev.cursor) {
+        const pasted = pastedRef.current;
+        pastedRef.current = false;
+        if (!pasted && props.value.length > prev.len && props.cursorPos > prev.cursor) {
             const idx = props.cursorPos - 1;
             setRevealIndex(idx);
             if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
@@ -318,7 +333,7 @@ export const CursorDisplay = (props: {
             hasDraggedRef.current = false;
 
             if (wasLongPressNoDrag) {
-                setContextMenu({ x: e.clientX, y: e.clientY });
+                setMenuX(e.clientX);
             } else if (!wasMagnifier) {
                 propsRef.current.onCursorMove?.(resolvePos(e.clientX, e.clientY));
             }
@@ -357,10 +372,29 @@ export const CursorDisplay = (props: {
     ));
     const mTop = magnifierPosRef.current.y - MAGNIFIER_H - ARROW_H - 16;
 
-    const menuLeft = contextMenu
-        ? Math.max(MENU_MARGIN, Math.min(window.innerWidth - MENU_W - MENU_MARGIN, contextMenu.x - MENU_W / 2))
-        : 0;
-    const menuTop = contextMenu ? contextMenu.y - MENU_H - 12 : 0;
+    // Above the field, below it without room there: never over its text or caret.
+    useLayoutEffect(() => {
+        const pill = pillRef.current, field = containerRef.current;
+        if (menuX === null || !pill || !field) return;
+        const rect = field.parentElement!.getBoundingClientRect();
+        const box = field.getBoundingClientRect();
+        const top = Math.min(rect.top, box.top), bottom = Math.max(rect.bottom, box.bottom);
+        const { width, height } = pill.getBoundingClientRect();
+        const above = top - height - MENU_MARGIN;
+        pill.style.left = `${Math.max(MENU_MARGIN, Math.min(menuX - width / 2, window.innerWidth - width - MENU_MARGIN))}px`;
+        pill.style.top = `${above >= MENU_MARGIN ? above : bottom + MENU_MARGIN}px`;
+        pill.style.zIndex = "2200";   // over dialogs
+    });
+
+    const paste = async () => {
+        let text: string;
+        try { text = await navigator.clipboard.readText(); } catch { setRefused(true); return; }   // missing or denied
+        if (propsRef.current.oneLine) text = text.replace(/[\r\n]+$/, '');
+        setMenuX(null);
+        if (!text) return;
+        pastedRef.current = true;
+        propsRef.current.onInsertText!(text);
+    };
 
     return (
         <>
@@ -413,33 +447,25 @@ export const CursorDisplay = (props: {
                     <div className="cursor_display__magnifier_arrow" />
                 </div>
             )}
-            {contextMenu && !props.password && (
+            {menuX !== null && (
                 <>
-                    <div className="cursor_display__ctx_backdrop" onPointerDown={() => setContextMenu(null)} />
-                    <div className="cursor_display__ctx_menu" style={{ left: menuLeft, top: menuTop, width: MENU_W }}>
-                        <button className="cursor_display__ctx_item" onPointerDown={() => {
-                            navigator.clipboard.writeText(props.value).catch(() => {});
-                            setContextMenu(null);
-                        }}>Copy</button>
-                        {props.onInsertText && (
-                            <>
-                                <div className="cursor_display__ctx_divider" />
-                                <button className="cursor_display__ctx_item" onPointerDown={() => {
-                                    navigator.clipboard.readText().then(text => props.onInsertText!(text)).catch(() => {});
-                                    setContextMenu(null);
-                                }}>Paste</button>
-                            </>
-                        )}
-                        {props.onSelectAll && (
-                            <>
-                                <div className="cursor_display__ctx_divider" />
-                                <button className="cursor_display__ctx_item" onPointerDown={() => {
-                                    props.onSelectAll!();
-                                    setContextMenu(null);
-                                }}>Select All</button>
-                            </>
-                        )}
-                    </div>
+                    <div className="cursor_display__ctx_backdrop" data-keeps-keyboard onPointerDown={() => setMenuX(null)} />
+                    <SelectionPill
+                        ref={pillRef}
+                        keepsKeyboard
+                        note={refused ? t("editor_edit_paste_refused") : undefined}
+                        buttons={[
+                            !props.password && !!props.value && { label: t("agent_selection_copy"), onClick: () => {
+                                navigator.clipboard.writeText(props.value).catch(() => {});
+                                setMenuX(null);
+                            } },
+                            !!props.onInsertText && { label: t("browser_edit_paste"), onClick: () => void paste() },
+                            !!props.onSelectAll && { label: t("browser_edit_select_all"), onClick: () => {
+                                props.onSelectAll!();
+                                setMenuX(null);
+                            } },
+                        ]}
+                    />
                 </>
             )}
         </>

@@ -75,9 +75,13 @@ export class StateStore {
     openInCodeRequest: { path: string } | null = null;
     openInReviewRequest: { path: string } | null = null;
     sectionRequest: { section: Section } | null = null;
+    // Show this browser in Deploy (a card of the agent pane); taken by DeploymentSectionStore.
+    browserRequest: { id: string } | null = null;
     // Task open in the Team section (null = the board). Set from anywhere via showTeamTask().
     teamTaskId: string | null = null;
     teamChangesRequest: { task: string } | null = null;
+    // Team section's phone accordion: 0 = the board / task page, 1 = the changes.
+    teamMobileIndex: number = 0;
     // Open the settings modal on a given tab from outside ActivityBar (e.g. AgentPane's backend picker).
     // `authHarness`: also start that agent's login (AgentsSettings takes it via takeAuthRequest()).
     settingsRequest: { tab: "appearance" | "tabs" | "ssh-keys" | "agents" | "language-servers" | "notifications" | "teams"; authHarness?: string; teamId?: string } | null = null;
@@ -363,6 +367,11 @@ export class StateStore {
         this.openInReviewRequest = { path };
     }
 
+    requestBrowser(id: string) {
+        this.browserRequest = { id };
+        this.requestSection("deploy");
+    }
+
     requestSection(section: Section) {
         this.sectionRequest = { section };
     }
@@ -402,7 +411,9 @@ export class StateStore {
     showTeamTask(id: string | null) {
         this.teamTaskId = id;
         this.teamChangesRequest = id ? { task: id } : null;
-        if (id) this.requestSection("team");
+        if (!id) return;
+        this.teamMobileIndex = 0;
+        this.requestSection("team");
     }
 
     // The task whose change set the Team page should open, cleared so it runs once.

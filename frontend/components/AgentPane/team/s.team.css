@@ -10,6 +10,10 @@
     min-height: 0;
 }
 
+.team_sidebar--closed {
+    visibility: hidden;
+}
+
 .team_sidebar__header {
     display: flex;
     align-items: center;
@@ -780,6 +784,12 @@
     width: 100%;
     height: 100%;
     box-shadow: none;
+}
+
+/* The closed split pane is 0 wide: the hidden list keeps the open width, so opening lays nothing out anew.
+   The variable follows the sash (set by the agent pane) without redrawing the list. */
+.agent_pane_layout__split .team_sidebar--closed {
+    width: calc(var(--team-list-width) - 0.25rem);
 }
 
 /* Overlay list (narrow layout): drag handle on its right edge, looks like the split sash */

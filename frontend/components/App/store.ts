@@ -4,6 +4,8 @@ import { appStore } from "@/app_store";
 import type { Section } from "@/app_store/state";
 
 const MOBILE_QUERY = "(max-width: 768px)";
+// The narrowest agent pane at which the composer's row of controls still fits on one line.
+export const AGENT_PANE_MIN_PX = 340;
 
 export class AppViewStore {
     authMode: "sign-in" | "sign-up" = "sign-in";

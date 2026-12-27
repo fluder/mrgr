@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
-import { appStore } from "@/app_store";
 import { keyToKeysym } from "@/utils/keysym";
+import { useWhepVideo } from "./useWhepVideo";
 import "./s.stream_viewer.css";
 
 // Live view of an app running in an X server (browser, Android emulator, ...): the WHEP video,
@@ -163,82 +163,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
         }
     }, [active, viewMode]);
 
-    // WHEP video connection with retry backoff
-    useEffect(() => {
-        if (!active || !whepUrl) return;
-        const url = whepUrl;
-        let cancelled = false;
-        let activePc: RTCPeerConnection | null = null;
-
-        const connect = async () => {
-            let delay = 100;
-            while (!cancelled) {
-                const pc = new RTCPeerConnection();
-                activePc = pc;
-                pc.addTransceiver("video", { direction: "recvonly" });
-                pc.ontrack = (e) => {
-                    if (videoRef.current && e.streams[0]) videoRef.current.srcObject = e.streams[0];
-                };
-                try {
-                    const offer = await pc.createOffer();
-                    if (cancelled) { pc.close(); return; }
-                    await pc.setLocalDescription(offer);
-                    const res = await fetch(url, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/sdp",
-                            // the stream server lets only the stream's own account read it
-                            ...(appStore.account.token ? { Authorization: `Bearer ${appStore.account.token}` } : {}),
-                        },
-                        body: pc.localDescription!.sdp,
-                    });
-                    if (cancelled) { pc.close(); return; }
-                    if (!res.ok) {
-                        pc.close();
-                        activePc = null;
-                        await new Promise(r => setTimeout(r, delay));
-                        delay = Math.min(delay * 2, 1000);
-                        continue;
-                    }
-                    const sdp = await res.text();
-                    if (cancelled) { pc.close(); return; }
-                    await pc.setRemoteDescription({ type: "answer", sdp });
-                    delay = 100;
-                    // Wait until the connection drops before retrying
-                    await new Promise<void>(resolve => {
-                        const onState = () => {
-                            const s = pc.connectionState;
-                            if (s === "failed" || s === "closed" || s === "disconnected") resolve();
-                        };
-                        pc.addEventListener("connectionstatechange", onState);
-                        onState();
-                    });
-                    pc.close();
-                    activePc = null;
-                    if (cancelled) return;
-                    setVideoLoading(true);
-                    if (videoRef.current) videoRef.current.srcObject = null;
-                    await new Promise(r => setTimeout(r, delay));
-                    delay = Math.min(delay * 2, 1000);
-                } catch (err) {
-                    pc.close();
-                    activePc = null;
-                    if (cancelled) return;
-                    await new Promise(r => setTimeout(r, delay));
-                    delay = Math.min(delay * 2, 1000);
-                }
-            }
-        };
-
-        connect();
-
-        return () => {
-            cancelled = true;
-            if (activePc) activePc.close();
-            activePc = null;
-            if (videoRef.current) videoRef.current.srcObject = null;
-        };
-    }, [active, streamKey, whepUrl]);
+    useWhepVideo(videoRef, active ? whepUrl : null, streamKey, () => setVideoLoading(true));
 
     // Stream keepalive: the agent stops an unwatched stream after BROWSER_STREAM_TIMEOUT (60s).
     useEffect(() => {
@@ -463,8 +388,9 @@ export const StreamViewer = observer(function StreamViewer(props: {
         };
         const onTouchEnd = (e: TouchEvent) => {
             clearPress();
+            // No mouse events made up by the browser from this touch: the mouse handlers would send a second click, which the page takes for a double click.
+            e.preventDefault();
             if (pressed) {
-                e.preventDefault();   // no click after the long press
                 pressed = false; lastTouch = null; moved = false;
                 return;
             }
@@ -472,6 +398,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
             if (!moved && t) {
                 const pt = getVideoPoint(t.clientX, t.clientY);
                 if (pt) {
+                    el.focus();   // hardware keys go to the overlay
                     void sessionRef.current?.mouse_move(pt.x, pt.y);
                     void sessionRef.current?.mouse_button(0, true);
                     void sessionRef.current?.mouse_button(0, false);

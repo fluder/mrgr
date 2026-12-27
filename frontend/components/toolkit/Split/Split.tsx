@@ -134,6 +134,13 @@ const Split = ({
             const result = res.map(size => {
                 return size === Infinity ? 0 : size - size * cacheNum;
             });
+            // Scaling down must not undo a minimum: the largest pane gives the difference.
+            result.forEach((size, i) => {
+                const missing = paneLimitSizes[i][0] - size;
+                if (missing <= 0) return;
+                result[i] += missing;
+                result[result.indexOf(Math.max(...result))] -= missing;
+            });
             return result;
         }
 

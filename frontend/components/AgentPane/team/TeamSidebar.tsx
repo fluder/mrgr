@@ -49,19 +49,43 @@ function MemberCounter(props: { mark: string; used: number; line: BudgetLineData
     );
 }
 
+// The list stays in the DOM once built and is only hidden. It is built when first opened, or before that
+// once the team has loaded: when the browser is idle, or without requestIdleCallback after a short delay.
 export const TeamSidebar = observer(function TeamSidebar(props: { store: AgentPaneStore }) {
     const { store } = props;
+    const open = store.teamListOpen;
+    const [built, setBuilt] = React.useState(open);
+    if (open && !built) setBuilt(true);
+    const buildWhenIdle = !built && !open && store.hasTeam;
+    React.useEffect(() => {
+        if (!buildWhenIdle) return;
+        if (!("requestIdleCallback" in globalThis)) {
+            const timer = setTimeout(() => setBuilt(true), 1500);
+            return () => clearTimeout(timer);
+        }
+        const handle = window.requestIdleCallback(() => setBuilt(true), { timeout: 2000 });
+        return () => window.cancelIdleCallback(handle);
+    }, [buildWhenIdle]);
+    return built || open ? <TeamList store={store} /> : null;
+});
+
+const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
+    const { store } = props;
+    const rendered = React.useRef<React.ReactElement | null>(null);
     // Swipe left on the overlay list closes it (narrow layout only; a no-op beside the chat in the split).
     // Vertical scrolling of the list and the resize handle (swipe guard) are left alone by the helper.
     const swipe = useSwipe(() => store.closeTeamListOnPhone(), () => {});
-    if (!store.teamListOpen) return null;
+    const open = store.teamListOpen;
+    // Closed: hand back the last render and read only the open flag, so team changes redraw nothing.
+    if (!open && rendered.current) return rendered.current;
     const team = store.team;
     // Today's meters per member; none when the backend's day is stale (no turn yet today).
     const usageToday = team?.usage && isCurrentDay(team.usage.day) ? team.usage.by_member : {};
     const { cached: budgetCached, nonCached: budgetNonCached } = budgetToday(team?.budget);
-    return (
-        <div className="team_sidebar" data-testid="team-sidebar" {...swipe}
-             style={store.narrowLayout ? { width: store.overlayListWidth } : undefined}>
+    // In the split the pane sets the width (closed: see s.team.css).
+    const width = store.narrowLayout ? store.overlayListWidth : undefined;
+    const list = (
+        <div className="team_sidebar" data-testid="team-sidebar" {...swipe} style={{ width }}>
             {store.narrowLayout && <OverlayResizeHandle store={store} />}
             {/* The whole header collapses the panel; the arrow is its visual cue, the action buttons stop the click. */}
             <Clickable onClick={() => store.toggleTeamList()}>
@@ -115,7 +139,7 @@ export const TeamSidebar = observer(function TeamSidebar(props: { store: AgentPa
                                     <span className={`member_dot member_dot--${memberState(m)}`} />
                                     <span className="team_sidebar__member_main">
                                         <span className="team_sidebar__member_name" title={m.name}>{m.name}</span>
-                                        <MemberState member={m} className="team_sidebar__member_state" suffix={task} />
+                                        <MemberState member={m} className="team_sidebar__member_state" suffix={task} paused={() => !store.teamListOpen} />
                                     </span>
                                     {today && today.total > 0 && (
                                         <span className="team_sidebar__tokens" data-testid={`team-tokens-${m.name}`}
@@ -135,18 +159,22 @@ export const TeamSidebar = observer(function TeamSidebar(props: { store: AgentPa
                             </Clickable>
                             {queue.length > 0 && (
                                 <div className="team_sidebar__queue" data-testid={`team-queue-${m.name}`} title={t("team_queue")}>
-                                    {[...queue].sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || Number(a.state === "held") - Number(b.state === "held")).map(i => (
+                                    {[...queue].sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || Number(a.state === "held") - Number(b.state === "held")).map(i => {
+                                        // Both show one line or a tooltip: a long instruction only costs layout.
+                                        const text = i.instruction.length > 200 ? `${i.instruction.slice(0, 200)}…` : i.instruction;
+                                        return (
                                         <Clickable key={i.id} onClick={() => store.openDoerItem(m.member_id, i.id)}>
-                                        <button className={`team_sidebar__queue_item team_sidebar__queue_item--${i.state}${store.activeMemberId === m.member_id && store.memberDoerItem(m.member_id)?.id === i.id && store.memberView(m.member_id) === "doer" ? " team_sidebar__queue_item--picked" : ""}`} title={i.instruction} data-testid={`team-queue-item-${i.id}`}>
+                                        <button className={`team_sidebar__queue_item team_sidebar__queue_item--${i.state}${store.activeMemberId === m.member_id && store.memberDoerItem(m.member_id)?.id === i.id && store.memberView(m.member_id) === "doer" ? " team_sidebar__queue_item--picked" : ""}`} title={text} data-testid={`team-queue-item-${i.id}`}>
                                             <span className="team_sidebar__queue_mark">{i.state === "running" ? "▶" : i.state === "held" ? (i.blocked ? "?" : "⏸") : "·"}</span>
                                             <span className="team_sidebar__queue_task">#{i.task}</span>
                                             {i.priority !== 0 && <span className="team_sidebar__queue_flag" title={t("team_item_priority").replace("{n}", String(i.priority))}>p{i.priority}</span>}
                                             {i.jump && <span className="team_sidebar__queue_flag team_sidebar__queue_flag--next">{t("team_item_next")}</span>}
                                             {i.interrupted_at && i.state === "queued" && <span className="team_sidebar__queue_flag">↺</span>}
-                                            <span className="team_sidebar__queue_text">{i.instruction}</span>
+                                            <span className="team_sidebar__queue_text">{text}</span>
                                         </button>
                                         </Clickable>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
                             </React.Fragment>
@@ -157,4 +185,7 @@ export const TeamSidebar = observer(function TeamSidebar(props: { store: AgentPa
             )}
         </div>
     );
+    // The kept copy is the hidden one: out of reach of Tab, pointer and screen readers, scroll place kept.
+    rendered.current = React.cloneElement(list, { className: "team_sidebar team_sidebar--closed" });
+    return open ? list : rendered.current;
 });

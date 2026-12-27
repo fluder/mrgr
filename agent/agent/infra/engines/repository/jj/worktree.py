@@ -210,6 +210,16 @@ class JJManagedRepositoryWorktreeDescriptor(_Base, IManagedRepositoryWorktreeDes
             c.conflict_files = list(found.get(c.change_id, []))
         return commits if n is None else commits[-n:]
 
+    async def read_diff(self, commit_id: str, compare_with_base: bool = True,
+                        commits: Optional[list[CommitInfo]] = None,
+                        paths: Optional[list[str]] = None) -> list[tuple[list[tuple], str]]:
+        """Raises UnknownCommitError (see _pick())."""
+        changes = commits if commits is not None else await self.list_commits()
+        c = self._pick(changes, commit_id)
+        first = changes[0] if compare_with_base else c  # the first commit's parent is the base
+        text = await self.jj.diff_git(frm=f"{commit(first.commit_id)}-", to=commit(c.commit_id), paths=paths)
+        return await asyncio.to_thread(cli.split_git_diff, text)
+
     async def diff_file(self, path: str, commit_id: Optional[str] = None,
                         compare_with_base: bool = True, max_size: Optional[int] = None,
                         bytes: bool = False) -> RepositoryDiff:

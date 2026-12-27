@@ -67,6 +67,12 @@
 
 /* Same breakpoint as the app's phone layout switch */
 @media (max-width: 768px) {
+    /* It does not move when the keyboard closes on the touch of a button, so that touch still reaches the button. */
+    .dialog__overlay--top-on-phone {
+        align-items: flex-start;
+        padding-top: 1rem;
+    }
+
     .dialog__box--fill-phone {
         width: 96vw;
         max-width: 96vw;

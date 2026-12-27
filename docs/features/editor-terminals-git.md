@@ -18,6 +18,8 @@ The **Code** section has a file explorer and a Monaco editor (the editor from VS
 
 **Keyboard shortcuts:** Ctrl/Cmd+W closes a tab, Ctrl+Q / Ctrl+E switch tabs, Ctrl+2 closes the other tabs. The number of open tabs is limited (10 on desktop, 2 on a phone by default; change it in **Settings → Tabs**).
 
+Drag a file tab to move it; on a phone, press and hold the tab, then drag (release without moving for its menu).
+
 ## Terminals
 
 Terminals live in **Deploy → Terminal**.

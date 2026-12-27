@@ -23,6 +23,7 @@ EXCLUDE = [
     "agent.app.agent.agent_session.AgentSession._execute_engine",
     "agent.app.browser.browser_session.BrowserSession._run",
     "agent.app.browser.browser_session.BrowserSession._sync_loop",
+    "agent.app.browser.browser_session.BrowserSession._small_loop",
     "agent.app.deployment.terminal_session.TerminalSession._setup_and_stream",
     "agent.app.harness.harness.Harness._watch_env_file",
     "agent.app.harness.harness_catalog.HarnessCatalog._refresh_loop",
@@ -64,6 +65,8 @@ EXCLUDE = [
     "agent.app.harness.harness_catalog.HarnessCatalog._launch_env",
     "agent.app.jails.JailRegistry.add",
     "agent.app.session.Session._vault_info",
+    "agent.app.browser.browser_session.BrowserSession._set_small_whep_url",
+    "agent.infra.browser.session.BrowserSessionManager.get",
     "agent.app.team.timers._utcnow",
     "agent.app.deployment.terminal_session.TerminalSession._append_output",  # per output chunk
     # Starts the deploy's own trace, linked to the current span: a span around it would be the link target.
@@ -118,6 +121,8 @@ EXCLUDE = [
     "agent.infra.browser.cursor.CursorTracker._poll",
     "agent.infra.browser.jail_proxy.pipe",
     "agent.infra.browser.jail_proxy.splice",
+    "agent.infra.xsession.session.XSession._read_small_error",
+    "agent.infra.xsession.x11.stderr_tail",
     "agent.infra.engines.agent.acp.acp.AcpAgentEngine._drain_stderr",
     "agent.infra.engines.jail.common.egress_proxy",  # per proxied connection (one per agent HTTP request); ensure() once
     "agent.infra.jail.cgroup.JailCgroup.oom_kills",  # polled every second per agent by watch_oom / _watch_exit

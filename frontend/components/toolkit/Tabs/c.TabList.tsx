@@ -1,23 +1,25 @@
 import React, { forwardRef, useEffect, useRef, useState } from "react";
+import { TAB_DRAGGING_ATTR, TAB_STICKY_END_ATTR, TAB_STICKY_START_ATTR, useTabReorder, type TabReorderHandlers } from "./useTabReorder";
+import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import "./s.tabs.css";
+import { scrollSideways } from "./scrollSideways";
+
+export { TAB_REORDER_ATTR, TAB_STICKY_END_ATTR, TAB_STICKY_START_ATTR } from "./useTabReorder";
 
 /** Marks the active tab inside a TabList; the list scrolls it into view. */
 export const TAB_ACTIVE_ATTR = "data-tab-active";
 
-/** Marks a child pinned to the end of a TabList (sticky); the active tab is revealed beside it. */
-export const TAB_STICKY_END_ATTR = "data-tab-sticky-end";
-
 /**
  * Horizontally scrolling row of tabs: vertical wheel scrolls it sideways,
  * touch / touchpad scroll natively, tabs never shrink, the scrollbar is hidden,
- * and the active tab (child with data-tab-active) is kept in view.
+ * and the active tab (child with data-tab-active) is kept in view. With `onReorder`,
+ * children marked data-tab-reorder can be dragged to a new place.
  */
-export const TabList = forwardRef<HTMLDivElement, {
+export const TabList = forwardRef<HTMLDivElement, TabReorderHandlers & {
     className?: string;
     activeKey?: string | null;
     /** Fade the side that has more tabs (colour: --tab-fade-bg, the row's flex gap: --tab-gap). */
     fades?: boolean;
-    onDragLeave?: React.DragEventHandler<HTMLDivElement>;
     children?: React.ReactNode;
 }>((props, fwdRef) => {
     const innerRef = useRef<HTMLDivElement | null>(null);
@@ -28,11 +30,7 @@ export const TabList = forwardRef<HTMLDivElement, {
         else if (fwdRef) fwdRef.current = el;
     };
 
-    const handleWheel = (e: React.WheelEvent) => {
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && innerRef.current) {
-            innerRef.current.scrollLeft += e.deltaY;
-        }
-    };
+    const reorder = useTabReorder(innerRef, props);
 
     const [fade, setFade] = useState({ start: false, end: false });
 
@@ -52,13 +50,15 @@ export const TabList = forwardRef<HTMLDivElement, {
         const list = innerRef.current;
         const tab = list?.querySelector<HTMLElement>(`[${TAB_ACTIVE_ATTR}]`);
         if (!list || !tab || list.clientWidth === 0) return;
+        if (list.querySelector(`[${TAB_DRAGGING_ATTR}]`)) return;  // a drag scrolls the row itself
         const listRect = list.getBoundingClientRect();
         const tabRect = tab.getBoundingClientRect();
         const left = tabRect.left - listRect.left + list.scrollLeft;
         const right = left + tabRect.width;
         const sticky = list.querySelector<HTMLElement>(`[${TAB_STICKY_END_ATTR}]`);
         const reserved = sticky ? sticky.offsetWidth : 0;
-        if (left < list.scrollLeft) list.scrollLeft = left;
+        const reservedStart = list.querySelector<HTMLElement>(`[${TAB_STICKY_START_ATTR}]`)?.offsetWidth ?? 0;
+        if (left - reservedStart < list.scrollLeft) list.scrollLeft = left - reservedStart;
         else if (right > list.scrollLeft + list.clientWidth - reserved) list.scrollLeft = right - list.clientWidth + reserved;
     };
 
@@ -81,11 +81,12 @@ export const TabList = forwardRef<HTMLDivElement, {
             className={"tab_scroll" + (props.className ? ` ${props.className}` : "")
                 + (props.fades ? " tab_scroll--fades" : "")
                 + (fade.start ? " tab_scroll--fade_start" : "")
-                + (fade.end ? " tab_scroll--fade_end" : "")}
+                + (fade.end ? " tab_scroll--fade_end" : "")
+                + (reorder.touchHeld ? ` ${SWIPE_GUARD_CLASS}` : "")}
             ref={setRef}
-            onWheel={handleWheel}
-            onScroll={measure}
-            onDragLeave={props.onDragLeave}
+            onWheel={scrollSideways}
+            onScroll={() => { measure(); reorder.onScroll(); }}
+            {...reorder.listProps}
         >
             {props.children}
         </div>

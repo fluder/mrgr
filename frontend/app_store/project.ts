@@ -26,6 +26,12 @@ export interface Project {
     // Agent pane: last tab the user opened (session id or "member:<id>") and the open member tabs.
     agent_last_tab?: string;
     agent_member_tabs?: string[];
+    // Agent pane: the row of tool cards is folded, on desktop and on mobile.
+    agent_tools_folded?: boolean;
+    agent_tools_folded_mobile?: boolean;
+    // Order of the tabs the server lists; absent until the server keeps them.
+    agent_session_order?: string[];
+    terminal_order?: string[];
     // Unix ms of the last time the user opened this project (0 / missing = never).
     last_used_at?: number;
     created_at: string;
@@ -186,12 +192,24 @@ export class ProjectStore {
         entity.update({ agent_last_tab: tabId });
     }
 
+    setAgentToolsFolded(folded: boolean, mobile: boolean) {
+        this.selectedEntity?.update(mobile ? { agent_tools_folded_mobile: folded } : { agent_tools_folded: folded });
+    }
+
     setAgentMemberTabs(memberIds: string[]) {
         const entity = this.selectedEntity;
         if (!entity) return;
         const prev = entity.value.agent_member_tabs ?? [];
         if (prev.length === memberIds.length && prev.every((id, i) => id === memberIds[i])) return;
         entity.update({ agent_member_tabs: memberIds });
+    }
+
+    setAgentSessionOrder(sessionIds: string[]) {
+        this.selectedEntity?.update({ agent_session_order: sessionIds });
+    }
+
+    setTerminalOrder(terminalIds: string[]) {
+        this.selectedEntity?.update({ terminal_order: terminalIds });
     }
 
     create(name: string, relativePath: string = "", repoUrl: string = ""): Promise<void> | undefined {

@@ -14,6 +14,9 @@ const IS_TOUCH = isTouchDevice();
 // Approximate keyboard height (4 rows × 42px + 3 gaps × 6px + 16px padding).
 // Used to pre-detect overlap before the keyboard DOM exists.
 const VKB_HEIGHT = 210;
+// A press held this long and this still is a long press, as in CursorDisplay.
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_SLOP_PX = 6;
 
 export const TextInput = container((props: {
     store: TextInputStore;
@@ -107,6 +110,8 @@ export const TextInput = container((props: {
         hiddenInputRef.current?.focus();
     };
 
+    const pressRef = useRef<{ time: number; x: number; y: number } | null>(null);
+
     const lastRequest = useRef(props.keyboardRequest);  // one already there when the input mounts is old
     useEffect(() => {
         if (props.keyboardRequest === lastRequest.current) return;
@@ -130,7 +135,13 @@ export const TextInput = container((props: {
                 return;
             }
             openKeyboard();
+            const press = pressRef.current;
+            if (press && e.timeStamp - press.time >= LONG_PRESS_MS && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= LONG_PRESS_SLOP_PX) {
+                store.setMenu(e.clientX);
+            }
         };
+        const notePress = (e: React.PointerEvent) => { pressRef.current = { time: e.timeStamp, x: e.clientX, y: e.clientY }; };
+        const noNativeMenu = (e: React.MouseEvent) => e.preventDefault();
 
         // When the overlay is active it renders all text visually — the real
         // input must be empty so nothing shows through underneath.
@@ -152,6 +163,8 @@ export const TextInput = container((props: {
                 rows={props.rows}
                 style={props.rows ? { minHeight: 0 } : undefined}
                 readOnly
+                onPointerDown={notePress}
+                onContextMenu={noNativeMenu}
                 onPointerUp={handlePointerDown}
                 onChange={() => {}}
             />
@@ -169,6 +182,8 @@ export const TextInput = container((props: {
                 inputMode="none"
                 data-testid={props.testId}
                 readOnly
+                onPointerDown={notePress}
+                onContextMenu={noNativeMenu}
                 onPointerUp={handlePointerDown}
                 onChange={() => {}}
             />
@@ -189,6 +204,9 @@ export const TextInput = container((props: {
                             onCursorMove={(pos) => store.setCursor(pos)}
                             onInsertText={(text) => store.insertText(text)}
                             onSelectAll={() => store.setSelectionRange(0, store.value.length)}
+                            menuX={store.menuX}
+                            onMenu={(x) => store.setMenu(x)}
+                            oneLine={!props.isTextArea}
                             password={store.password}
                         />
                     )}
@@ -216,6 +234,9 @@ export const TextInput = container((props: {
                     onCursorMove={(pos) => store.setCursor(pos)}
                     onInsertText={(text) => store.insertText(text)}
                     onSelectAll={() => store.setSelectionRange(0, store.value.length)}
+                    menuX={store.menuX}
+                    onMenu={(x) => store.setMenu(x)}
+                    oneLine={!props.isTextArea}
                     showEmbedded={store.vkbShowEmbedded}
                     header={props.keyboardHeader}
                     excludeRef={excludeRef}

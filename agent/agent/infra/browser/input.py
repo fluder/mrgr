@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Union
 
-from Xlib import X, display as xdisplay
+from Xlib import X, XK, display as xdisplay
 from Xlib.ext import xtest
 
 from agent.log import browser as logger
@@ -30,12 +30,17 @@ class _Key:
     keysym: int
     pressed: bool
 
-_Event = Union[_MouseMove, _MouseButton, _Scroll, _Key]
+@dataclass
+class _KeyTap:
+    keysym: int
+
+_Event = Union[_MouseMove, _MouseButton, _Scroll, _Key, _KeyTap]
 
 
 class InputInjector:
     def __init__(self, display_name: str):
         self._d = xdisplay.Display(display_name)
+        self._tapped: set[int] = set()  # keysyms already released in their down call
         self._loop = asyncio.get_running_loop()
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._queue: asyncio.Queue[_Event] = asyncio.Queue()
@@ -61,6 +66,10 @@ class InputInjector:
 
     def key(self, keysym: int, pressed: bool) -> None:
         self._queue.put_nowait(_Key(keysym, pressed))
+
+    def key_tap(self, keysym: int) -> None:
+        """Press and release in one go: X can't repeat the key while a release is on its way."""
+        self._queue.put_nowait(_KeyTap(keysym))
 
     async def _worker(self) -> None:
         pending: _Event | None = None
@@ -96,8 +105,48 @@ class InputInjector:
                 btn = 4 if event.dy < 0 else 5
             xtest.fake_input(self._d, X.ButtonPress, btn)
             xtest.fake_input(self._d, X.ButtonRelease, btn)
-        elif isinstance(event, _Key):
+        elif isinstance(event, (_Key, _KeyTap)):
             keycode = self._d.keysym_to_keycode(event.keysym)
-            xtest.fake_input(self._d, X.KeyPress if event.pressed else X.KeyRelease, keycode)
+            if not keycode:  # on no key of the layout; X refuses it and the worker would end
+                return
+            if isinstance(event, _KeyTap):
+                self._tap(keycode, self._needs_shift(event.keysym, keycode))
+            elif event.pressed and self._needs_shift(event.keysym, keycode):
+                # Released at once: held on, X would repeat it without Shift (@ as 2).
+                self._tap(keycode, True)
+                self._tapped.add(event.keysym)
+            elif event.pressed:
+                self._tapped.discard(event.keysym)
+                xtest.fake_input(self._d, X.KeyPress, keycode)
+            elif event.keysym in self._tapped:  # its key may be down for another character
+                self._tapped.remove(event.keysym)
+            else:
+                xtest.fake_input(self._d, X.KeyRelease, keycode)
         self._d.sync()
         logger.debug("input: %s took %.1fms", event.__class__.__name__, (time.monotonic() - t0) * 1000)
+
+    def _tap(self, keycode: int, shift: bool) -> None:
+        shift_keycode = self._d.keysym_to_keycode(XK.XK_Shift_L)
+        # The key may still be down for its plain character: X would drop the press.
+        xtest.fake_input(self._d, X.KeyRelease, keycode)
+        if shift:
+            xtest.fake_input(self._d, X.KeyPress, shift_keycode)
+        xtest.fake_input(self._d, X.KeyPress, keycode)
+        xtest.fake_input(self._d, X.KeyRelease, keycode)
+        if shift:
+            xtest.fake_input(self._d, X.KeyRelease, shift_keycode)
+
+    def _needs_shift(self, keysym: int, keycode: int) -> bool:
+        """The character is on the Shift level of its key and nothing held down selects it.
+
+        On-screen keyboards send only the character. A real keyboard sends Shift itself, and
+        shortcuts (Ctrl, Alt, Super held) stay as they are sent.
+        """
+        plain = self._d.keycode_to_keysym(keycode, 0)
+        if keysym == plain or keysym != self._d.keycode_to_keysym(keycode, 1):
+            return False
+        held = self._d.screen().root.query_pointer().mask
+        if held & (X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask):
+            return False
+        # Caps Lock already gives the capital of a letter.
+        return not (held & X.LockMask and chr(plain).isalpha())

@@ -86,8 +86,9 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
                 setDisplayConfigOpen(false);
             }
         };
-        document.addEventListener("mousedown", handler);
-        return () => document.removeEventListener("mousedown", handler);
+        // pointerdown: a touch on the stream makes no mouse events.
+        document.addEventListener("pointerdown", handler);
+        return () => document.removeEventListener("pointerdown", handler);
     }, [displayConfigOpen]);
 
     const sendKey = (keysym: number, pressed: boolean) => { void store.session?.key(keysym, pressed); };
@@ -103,8 +104,7 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
     const handleVkbKey = (key: string) => {
         const keysym = keyNameToKeysym(key);
         if (!keysym) return;
-        sendKey(keysym, true);
-        sendKey(keysym, false);
+        void store.session?.key_tap(keysym);
     };
     const handleVkbHeight = (height: number) => {
         if (vkbSpacerRef.current) vkbSpacerRef.current.style.height = `${height}px`;

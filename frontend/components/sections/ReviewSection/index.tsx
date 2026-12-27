@@ -966,7 +966,7 @@ export const ReviewSection = container((props: {
                 onTabClose={(path) => vaultMode ? store.closeVaultFile() : store.closeTab(path)}
                 onTabCloseAll={() => vaultMode ? store.closeVaultFile() : store.closeAllTabs()}
                 onTabCloseOthers={(path) => { if (vaultMode) return; store.setActiveTab(path); store.closeAllTabsExceptActive(); }}
-                onTabReorder={(from, to) => { if (!vaultMode) store.reorderTabs(from, to); }}
+                onTabReorder={vaultMode ? undefined : (from, to) => store.reorderTabs(from, to)}
             >
                 {vaultMode && !store.vaultFilePath && (
                     <div className="review_section__no_selection">{t("review_select_file")}</div>

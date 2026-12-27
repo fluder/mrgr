@@ -74,6 +74,31 @@ def ffmpeg_argv(display: str, width: int, height: int, framerate: int, bitrate: 
     ]
 
 
+def small_ffmpeg_argv(display: str, width: int, height: int, rtsp_url: str) -> list[str]:
+    """The small video of a display: all of it, scaled down into 432x432 (never up), 5 fps, a key
+    frame every 2 s."""
+    return [
+        "ffmpeg", "-nostdin", "-nostats", "-loglevel", "error",
+        "-f", "x11grab",
+        "-video_size", f"{width & ~1}x{height & ~1}",
+        "-framerate", "5",
+        "-draw_mouse", "0",
+        "-probesize", "32",  # starts sooner: at 5 fps it would first wait for some frames
+        "-i", display,
+        "-vf", "scale='min(432,iw)':'min(432,ih)':force_original_aspect_ratio=decrease"
+               ":force_divisible_by=2,format=yuv420p",
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-tune", "zerolatency",
+        "-threads", "1",
+        "-g", "10",
+        "-b:v", "100k", "-maxrate", "100k", "-bufsize", "100k",
+        "-f", "rtsp",
+        "-rtsp_transport", "tcp",
+        rtsp_url,
+    ]
+
+
 def _url_password(url: str) -> str:
     userinfo, at, _ = url.partition("://")[2].partition("/")[0].rpartition("@")
     return userinfo.partition(":")[2] if at else ""
@@ -92,6 +117,17 @@ async def relay_stderr(stream, url: str, log) -> None:
     async for line in stream:
         text = line.decode(errors="replace").rstrip()
         log(text.replace(password, "***") if password else text)
+
+
+async def stderr_tail(stream, url: str) -> str:
+    """Read a publisher's stderr to its end (the pipe never fills up); returns the last of it, with
+    ``url``'s password masked."""
+    tail = b""
+    while chunk := await stream.read(4096):
+        tail = (tail + chunk)[-4096:]
+    text = tail.decode(errors="replace").strip()
+    password = _url_password(url)
+    return (text.replace(password, "***") if password else text)[-300:]
 
 
 REFRESH_RATES = (60, 120)  # display refresh rates (Hz) an X session may run at

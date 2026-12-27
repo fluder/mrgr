@@ -6,7 +6,7 @@ it (Chromium for a browser session, the Android emulator, ...) is started by its
 Two ways to run the display:
 - local: Xvfb and ffmpeg are subprocesses of mrgr-agent;
 - in a jail: the jail's host process runs them (agent.infra.browser.host); ``jail`` is the
-  object that talks to it (``resize``, ``start_stream``; agent.infra.browser.jailed.BrowserJail).
+  object that talks to it (``resize``, ``start_stream``, ``start_small_stream``; agent.infra.browser.jailed.BrowserJail).
   The jail itself belongs to the owner, which starts and destroys it.
 """
 
@@ -17,7 +17,8 @@ import itertools
 import os
 import time
 
-from agent.infra.xsession.x11 import REFRESH_RATES, RandR, ffmpeg_argv, redact_url, relay_stderr
+from agent.infra.xsession.x11 import (
+    REFRESH_RATES, RandR, ffmpeg_argv, redact_url, relay_stderr, small_ffmpeg_argv, stderr_tail)
 from agent.log import browser as logger
 
 _WATCHDOG_INTERVAL = 10
@@ -45,6 +46,14 @@ class XSession:
         self.framerate: int = 30
         self.refresh: int = 60  # display refresh rate (Hz), applied with every resize
         self.last_prolonged_at: float = 0.0
+        # The small video: an ffmpeg of its own, independent of the stream above. Its owner starts
+        # and stops it (the watchdog doesn't know it).
+        self.small_proc = None
+        self.small_error = ""  # local ffmpeg: its last output (a jail's RemoteProc has its own)
+        self.small_size: tuple[int, int] = (0, 0)  # the display size it was started for
+        self.small_started_at: float = 0.0
+        self.small_prolonged_at: float = 0.0
+        self._destroyed = False
         self.screen = screen  # Xvfb's initial (= largest) size, local display only
         self._randr: RandR | None = None  # local display only
         self._resize_lock = asyncio.Lock()  # one RandR call at a time (one X connection)
@@ -52,6 +61,10 @@ class XSession:
     @property
     def is_streaming(self) -> bool:
         return self.stream_proc is not None and self.stream_proc.returncode is None
+
+    @property
+    def is_small_streaming(self) -> bool:
+        return self.small_proc is not None and self.small_proc.returncode is None
 
     def env(self) -> dict[str, str]:
         """Environment for a process that should draw on this display."""
@@ -142,14 +155,48 @@ class XSession:
         self.last_prolonged_at = 0.0
         logger.info("xsession: stream stopped (session=%s)", self.session_id)
 
+    async def start_small_stream(self, rtsp_url: str) -> None:
+        """(Re)start the small video at the display's present size. One caller at a time."""
+        await self.stop_small_stream()
+        self.small_size = (self.width, self.height)
+        self.small_started_at = time.monotonic()
+        if self.jail is not None:
+            self.small_proc = await self.jail.start_small_stream(rtsp_url, *self.small_size)
+        else:
+            self.small_error = ""
+            self.small_proc = await asyncio.create_subprocess_exec(
+                *small_ffmpeg_argv(self.display, *self.small_size, rtsp_url),
+                stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            asyncio.get_running_loop().create_task(self._read_small_error(self.small_proc, rtsp_url))
+        logger.debug("xsession: small stream started (session=%s pid=%s)", self.session_id, self.small_proc.pid)
+        if self._destroyed:  # closed meanwhile
+            await self.stop_small_stream()
+
+    async def stop_small_stream(self) -> None:
+        """End the small video at once (nothing to save, so it is killed)."""
+        proc, self.small_proc = self.small_proc, None
+        if self.jail is not None:
+            await self.jail.stop_small_stream()
+        elif proc is not None and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
     async def destroy(self) -> None:
-        """Stop the stream and (local) the display; a jail is destroyed by its owner."""
+        """Stop the streams and (local) the display; a jail is destroyed by its owner."""
+        self._destroyed = True
+        if self.small_proc is not None:
+            await self.stop_small_stream()
         await self.stop_stream()
         if self._randr is not None:
             self._randr.close()
             self._randr = None
         if self.xvfb_proc is not None:
             await _terminate(self.xvfb_proc, "xvfb", self.session_id)
+
+    async def _read_small_error(self, proc, rtsp_url: str) -> None:
+        error = await stderr_tail(proc.stderr, rtsp_url)
+        if self.small_proc is proc:
+            self.small_error = error
 
     async def _set_mode(self, width: int, height: int, refresh: int) -> None:
         if self.jail is not None:

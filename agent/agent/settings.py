@@ -11,6 +11,7 @@ TOKEN: str
 AGENT_SESSIONS_ROOT: str | None = None
 LOG_ASPECTS: str = ",".join(ENABLED_ASPECTS)
 BROWSER_STREAM_TIMEOUT: float = 60.0
+BROWSER_SMALL_STREAM_TIMEOUT: float = 10.0  # the small video of a browser session (cards)
 MEDIAMTX_RTSP_URL: str = os.getenv("MRGR_MEDIAMTX_RTSP_URL", "rtsp://mediamtx:8554")
 MEDIAMTX_WHEP_URL: str = os.getenv("MRGR_MEDIAMTX_WHEP_URL", "")
 CLONE_TIMEOUT: float = float(os.getenv("MRGR_CLONE_TIMEOUT", "60"))

@@ -43,6 +43,45 @@
     background-color: var(--tab-fade-bg, var(--color-bg));
 }
 
+/* A child marked data-tab-sticky-start (team button) stays pinned at the start of the row, over the bar's line. */
+.tab_scroll > [data-tab-sticky-start] {
+    position: sticky;
+    left: 0;
+    z-index: 3; /* above the row's own start fade, which moves to this child's edge */
+    background-color: var(--tab-fade-bg, var(--color-bg));
+    box-shadow: inset 0 -1px 0 var(--color-border);
+}
+
+.tab_scroll--fades.tab_scroll--fade_start > [data-tab-sticky-start]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 1px;
+    left: calc(100% + 1px); /* past the button's border */
+    width: 1.5rem;
+    pointer-events: none;
+    background: linear-gradient(to left, transparent, var(--tab-fade-bg, var(--color-bg)));
+}
+
+/* Reordering by drag (useTabReorder) */
+.tab_scroll > [data-tab-reorder] {
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.tab_scroll > [data-tab-dragging] {
+    opacity: 0.5;
+}
+
+/* Where the dragged tab will land */
+.tab_scroll > [data-tab-drop="before"] {
+    box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+.tab_scroll > [data-tab-drop="after"] {
+    box-shadow: inset -2px 0 0 var(--color-accent);
+}
+
 /* Overflow hints: fade on the side that has more tabs */
 .tab_scroll--fades.tab_scroll--fade_start::before,
 .tab_scroll--fades.tab_scroll--fade_end:not(:has(> [data-tab-sticky-end]))::after,
@@ -114,11 +153,6 @@
 .tabs__tab.active {
     color: var(--color-text);
     border-bottom-color: var(--color-accent);
-}
-
-.tabs__tab.drag-over {
-    box-shadow: inset 2px 0 0 var(--color-accent);
-    background-color: var(--color-bg-3);
 }
 
 .tabs__tab_label {

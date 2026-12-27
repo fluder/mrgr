@@ -1,4 +1,6 @@
 import { isExternalHref, NEW_TAB_ATTRS } from "./external_link";
+export const isBrTag = (html: string) => /^<br\s*\/?>$/i.test(html.trim());
+
 export function mdToHtml(source: string): string {
     const codeBlocks: string[] = [];
 
@@ -10,6 +12,11 @@ export function mdToHtml(source: string): string {
         codeBlocks.push(`<pre><code${langClass}>${escaped}</code></pre>`);
         return `\x00CB${i}\x00`;
     });
+
+    // A `<br>` alone on its line or in a table cell stands for an empty line: show the line, not the tag.
+    s = s
+        .replace(/^( {0,3}(?:(?:>|[-*+]|\d+\.)[ \t]+)*)<br\s*\/?>[ \t]*$/gim, "$1")
+        .replace(/(\|[ \t]*)<br\s*\/?>(?=[ \t]*\|)/gi, "$1");
 
     // HTML-escape remaining text
     s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

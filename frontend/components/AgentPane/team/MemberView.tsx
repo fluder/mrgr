@@ -38,6 +38,7 @@ import { projectName } from "./usage";
 import { isPinned, MemberPins, pinAction } from "./c.Pins";
 import { PinnedMark } from "../pins";
 import "./s.team.css";
+import { AgentTools } from "../tools";
 
 const timeOf = (iso: string) => {
     const d = new Date(iso);
@@ -123,6 +124,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
             store.pins.jumped();  // a read back to a pinned message ends here
             chatListRef.current?.scrollToEnd();
         }
+        store.tools.release();
         store.sendMemberMessage(id).catch((e: any) => setError(e?.message ?? String(e)));
     };
     const viewBtn = (v: View, label: string) => (
@@ -150,6 +152,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
             </div>
             <SelectionMenu getRoot={() => stripRef.current} onQuote={quote} />
             <div ref={inputAreaRef} className={`agent_pane__input_area${locked ? " agent_pane__input_area--locked" : ""}${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`} {...fileDrop.handlers}>
+                <AgentTools store={store.tools} tab={store.activeTabId!} />
                 <div className="member_view__row">
                     <div className="agent_pane__controls member_view__controls">
                         {viewBtn("chat", t("team_chat"))}

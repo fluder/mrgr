@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
 from agent.shared.types.repository import CHAIN_CONFLICT_HINT
+from .task_diff import DEFAULT_LINES
 from .usage import Tokens
 from agent.shared.exposure import cli_exposed
 
@@ -22,10 +23,10 @@ if TYPE_CHECKING:
 # names the task and mrgr puts the doer into its folder.
 TALKER, DOER = "talker", "doer"
 _TASK_ACTIONS = {
-    TALKER: {"list", "search", "show", "new", "assign", "done", "own", "parent", "watch", "unwatch", "comment",
+    TALKER: {"list", "search", "show", "diff", "new", "assign", "done", "own", "parent", "watch", "unwatch", "comment",
              "rename", "close", "reopen", "pause", "resume", "transfer", "deliver", "withdraw", "reset", "note",
              "description", "tag"},
-    DOER: {"list", "search", "show", "note", "describe", "squash", "split", "move", "drop", "dropped", "restore", "reset"},
+    DOER: {"list", "search", "show", "diff", "note", "describe", "squash", "split", "move", "drop", "dropped", "restore", "reset"},
 }
 _KB_ACTIONS = {TALKER: {"list", "search", "add", "update", "remove", "pin", "unpin"}, DOER: {"list", "search"}}
 # `mrgr task new` is refused (unless --force) while a task this similar exists: BM25 similarity of
@@ -496,7 +497,7 @@ class TeamCli:
                 return len(self._team._task(task_id).history)
             except ValueError:
                 return 0
-        before = history_len() if action not in ("list", "search", "show", "dropped", "note") else None
+        before = history_len() if action not in ("list", "search", "show", "diff", "dropped", "note") else None
         result = await self._task(action, task_id, **kw)
         at = ""
         if before is not None:
@@ -532,7 +533,7 @@ class TeamCli:
                     changes: list | None = None, into: str = "", paths: list | None = None, message: str = "",
                     description: str = "", files: list | None = None, no_story: bool = False,
                     edit: bool = False, remove: bool = False, closed: bool = False, force: bool = False,
-                    tags: list | None = None):
+                    tags: list | None = None, lines: int = DEFAULT_LINES, stat: bool = False):
         if action in ("start", "switch"):
             raise PermissionError(f"`mrgr task {action}` is gone: " + (
                 "a doer works on the task of its queue item only" if self._doer else
@@ -551,6 +552,8 @@ class TeamCli:
         if action == "show":
             session = t._session(self._session_id)  # copies of the task's files go into the caller's folder
             return await _task_show(t, task_id, session.run_cwd if session is not None else "", self._doer)
+        if action == "diff":
+            return await t.task_diff(task_id, (list(changes or []) or [None])[0], list(paths or []), lines, stat)
         if action == "new":
             if bool(parent) == bool(no_story):
                 raise ValueError("a task needs a story: pass --parent=<story id>, or --no-story for a task outside "

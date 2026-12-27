@@ -29,6 +29,10 @@ def _browser_manager() -> BrowserSessionManager:
     return _manager
 
 _SYNC_INTERVAL = 1.0
+_SMALL_INTERVAL = 0.5  # one round of the small video's loop
+_SMALL_SETTLE = 1.5  # it must have run this long before the page gets its address
+_SMALL_RETRY = 3.0  # pause between two starts of a small video that ended by itself
+_SMALL_WARN_INTERVAL = 60.0  # its failures: one warning in this time, the others are debug lines
 _NETWORK_LOG_LIMIT = 500
 _CONSOLE_LOG_LIMIT = 200
 PAGE_LOAD_TIMEOUT = 10.0  # command line: open and navigate return after this at the latest
@@ -62,6 +66,7 @@ class BrowserSession(Observable):
     is_streaming: bool
     opened_while_loading: bool = False  # `mrgr browser open` returned before the page was loaded
     whep_url: Optional[str] = None
+    small_whep_url: Optional[str] = None  # the small video (432 px, 5 fps); None while it doesn't run
     devtools_open: bool = False
     # Populated only when devtools_open; private buffers always accumulate below
     network_log: list[dict] = Field(default_factory=list)
@@ -83,6 +88,7 @@ class BrowserSession(Observable):
     _injector: object = PrivateAttr(default=None)
     _rtsp_base_url: str = PrivateAttr(default="")
     _whep_base_url: str = PrivateAttr(default="")
+    _small_task: Optional[asyncio.Task] = PrivateAttr(default=None)
     _synced_network: int = PrivateAttr(default=0)
     _synced_console: int = PrivateAttr(default=0)
     _network_buffer: list = PrivateAttr(default_factory=list)
@@ -302,6 +308,17 @@ class BrowserSession(Observable):
         self._manager.prolong_stream(self.id)
 
     @ui_exposed
+    def prolong_small_stream(self) -> None:
+        """Viewer keepalive of the small video: starts it, and keeps the one ffmpeg of all its viewers
+        running; it stops BROWSER_SMALL_STREAM_TIMEOUT after the last call."""
+        infra = self._manager.get(self.id)
+        if infra is None or infra.x is None:
+            return
+        infra.x.small_prolonged_at = time.monotonic()
+        if self.is_alive and (self._small_task is None or self._small_task.done()):
+            self._small_task = self.create_task(self._small_loop())
+
+    @ui_exposed
     async def stop_streaming(self) -> None:
         await self._manager.stop_stream(self.id)
         self.is_streaming = False
@@ -333,6 +350,13 @@ class BrowserSession(Observable):
     def key(self, keysym: int, pressed: bool) -> None:
         if self._injector is not None:
             self._injector.key(keysym, pressed)
+
+    @ui_exposed
+    @cli_exposed
+    def key_tap(self, keysym: int) -> None:
+        """Type a key once; for keyboards that don't tell when a key is released."""
+        if self._injector is not None:
+            self._injector.key_tap(keysym)
 
     @ui_exposed
     @cli_exposed
@@ -565,6 +589,8 @@ class BrowserSession(Observable):
             self.is_alive = False
             self.is_streaming = False
             self.whep_url = None
+            if self._small_task is not None:
+                self._small_task.cancel()
             if self._injector is not None:
                 self._injector.close()
 
@@ -623,6 +649,63 @@ class BrowserSession(Observable):
                     self.console_log.extend(new_entries)
                     if len(self.console_log) > _CONSOLE_LOG_LIMIT:
                         self.console_log = self.console_log[-_CONSOLE_LOG_LIMIT:]
+
+    async def _small_loop(self) -> None:
+        """The small video while it is watched, apart from the full one: only this loop starts and
+        stops it (one starter, so one ffmpeg), and it ends when nobody asked for it any more."""
+        infra = self._manager.get(self.id)
+        if infra is None or infra.x is None:
+            return
+        x = infra.x
+        next_start = warned_at = 0.0
+
+        def wanted() -> bool:
+            # A local ffmpeg outlives its display (a jail's host ends both).
+            display = x.xvfb_proc is None or x.xvfb_proc.returncode is None
+            return (display and self._manager.get(self.id) is infra
+                    and time.monotonic() - x.small_prolonged_at < settings.BROWSER_SMALL_STREAM_TIMEOUT)
+
+        def failed(why: object) -> None:
+            nonlocal warned_at
+            now = time.monotonic()
+            quiet = warned_at and now - warned_at < _SMALL_WARN_INTERVAL
+            if not quiet:
+                warned_at = now
+            logger.log(logging.DEBUG if quiet else logging.WARNING,
+                       "browser: small stream of %s failed, trying again: %s", self.id, why)
+
+        try:
+            while True:
+                if not wanted():
+                    await x.stop_small_stream()
+                    self._set_small_whep_url(None)
+                    if not wanted():  # no call came while it stopped
+                        return
+                try:
+                    now = time.monotonic()
+                    # A smaller display ends the old ffmpeg by itself: that is no failure either.
+                    resized = x.small_proc is not None and x.small_size != (x.width, x.height)
+                    if resized or (not x.is_small_streaming and infra.is_alive and now >= next_start):
+                        if x.small_proc is not None and not resized:
+                            failed(getattr(x.small_proc, "error", "") or x.small_error
+                                   or f"exit code {x.small_proc.returncode}")
+                        next_start = now + _SMALL_RETRY
+                        await x.start_small_stream(f"{self._rtsp_base_url}/{self.id}/small")
+                    # One that can't publish exits soon: the address waits for that.
+                    up = x.is_small_streaming and time.monotonic() - x.small_started_at >= _SMALL_SETTLE
+                    self._set_small_whep_url(f"{self._whep_base_url}/{self.id}/small/whep"
+                                             if up and self._whep_base_url else None)
+                except Exception as e:  # noqa: BLE001
+                    self._set_small_whep_url(None)
+                    failed(repr(e))
+                await asyncio.sleep(_SMALL_INTERVAL)
+        finally:
+            self._set_small_whep_url(None)
+            await x.stop_small_stream()
+
+    def _set_small_whep_url(self, url: Optional[str]) -> None:
+        if self.small_whep_url != url:
+            self.small_whep_url = url
 
     def _on_focus(self, editable: bool, selection: bool) -> None:
         if self.focus_editable != editable:

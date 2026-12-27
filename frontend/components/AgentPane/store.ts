@@ -1,10 +1,12 @@
 import { observable, reaction, runInAction } from "mobx";
+import { movedOrder, sortByOrder } from "@/components/toolkit/Tabs/order";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
 import { ContextRefData } from "@/app_store/agent/ContextRef.generated";
 import { QuestionsStore } from "./questions/store";
 import { PinsStore } from "./pins/store";
+import { AgentToolsStore } from "./tools/store";
 import { ContextRef } from "@/app_store/state";
 import { isBackendRefKind } from "@/app_store/context_kinds";
 import type { ContextRefType } from "@/app_store/agent/ContextRefType.generated";
@@ -57,6 +59,7 @@ export class AgentPaneStore {
     draftQuotes: Record<string, string[]> = {};
     readonly questions = new QuestionsStore();
     readonly pins = new PinsStore();
+    readonly tools!: AgentToolsStore;
     // Per-session backend-switch errors; catalog-load errors live on the session itself.
     backendErrors = observable.map<string, string>();
 
@@ -100,7 +103,8 @@ export class AgentPaneStore {
     private _histories = new Map<string, ChatHistory<any>>();
 
     constructor() {
-        initComponentStore(this, { draftTabSettings: true, backendErrors: true, questions: false, pins: false, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, dropHistory: false, dispose: false, attachments: false, _sending: false });
+        initComponentStore(this, { draftTabSettings: true, backendErrors: true, questions: false, pins: false, tools: false, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, dropHistory: false, dispose: false, attachments: false, _sending: false });
+        this.tools = new AgentToolsStore(this);
         // A session or member that is gone takes its history along. Another project's list is not a removal.
         reaction(
             () => ({ project: this._projectKey, keys: this._historyOwners }),
@@ -280,7 +284,20 @@ export class AgentPaneStore {
             .filter(id => !sessionIds.has(id))
             .map(id => ({ id, session: null as AgentSessionStore | null }));
         const sessions = this.agentSessions.map(s => ({ id: s.id, session: s }));
-        return [...sessions, ...initializing];
+        return [...sortByOrder(sessions, appStore.project.selectedProject?.agent_session_order), ...initializing];
+    }
+
+    get canOrderSessions(): boolean {
+        return !!appStore.project.selectedProject?.agent_session_order;
+    }
+
+    reorderSessionTabs(from: number, to: number) {
+        const saved = appStore.project.selectedProject?.agent_session_order ?? [];
+        appStore.project.setAgentSessionOrder(movedOrder(saved, this.allTabs.map(t => t.id), from, to));
+    }
+
+    reorderMemberTabs(from: number, to: number) {
+        this._saveOpenMembers(movedOrder(this._openMemberIds, this.memberTabs.map(m => m.member_id), from, to));
     }
 
     selectDefaultTab() {
@@ -392,6 +409,15 @@ export class AgentPaneStore {
         const member = this.activeMember;
         if (member) return member.session_id ?? null;
         return this.activeTabId?.startsWith(MEMBER_TAB_PREFIX) ? null : this.activeTabId;
+    }
+
+    // The agent sessions of the open tab, whose tools the row above the prompt shows: the session, or the
+    // member's talker and doers, former ones included.
+    get toolSessionIds(): string[] {
+        const memberId = this.activeMemberId;
+        if (!memberId) return this.activeTabId ? [this.activeTabId] : [];
+        const sessions = appStore.agent.session.project?.agent_sessions ?? [];
+        return sessions.filter(s => s.member_id === memberId).map(s => s.id);
     }
 
     get activeSession(): AgentSessionStore | null {
@@ -851,6 +877,7 @@ export class AgentPaneStore {
     }
 
     dispose() {
+        this.tools.dispose();
         Array.from(this._histories.keys()).forEach(id => this.dropHistory(id));
     }
 

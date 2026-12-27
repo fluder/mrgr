@@ -20,6 +20,7 @@ export const SessionTimeline = observer(function SessionTimeline(props: {
     store: AgentPaneStore;
     tab: AgentPaneStore["allTabs"][number];
     isActive: boolean;
+    position: number;  // place in the strip, which follows the tab order
     expanded: Set<string> | undefined;  // event ids of the rows opened by the user
     toggleExpanded: (tabId: string, eventId: string) => void;
     onList: (tabId: string, list: VirtualListHandle<PromptEventStore> | null) => void;
@@ -48,7 +49,7 @@ export const SessionTimeline = observer(function SessionTimeline(props: {
         />
     );
     return (
-        <div className="agent_pane__timeline_wrap" data-tab-id={tab.id} ref={wrap}>
+        <div className="agent_pane__timeline_wrap" data-tab-id={tab.id} ref={wrap} style={{ order: props.position }}>
             <div className="agent_pane__timeline_list">  {/* the banners lie over the list, not over the lines below it */}
                 {loaded && items.length > 0 ? (  // the list reads its saved place when it mounts: not before the history is loaded
                     <ChatList<PromptEventStore>

@@ -1,4 +1,5 @@
 import { reaction, runInAction } from "mobx";
+import { moveItem, movedOrder, sortByOrder } from "@/components/toolkit/Tabs/order";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { v4 as uuidv4 } from "uuid";
@@ -152,6 +153,14 @@ export class DeploymentSectionStore {
                 appStore.state.pruneContext("browser", r => b.includes(r.id));
             },
             { equals: (a, c) => JSON.stringify(a) === JSON.stringify(c) }
+        );
+        reaction(
+            () => appStore.state.browserRequest,
+            (req) => {
+                if (!req) return;
+                this.setActiveSubTab("browser");
+                this.setActiveBrowserTab(req.id);
+            }
         );
         // Keep activeBrowserTabId pointing at a valid tab (real or initializing)
         reaction(
@@ -328,6 +337,24 @@ export class DeploymentSectionStore {
 
     get terminalSessions(): TerminalSessionStore[] {
         return Object.values(this.deploymentContext?.terminal_sessions ?? {});
+    }
+
+    // The tab row only: the terminals themselves stay in place.
+    get terminalTabs(): TerminalSessionStore[] {
+        return sortByOrder(this.terminalSessions, appStore.project.selectedProject?.terminal_order);
+    }
+
+    get canOrderTerminals(): boolean {
+        return !!appStore.project.selectedProject?.terminal_order;
+    }
+
+    reorderTerminalTabs(from: number, to: number) {
+        const saved = appStore.project.selectedProject?.terminal_order ?? [];
+        appStore.project.setTerminalOrder(movedOrder(saved, this.terminalTabs.map(t => t.id), from, to));
+    }
+
+    reorderLogTabs(from: number, to: number) {
+        this.logTabs = moveItem(this.logTabs, from, to);
     }
 
     get processes(): DeploymentProcessStore[] {

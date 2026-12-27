@@ -293,7 +293,8 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     const view = (insetPx = 0): ListView<T> | null => {
         const h = listRef.current, d = dims.current;  // cached sizes: callable from the scroll path without a layout read
         if (!h || !d || !laidOut() || !shownItems.current.length) return null;
-        const first = rowAt(h, h.scrollOffset + insetPx), last = rowAt(h, h.scrollOffset + d.ch - insetPx);
+        const top = h.scrollOffset - (props.alignEnd ? Math.max(0, d.ch - h.scrollSize) : 0);  // short rows lie at the bottom
+        const first = rowAt(h, top + insetPx), last = rowAt(h, top + d.ch - insetPx);
         return { rows: shownItems.current, first, last, following: atBottom.current };
     };
     React.useImperativeHandle(ref, () => ({ scrollToEnd: jumpToEnd, scrollToItem, isRowInView, view, following: () => atBottom.current }));

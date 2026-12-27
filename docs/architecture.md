@@ -45,7 +45,7 @@ flowchart LR
 - **backend-api**: accounts, projects and settings in MongoDB; the **relay** between browsers and agents (`/ws/agent/` for the agent, `/ws/agent/client/` for browser tabs); the SSE stream (`GET /api/stream/`) that keeps the web app's entities live.
 - **CDC pipeline**: MongoDB change streams are read by the CDC consumer and published to NATS; the stream serializer turns them into per-account stream topics, which backend-api serves as SSE. This is how a change saved by one tab shows up in the others.
 - **notifications**: its own service and database. Agents send `notify` events through the backend; it stores notification settings and sends Web Push.
-- **MediaMTX**: streams the live browsers (and later the Android emulator): the agent publishes, the browser plays over WebRTC (WHEP).
+- **MediaMTX**: streams the live browsers (and later the Android emulator): the agent publishes, the browser plays over WebRTC (WHEP). A browser session has a second, small video (432 px, 5 fps) for previews; each of the two runs only while it is watched.
 - **agent**: one per user machine. It connects **out** to the backend (no inbound port needed), holds the projects, repositories, terminals, live browsers, agent sessions and deployments, and runs agent CLIs inside jails.
 
 The server stack runs on mrgr.io; only the agent runs on your machine.

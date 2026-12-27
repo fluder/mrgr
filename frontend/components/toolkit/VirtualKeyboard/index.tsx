@@ -37,6 +37,9 @@ export const VirtualKeyboard = container((props: {
     onCollapsedChange?: (collapsed: boolean) => void;
     onHeightChange?: (height: number) => void;
     password?: boolean;
+    menuX?: number | null;
+    onMenu?: (x: number | null) => void;
+    oneLine?: boolean;
     /** Lines to show in the embedded input. >1 enables multi-line textarea mode. */
     lines?: number;
 }) => {
@@ -84,6 +87,9 @@ export const VirtualKeyboard = container((props: {
                 // Don't close when the tap is on the trigger input itself —
                 // it handles cursor repositioning and keeps the keyboard open.
                 if (props.excludeRef?.current?.contains(e.target as Node)) return;
+                // Controls marked so act with the keyboard open: closing it on the press would move them
+                // away before the click.
+                if ((e.target as Element).closest?.("[data-keeps-keyboard]")) return;
                 // When splitter is present, outside tap only collapses — never hides.
                 if (store.enableSplitter) {
                     if (!store.collapsed) store.setCollapsed(true);
@@ -128,6 +134,9 @@ export const VirtualKeyboard = container((props: {
                     onCursorMove={(pos) => store.onCursorMove(pos)}
                     onInsertText={props.onInsertText}
                     onSelectAll={props.onSelectAll}
+                    menuX={props.menuX}
+                    onMenu={props.onMenu}
+                    oneLine={props.oneLine}
                     password={store.password}
                     lines={props.lines ?? 3}
                 />

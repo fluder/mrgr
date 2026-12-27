@@ -90,6 +90,7 @@
 /* The line and the list lie over the chat, so the chat does not move when they appear */
 .waiting_host {
     position: relative;
+    isolation: isolate;  /* the line's z-index stays within the chat: the open team list covers it */
 }
 
 .waiting {

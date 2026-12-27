@@ -9,7 +9,8 @@ export class SSEStreamConsumer extends BaseStreamConsumer {
     args: any;
     _ac: any | null = null;
 
-    constructor(url: string, args: any, repositoryMapping: {[key: string]: EntityRepository<any>}) {
+    constructor(url: string, args: any, repositoryMapping: {[key: string]: EntityRepository<any>},
+                private onClosed?: () => void) {
         super(repositoryMapping);
         this.url = url;
         this.args = args;
@@ -25,6 +26,7 @@ export class SSEStreamConsumer extends BaseStreamConsumer {
             this._ac = new AbortController();
             this.timeStarted = +Date.now();
             await consumeSSE(`${this.url}?${argsPart}`, this._processEvent.bind(this), this._ac.signal);
+            if (!this._ac.signal.aborted) this.onClosed?.();
             await sleep(1000);
         }
     }

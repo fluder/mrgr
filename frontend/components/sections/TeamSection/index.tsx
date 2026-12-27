@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { computed } from "mobx";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { Clickable } from "@/components/toolkit/Clickable";
@@ -232,7 +233,8 @@ const TaskTreeNode = observer(function TaskTreeNode(props: { store: TeamSectionS
 const TaskRow = observer(function TaskRow(props: { store: TeamSectionStore; task: TeamTaskData; list?: ListKind; holderFirst?: boolean; by?: string; itemHeld?: "held" | "blocked" | "queued" | null; collapsed?: boolean }) {
     const { store, task, list, holderFirst, by, itemHeld, collapsed } = props;
     // In Open, a holder's active task stands out: strongly while the holder works on it, weakly while idle.
-    const active = list === "open" ? store.activeTaskStates.get(task.id) : undefined;
+    // Computed per row: a member's state change redraws only the rows whose own value changes.
+    const active = useMemo(() => computed(() => list === "open" ? store.activeTaskStates.get(task.id) : undefined), [store, task, list]).get();
     const mod = task.closed ? " team_section__row--closed" : collapsed ? " team_section__row--collapsed"
         : active ? ` team_section__row--${active}` : "";
     return (

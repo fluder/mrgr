@@ -27,10 +27,17 @@
 }
 
 .deploy_section__header_actions {
+    /* The reload button (Services only) is the tallest action: keep its height on every tab. */
+    min-height: 2rem;
     display: flex;
     align-items: center;
     gap: 0.375rem;
     flex-shrink: 0;
+}
+
+.deploy_section__header_actions > .deploy_section__configure_btn:only-child {
+    /* No reload button (only Services has it): keep its place, so the tab strip keeps one width. */
+    margin-left: 2rem;
 }
 
 .deploy_section__refresh_btn {

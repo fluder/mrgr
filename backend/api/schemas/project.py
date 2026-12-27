@@ -32,6 +32,10 @@ class ProjectSchema(BaseModel):
     deploy_output_scale_mobile: int = 0
     agent_last_tab: str = ""
     agent_member_tabs: list[str] = Field(default_factory=list)
+    agent_tools_folded: bool = False
+    agent_tools_folded_mobile: bool = False
+    agent_session_order: list[str] = Field(default_factory=list)
+    terminal_order: list[str] = Field(default_factory=list)
     last_used_at: int = 0
     created_at: IntDatetime = Field(default_factory=datetime.now)
     updated_at: IntDatetime = Field(default_factory=datetime.now)

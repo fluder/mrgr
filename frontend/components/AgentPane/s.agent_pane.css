@@ -107,6 +107,11 @@
     visibility: hidden;
 }
 
+/* The hidden button scrolls away with the tabs, so it leaves no blank spot; its width stays reserved for the active tab. */
+.agent_pane__tabs > .agent_pane__team_toggle--hidden {
+    left: auto;
+}
+
 .agent_pane__team_unread {
     min-width: 1rem;
     padding: 0 0.3125rem;
@@ -303,6 +308,7 @@
     min-height: 0;
     overflow: hidden;
     padding-bottom: var(--vkb-overlap, 0px);  /* the on-screen keyboard covers the bottom of the list */
+    isolation: isolate;  /* the chat's layers (selection dot) stay under the open team list */
 }
 
 .agent_pane__timeline_strip {
@@ -872,6 +878,22 @@
     gap: 0.25rem;
 }
 
+/* The composer's row never wraps: the pickers give way. The member view's row shares the class only. */
+.agent_pane__controls:not(.member_view__controls) {
+    flex-wrap: nowrap;
+}
+
+.agent_pane__controls:not(.member_view__controls) > :not(.agent_pane__control, .agent_pane__login_link, .member_view__spacer) {
+    flex-shrink: 0;
+}
+
+.agent_pane__controls > .agent_pane__login_link {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .agent_pane__context_chips {
     display: flex;
     flex-wrap: wrap;
@@ -888,14 +910,15 @@
 }
 
 .agent_pane__control--backend {
-    max-width: 8.125rem;
+    max-width: 7.5rem;
 }
 
-/* 11rem while loading and for usual names, so nothing beside it moves; a longer pick grows into
-   the free room of its row (ahead of the spacer) and is cut only after that. */
+/* 9rem while loading and for usual names, so nothing beside it moves; a longer name grows into the
+   free room of its row (ahead of the spacer). The floor gives way as the row gets narrow: 15rem is
+   what the rest of the row takes at most. */
 .agent_pane__control.agent_pane__control--model {
-    flex: 100 1 11rem;
-    min-width: min(11rem, 100%);
+    flex: 100 1 9rem;
+    min-width: clamp(0px, 100% - 15rem, 9rem);
     max-width: max-content;
 }
 

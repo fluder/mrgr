@@ -5,12 +5,15 @@ import { t } from "@/i18n";
 import { isWaiting, memberStateLabel, useMinute, waitingLabel, waitingTitle } from "./member";
 
 // A member's state text; an idle member waiting for a timed reminder says when it fires ("idle · reminder in 12 min").
-export const MemberState = observer(function MemberState(props: { member: ProjectMemberStore; className: string; suffix?: string }) {
-    const { member, className, suffix = "" } = props;
+// While `paused` says so (a hidden list) the last render stays and the member isn't read.
+export const MemberState = observer(function MemberState(props: { member: ProjectMemberStore; className: string; suffix?: string; paused?: () => boolean }) {
+    const { member, className, suffix = "", paused } = props;
     const minute = useMinute();
+    const rendered = React.useRef<React.ReactElement | null>(null);
+    if (paused?.() && rendered.current) return rendered.current;
     const waiting = waitingLabel(member, minute);
     const text = memberStateLabel(member) + (waiting ? ` · ${waiting}` : "") + suffix;
-    return <span className={className} title={waitingTitle(member, minute) || text}>{text}</span>;
+    return rendered.current = <span className={className} title={waitingTitle(member, minute) || text}>{text}</span>;
 });
 
 // The mark on a member's agent pane tab: the spinner while working, a slow dim one while waiting for a reminder.

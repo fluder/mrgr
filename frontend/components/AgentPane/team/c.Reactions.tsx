@@ -24,7 +24,7 @@ export function ReactButton(props: { store: ReactionsStore; msgId: string; actio
         props.store.openPicker(r.left, r.bottom + 4, props.msgId, props.actionOnly ? null : (pick) => <EmojiRow pick={pick} />, props.action());
     };
     return (
-        <button type="button" className="react_button" title={label} aria-label={label} data-testid="react-button" onClick={open}>
+        <button type="button" className="react_button" title={label} aria-label={label} data-testid="react-button" data-keeps-keyboard onClick={open}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <circle cx="12" cy="12" r="9" />
                 <path d="M8.5 14a4 4 0 0 0 7 0" />
@@ -43,7 +43,7 @@ export const ReactionRow = observer(function ReactionRow(props: { store: Reactio
         <span className="reaction_row" data-testid="reaction-row">
             {groups.map(g => (
                 <button key={g.emoji} type="button" className={`reaction_chip${g.own ? " reaction_chip--own" : ""}`}
-                        title={g.by.map(props.nameOf).join(", ")} aria-pressed={g.own} disabled={props.readOnly}
+                        title={g.by.map(props.nameOf).join(", ")} aria-pressed={g.own} disabled={props.readOnly} data-keeps-keyboard
                         aria-label={`${g.emoji} ${g.count}: ${g.by.map(props.nameOf).join(", ")}`}
                         onClick={() => props.store.toggle(props.message.id, g.emoji)}>
                     <span className="reaction_chip__emoji">{g.emoji}</span>

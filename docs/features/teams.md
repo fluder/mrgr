@@ -47,6 +47,7 @@ Members use the `mrgr` command inside their sessions:
 - **Messages:** `mrgr msg send <member|user> "…"` (with `--urgent` to interrupt, `--file` for attachments). A busy member gets them after its turn; an idle member is woken up.
 - **Questions to you:** `mrgr msg ask user "…"` (with `--advice`, `--answer`, `--stops-work`); `mrgr msg questions` lists the open ones.
 - **Tasks:** every piece of work is a task with an owner and a holder. `mrgr task start` gives the member its own folder for that task, `mrgr worktree merge` records a change, and `mrgr task transfer`, `assign`, `done` and `deliver` pass the work along. **Deliver** puts the task's changes into your Review.
+- **Reading a change:** `mrgr task diff <task>` shows a member the files and the diff of a task's handed-in changes, also of a task it does not hold. `--stat` gives only the list of files, `--change` one change, and paths narrow it down. It prints at most 400 lines and 60,000 characters and names what it left out; `--lines` raises both. It changes nothing.
 - **Memory that survives restarts:** a state note (`mrgr notes`), a knowledge base per member and project (`mrgr kb`: rules, preferences, facts, experience), short reminders tied to events (a task returned, a review, a message from you), and timed reminders (`mrgr reminder in 2h …`, `every mon-fri 10:00 …`).
 - `mrgr team list` shows the teammates and what they're doing; `mrgr usage` shows the token use.
 

@@ -147,6 +147,7 @@ class RemoteProc:
         self.what = what
         self.pid = pid  # inside the jail's PID namespace (logging only)
         self.returncode: int | None = None
+        self.error = ""  # the small ffmpeg's last output when it exited by itself
         self._done: asyncio.Future = asyncio.get_running_loop().create_future()
 
     async def wait(self) -> int:
@@ -178,6 +179,7 @@ class BrowserJail:
         self.cdp: JailCdp | None = None
         self.chromium: RemoteProc | None = None
         self.ffmpeg: RemoteProc | None = None
+        self.small: RemoteProc | None = None  # the small video's ffmpeg
         # Which jail `localhost` means for this browser (set by the app layer: attached session).
         self.resolve_target: Callable[[], tuple[str | None, str]] = lambda: (None, "")
         self._router: asyncio.AbstractServer | None = None
@@ -272,6 +274,25 @@ class BrowserJail:
         self.ffmpeg = RemoteProc(self, "ffmpeg", reply.get("pid"))
         return self.ffmpeg
 
+    @traced(args=False)  # like start_stream
+    async def start_small_stream(self, url: str, width: int, height: int) -> RemoteProc:
+        # Known before the call: its exit event may come right behind the reply, and
+        # stop_small_stream() ends it also when this call is cancelled or times out.
+        proc = self.small = RemoteProc(self, "ffmpeg_small", None)
+        reply = await self._call("small_start", timeout=5.0, url=url, width=int(width), height=int(height))
+        proc.pid = reply.get("pid")
+        return proc
+
+    async def stop_small_stream(self) -> None:
+        # Always sent: an ffmpeg that ended by itself leaves its forwarder. No reply is awaited.
+        proc, self.small = self.small, None
+        try:
+            self._send({"op": "small_stop"})
+        except RuntimeError as e:
+            logger.debug("browser: stopping the small stream: %s", e)
+        if proc is not None:
+            proc._exited(-9)
+
     async def destroy(self) -> None:
         self.close_tunnels()
         if self._router is not None:
@@ -288,7 +309,7 @@ class BrowserJail:
                 except asyncio.TimeoutError:
                     pass
             self.proc.close()
-        for p in (self.chromium, self.ffmpeg):
+        for p in (self.chromium, self.ffmpeg, self.small):
             if p is not None:
                 p._exited(-15)
         for t in [*self._drains, *self._tasks]:
@@ -312,6 +333,9 @@ class BrowserJail:
     def key(self, keysym: int, pressed: bool) -> None:
         self._input({"op": "key", "keysym": int(keysym), "pressed": bool(pressed)})
 
+    def key_tap(self, keysym: int) -> None:
+        self._input({"op": "key_tap", "keysym": int(keysym)})
+
     def close(self) -> None:
         """The injector interface; the jail itself is closed by destroy()."""
 
@@ -326,7 +350,7 @@ class BrowserJail:
         assert self.proc is not None
         code = await self.proc.wait()
         logger.info("browser: jail exited (session=%s code=%s)", self.session_id, code)
-        for p in (self.chromium, self.ffmpeg):
+        for p in (self.chromium, self.ffmpeg, self.small):
             if p is not None:
                 p._exited(code)
         self._fail_pending(f"the browser jail exited (code {code})")
@@ -361,6 +385,9 @@ class BrowserJail:
                 elif msg.get("event") == "exit":
                     what = msg.get("what")
                     proc = self.chromium if what == "chromium" else self.ffmpeg if what == "ffmpeg" else None
+                    if what == "ffmpeg_small" and self.small is not None:
+                        self.small.error = str(msg.get("error") or "")[:300]
+                        self.small._exited(msg.get("code"))  # reported by who started it
                     if proc is not None:
                         logger.info("browser: %s exited in the jail (session=%s code=%s)",
                                     what, self.session_id, msg.get("code"))
@@ -394,7 +421,7 @@ class BrowserJail:
 
     async def _stop_proc(self, proc: RemoteProc) -> None:
         try:
-            await self._call("chromium_stop" if proc.what == "chromium" else "stream_stop")
+            await self._call({"chromium": "chromium_stop", "ffmpeg_small": "small_stop"}.get(proc.what, "stream_stop"))
         except RuntimeError as e:
             logger.debug("browser: stopping %s: %s", proc.what, e)
         proc._exited(-15)

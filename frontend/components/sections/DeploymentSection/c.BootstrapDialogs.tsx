@@ -20,6 +20,7 @@ export const BootstrapDialogs = observer(({ store }: { store: DeploymentSectionS
                     confirmLabel={t("deploy_bootstrap")}
                     confirmDisabled={typed && store.bootstrapTypedName !== name}
                     danger
+                    topOnPhone={typed}
                     onConfirm={() => void store.startBootstrap()}
                     onCancel={() => store.cancelBootstrap()}
                 >

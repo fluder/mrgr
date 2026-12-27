@@ -4,6 +4,7 @@ Everything acts as the calling member (bound on the server to this agent session
 
 import base64
 import os
+import re
 import shutil
 import sys
 
@@ -88,7 +89,7 @@ def run_command(args: dict) -> None:
                 break
 
     elif args.get("task"):
-        for action in ("list", "search", "show", "new", "start", "switch", "assign", "done", "own", "parent", "watch",
+        for action in ("list", "search", "show", "diff", "new", "start", "switch", "assign", "done", "own", "parent", "watch",
                        "unwatch", "comment", "note", "description", "rename", "tag", "close", "reopen", "pause", "resume", "transfer", "deliver", "withdraw", "drop",
                        "describe", "squash", "split", "move", "dropped", "restore", "reset", "resolve"):
             if args[action]:
@@ -385,6 +386,13 @@ def cmd_task(action: str, args: dict) -> None:
         kw["files"] = [_attach(p) for p in files]
     if action in ("drop", "describe", "squash", "split", "move", "restore"):
         kw["changes"] = list(args.get("--change") or [])
+    if action == "diff":
+        kw["changes"], kw["paths"] = list(args.get("--change") or []), list(args.get("<paths>") or [])
+        kw["stat"] = bool(args.get("--stat"))
+        if args.get("--lines") is not None:
+            if not re.fullmatch("[0-9]+", args["--lines"]) or int(args["--lines"]) < 1:
+                fail("--lines: a whole number above 0")
+            kw["lines"] = int(args["--lines"])
     if action in ("squash", "move"):
         kw["into"] = args.get("--into") or ""
     if action == "split":
@@ -415,6 +423,9 @@ def cmd_task(action: str, args: dict) -> None:
                 + f"{t['id'] + mark:<{id_width}}  {col(t.get('holder') or '-', 12)}  {col(t.get('owner') or '', 10)}  {col(state, 10)}  "
             tags = f"[{', '.join(t['tags'])}] " if t.get("tags") else ""
             print(line + _fit(tags + (t.get("title") or ""), len(line)))
+        return
+    if action == "diff":
+        _print_diff(result, bool(args.get("--stat")))
         return
     if action == "dropped":
         if not result:
@@ -500,6 +511,32 @@ def cmd_task(action: str, args: dict) -> None:
             _print_task_files(h.get("files"), "    ")
         return
     print(result)
+
+
+def _print_diff(result: dict, stat: bool) -> None:
+    """`task diff`: the changes, the files with their line counts, then the diff."""
+    changes = result["changes"]
+    print(f"Task {result['id']}, {len(changes)} change(s):")
+    for c in changes:
+        print(f"  {c['id']}  {c.get('title') or '(no description)'}")
+    if result.get("landed"):
+        print(f"Already landed, not shown: {'; '.join(result['landed'])}")
+    print("Files:" if result["files"] else "No file changes.")
+    for f in result["files"]:
+        counts = "binary" if f["binary"] else f"+{f['added']} -{f['removed']}"
+        left = f["lines"] - f["shown"]
+        note = f"  [{'cut' if f['shown'] else 'not shown'}: {left} of {f['lines']} lines left out]" if left and not stat else ""
+        print(f"  {f['type']}  {counts:<11}  {f['path']}{note}")
+    if result["more_files"]:
+        print(f"  ... and {result['more_files']} more file(s): give a folder, or --lines=<n>")
+    if result["diff"]:
+        print()
+        print(result["diff"])
+    left_out = result["left_out"]
+    if left_out["files"] and not stat:
+        print(f"\nLeft out: {left_out['lines']} lines of {left_out['files']} file(s). "
+              f"To read one: mrgr task diff {result['id']}{' --change=' + changes[0]['id'] if result.get('one') else ''}"
+              f" --lines={left_out['limit']} -- <path>")
 
 
 def cmd_queue(action: str, args: dict) -> None:

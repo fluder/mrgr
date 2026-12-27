@@ -73,8 +73,6 @@ export class TeamSectionStore {
     listQueries: Record<SearchableList, string> = { open: "", closed: "" };
     // 'Now' shows the members (team) or just the tasks they work on (tasks).
     nowMode: "team" | "tasks" = "tasks";
-    // Phone accordion: 0 = the board / task page, 1 = the changes.
-    mobileIndex: number = 0;
     // Scroll offset of the board's scroller, kept while a task page is open (restored when the board mounts).
     boardScroll: number = 0;
     // Members' state notes by member id; re-read when a member's state or task changes.
@@ -142,8 +140,10 @@ export class TeamSectionStore {
         this.boardScroll = top;
     }
 
+    get mobileIndex() { return appStore.state.teamMobileIndex; }
+
     setMobileIndex(i: number) {
-        this.mobileIndex = i;
+        appStore.state.teamMobileIndex = i;
     }
 
     showNote(memberId: string | null) {

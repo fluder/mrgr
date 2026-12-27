@@ -1,5 +1,5 @@
 import { makeAutoObservable } from "mobx";
-import { performApiRequest } from "@/utils/api";
+import { ApiServerError, performApiRequest } from "@/utils/api";
 import { CustomTheme } from "@/app_store/themes";
 import { EntityRepository } from "@/app_store/stream/entity_repository";
 
@@ -57,11 +57,19 @@ export interface Account {
 }
 
 
+// Set for the sign-in page that follows an expired login, so it can say why it is shown.
+export const LOGIN_EXPIRED_KEY = "login_expired";
+
+
 export class AccountStore {
     root: any;
     token: string | null = null;
     account: Account | null = null;
     repository = new EntityRepository<Account>("id");
+    // The server does not know the login any more and the open page has to be asked before it is left.
+    isExpiryAsked: boolean = false;
+    // The user chose to stay on the page: not asked again.
+    private isExpiryDeclined: boolean = false;
 
     constructor(root: any) {
         this.root = root;
@@ -144,6 +152,42 @@ export class AccountStore {
         localStorage.removeItem("token");
         localStorage.removeItem("account");
         this.setToken(null);
+    }
+
+    // Called when a connection was closed. Signs out only on the backend's own "unknown token" answer: a
+    // restarting or unreachable server answers differently or not at all.
+    async checkLogin(): Promise<void> {
+        const token = this.token;
+        if (!token || this.isExpiryAsked || this.isExpiryDeclined) return;
+        try {
+            await performApiRequest(`${this.root.apiUrl}/api/account/token/`, "GET", undefined,
+                { "Authorization": `Bearer ${token}` });
+        } catch (e) {
+            const isUnknown = e instanceof ApiServerError && e.code === 401 && e.message === "Token is invalid";
+            if (!isUnknown || this.token !== token) return;
+            // Nothing can have been typed into a page that is still loading.
+            if (this.root.isInitialized) this.isExpiryAsked = true;
+            else this.leaveExpired();
+        }
+    }
+
+    declineExpiry() {
+        this.isExpiryAsked = false;
+        this.isExpiryDeclined = true;
+    }
+
+    // Clears the kept login and loads the page anew, which drops everything of the account. The store is left as
+    // it is, so no sign-in is rendered (and reads the reason) before the load. A login that another tab stored in
+    // the meantime is kept.
+    leaveExpired() {
+        this.isExpiryAsked = false;
+        const stored = localStorage.getItem("token");
+        if (stored === null || stored === this.token) {
+            localStorage.removeItem("token");
+            localStorage.removeItem("account");
+            sessionStorage.setItem(LOGIN_EXPIRED_KEY, "1");
+        }
+        location.replace("/");
     }
 
     private async _authRequest(endpoint: string, body: object): Promise<void> {

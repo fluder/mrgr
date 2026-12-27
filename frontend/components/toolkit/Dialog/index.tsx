@@ -11,6 +11,8 @@ export function Dialog(props: {
     wide?: boolean;
     /** Phone width: the box fills almost the whole screen (a body child may then use the height). */
     fillOnPhone?: boolean;
+    /** Phone width: the box stands at the top instead of the centre, above the on-screen keyboard. */
+    topOnPhone?: boolean;
     /** Render in the body, above the settings overlay (z-index 2000) and outside the pane it is opened from. */
     onTop?: boolean;
     focusStart?: DialogFocusStart;
@@ -25,7 +27,7 @@ export function Dialog(props: {
 
     const overlay = (
         <div
-            className={`dialog__overlay${props.onTop ? " dialog__overlay--top" : ""}`}
+            className={`dialog__overlay${props.onTop ? " dialog__overlay--top" : ""}${props.topOnPhone ? " dialog__overlay--top-on-phone" : ""}`}
             data-input-component="dialog"
             data-input-focus="move"
             ref={overlayRef}

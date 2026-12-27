@@ -10,6 +10,7 @@ import { AttachmentImage } from "@/components/AgentPane/attachments";
 import { attachmentIdOf } from "@/components/AgentPane/attachments/store";
 import { isExternalHref, NEW_TAB_ATTRS } from "@/utils/external_link";
 import { rehypeImageRows } from "./images";
+import { remarkEmptyLineTags } from "./empty_lines";
 import "./s.markdown.css";
 
 const LinkIcon = () => (
@@ -135,7 +136,7 @@ const untrustedComponents = {
 export const Markdown = React.memo(function Markdown(props: { text: string; className?: string; untrusted?: boolean }) {
     return (
         <div className={"markdown" + (props.className ? " " + props.className : "")}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={props.untrusted ? [] : [rehypeImageRows]}
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmptyLineTags]} rehypePlugins={props.untrusted ? [] : [rehypeImageRows]}
                            components={props.untrusted ? untrustedComponents : components}
                            transformImageUri={(src: string) => attachmentIdOf(src) ? src : uriTransformer(src)}>{props.text}</ReactMarkdown>
         </div>

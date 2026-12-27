@@ -6,7 +6,7 @@ import { useSwipe } from "@/utils/swipe";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { Clickable } from "@/components/toolkit/Clickable";
-import { TabList, TAB_ACTIVE_ATTR, TAB_STICKY_END_ATTR } from "@/components/toolkit/Tabs/c.TabList";
+import { TabList, TAB_ACTIVE_ATTR, TAB_REORDER_ATTR, TAB_STICKY_END_ATTR, TAB_STICKY_START_ATTR } from "@/components/toolkit/Tabs/c.TabList";
 import { Split, SplitPane } from "@/components/toolkit/Split";
 import { AgentPaneStore, TEAM_LIST_MIN_PX } from "./store";
 import { forgetItemOpen } from "./c.ItemOpen";
@@ -44,6 +44,7 @@ import { usePromptHeight } from "./usePromptHeight";
 import "./s.agent_pane.css";
 import "./s.quote_bar.css";
 import { QuoteBar } from "./quote";
+import { AgentTools } from "./tools";
 
 
 export const AgentPane = container((props: {
@@ -76,6 +77,7 @@ export const AgentPane = container((props: {
     const sendPrompt = () => {
         if (store.canSendPrompt && store.isConnected && store.activeTabId) lists.current.get(store.activeTabId)?.scrollToEnd();
         store.sendPrompt();
+        store.tools.release();
     };
 
     // A closed tab leaves no per-tab state behind (its saved place, the open state of its rows).
@@ -144,11 +146,29 @@ export const AgentPane = container((props: {
 
     const pane = (
         <div className="agent_pane" {...(memberTabActive ? {} : swipeHandlers)}
-             onPointerDownCapture={() => store.closeTeamList()}>
-            <TabList className="agent_pane__tabs" fades activeKey={store.activeMemberId ?? store.activeTabId}>
+             onPointerDownCapture={e => {
+                 store.closeTeamList();
+                 // A tap on a control of the pane may open something over the chat: the selection and its menu go first.
+                 const target = e.target as Element;
+                 if (e.pointerType === "touch" && !target.closest(".selection_menu")
+                     && (!timelineStripRef.current?.contains(target) || target.closest(".waiting"))) {
+                     document.getSelection()?.removeAllRanges();
+                 }
+             }}>
+            <TabList
+                className="agent_pane__tabs"
+                fades
+                activeKey={store.activeMemberId ?? store.activeTabId}
+                onReorder={(group, from, to) => {
+                    swipeNav.current = false;  // the strip jumps with its pages, no slide
+                    if (group === "member") store.reorderMemberTabs(from, to);
+                    else store.reorderSessionTabs(from, to);
+                }}
+            >
                 {store.teamAvailable && (
                     <Clickable onClick={() => store.toggleTeamList()}>
-                        <button className={`agent_pane__team_toggle${store.teamListOpen ? " agent_pane__team_toggle--hidden" : ""}`} title={t("team_expand")} data-testid="team-toggle">
+                        <button className={`agent_pane__team_toggle${store.teamListOpen ? " agent_pane__team_toggle--hidden" : ""}`} title={t("team_expand")} data-testid="team-toggle"
+                                {...{ [TAB_STICKY_START_ATTR]: "" }}>
                             <Icon name="users" />{store.totalUnread > 0 && <span className="agent_pane__team_unread">{store.totalUnread}</span>}
                         </button>
                     </Clickable>
@@ -157,6 +177,7 @@ export const AgentPane = container((props: {
                     <Clickable key={`member-${m.member_id}`} onClick={() => store.openMemberTab(m.member_id)}>
                         <div className={`agent_pane__tab agent_pane__tab--member${store.activeMemberId === m.member_id ? " agent_pane__tab--active" : ""}`}
                              data-testid={`member-tab-${m.name}`}
+                             {...{ [TAB_REORDER_ATTR]: "member" }}
                              {...(store.activeMemberId === m.member_id ? { [TAB_ACTIVE_ATTR]: "" } : {})}>
                             <MemberTabMark member={m} doerTask={store.runningDoerTask(m.member_id)} />
                             <span className="agent_pane__tab_label">{m.name}</span>
@@ -171,7 +192,8 @@ export const AgentPane = container((props: {
                 {store.allTabs.map(tab => (
                     <Clickable key={tab.id} onClick={() => { swipeNav.current = false; store.selectClaudeSession(tab.id); }}>
                         <div className={`agent_pane__tab${store.activeTabId === tab.id ? " agent_pane__tab--active" : ""}`}
-                             {...(!store.activeMemberId && store.activeTabId === tab.id ? { [TAB_ACTIVE_ATTR]: "" } : {})}>
+                             {...(!store.activeMemberId && store.activeTabId === tab.id ? { [TAB_ACTIVE_ATTR]: "" } : {})}
+                             {...(store.canOrderSessions && tab.session ? { [TAB_REORDER_ATTR]: "session" } : {})}>
                             <ActivityRing session={tab.session} />
                             <span className="agent_pane__tab_label" title={tabTitle(tab.session)}>{tabLabel(tab.session)}</span>
                             <Clickable stopPropagation onClick={() => store.changeConfirmCloseId(tab.id)}>
@@ -204,9 +226,13 @@ export const AgentPane = container((props: {
                             data-animated={swipeNav.current || undefined}
                             style={{ transform: `translateX(${-activeIdx * 100}%)` }}
                         >
-                            {store.allTabs.map(tab => (
+                            {/* In the DOM by id, placed by CSS order: a moved node would lose its scroll place. */}
+                            {store.allTabs.map((tab, position) => ({ tab, position }))
+                                .sort((a, b) => a.tab.id.localeCompare(b.tab.id))
+                                .map(({ tab, position }) => (
                                 <SessionTimeline
                                     key={tab.id}
+                                    position={position}
                                     store={store}
                                     tab={tab}
                                     isActive={tab.id === store.activeTabId}
@@ -219,6 +245,7 @@ export const AgentPane = container((props: {
                     </div>
                     <div className={`agent_pane__input_area${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`}
                          ref={inputAreaRef} {...fileDrop.handlers}>
+                        <AgentTools store={store.tools} tab={store.activeTabId} />
                         <div className="agent_pane__controls" data-testid="agent-controls" data-streaming={store.isStreaming ? "true" : "false"}>
                             <SessionControls store={store} />
                             <Clickable onClick={() => store.toggleReadonlyMode()}>
@@ -247,7 +274,7 @@ export const AgentPane = container((props: {
                         <ContextChips />
                         {draft && <DraftChips draft={draft} />}
                         {quoteBars}
-                        <SelectionMenu getRoot={() => timelineStripRef.current} onQuote={(text) => store.quoteSelection(text)} />
+                        <SelectionMenu key={store.activeTabId} getRoot={() => timelineStripRef.current} onQuote={(text) => store.quoteSelection(text)} />
                         <div className="agent_pane__input_row">
                             {draft && <AttachButton draft={draft} />}
                             <TextInput
@@ -302,7 +329,8 @@ export const AgentPane = container((props: {
     const teamOpen = store.teamListOpen;
 
     return (
-        <div className={`agent_pane_layout${store.narrowLayout ? " agent_pane_layout--narrow" : ""}`} ref={layoutRef}>
+        <div className={`agent_pane_layout${store.narrowLayout ? " agent_pane_layout--narrow" : ""}`} ref={layoutRef}
+             style={teamSplit ? { "--team-list-width": `${store.teamListWidth}px` } as React.CSSProperties : undefined}>
         {teamSplit ? (
             <Split
                 split="vertical"

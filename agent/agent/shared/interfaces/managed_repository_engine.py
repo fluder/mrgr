@@ -379,6 +379,17 @@ class IManagedRepositoryWorktreeDescriptor(ABC):
         """
 
     @abstractmethod
+    async def read_diff(self, commit_id: str, compare_with_base: bool = True,
+                        commits: Optional[list[CommitInfo]] = None,
+                        paths: Optional[list[str]] = None) -> list[tuple[list[tuple], str]]:
+        """The git diff a commit of the worktree makes, file by file: its (type, path, lines
+        added, lines removed) and its text. A rename is its old path deleted + its new path added.
+
+        compare_with_base: True = the net diff of the commits up to it; False = its own.
+        commits: the worktree's commits, as already read. paths: only these files / folders.
+        """
+
+    @abstractmethod
     async def diff_file(self, path: str, commit_id: Optional[str] = None,
                         compare_with_base: bool = True, max_size: Optional[int] = None,
                         bytes: bool = False) -> RepositoryDiff:

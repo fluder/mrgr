@@ -351,6 +351,11 @@ def parse_git_stat(text: str) -> list[tuple[ChangeType, str, int, int]]:
     return result
 
 
+def split_git_diff(text: str) -> list[tuple[list[tuple[ChangeType, str, int, int]], str]]:
+    """`jj diff --git` output file by file: (its parse_git_stat() entries, its part of the text)."""
+    return [(parse_git_stat(part), part) for part in re.split(r"^(?=diff --git a/)", text, flags=re.M) if part]
+
+
 def to_changes(
     entries: list[tuple[ChangeType, str]],
     marker: ChangeMarker,
@@ -611,10 +616,11 @@ class JJManager:
         files = [(_SUMMARY_TYPES.get(kind, ChangeType.MODIFIED), path) for kind, path in zip(fields[::2], fields[1::2])]
         return sorted(files, key=lambda f: f[1].split("/"))  # jj's order: folder by folder
 
-    async def diff_git(self, rev: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None) -> str:
-        """Git-format diff of one revision (rev) or between two (frm, to)."""
+    async def diff_git(self, rev: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None,
+                       paths: Optional[list[str]] = None) -> str:
+        """Git-format diff of one revision (rev) or between two (frm, to) (paths: only those)."""
         args = ["-r", rev] if rev is not None else ["--from", frm or "@-", "--to", to or "@"]
-        out, _ = await self._jj("diff", *args, "--git")
+        out, _ = await self._jj("diff", *args, "--git", *fileset(paths))
         return out
 
     async def conflicts(self, rev: str) -> list[str]:

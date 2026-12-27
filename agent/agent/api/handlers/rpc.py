@@ -109,9 +109,10 @@ async def _resolve_chain(root: Any, chain: list, *, channel: str, inject_session
                                   f"{', '.join(map(repr, private))}")
         # Arguments in brief (common.brief_args): file contents and secrets never reach the log.
         brief = brief_args([*((str(i), a) for i, a in enumerate(step.args)), *step.kwargs.items()])
-        logger.debug("%s.%s(%s)", type(result).__name__, step.method,
-                     "typed text" if step.method == "send_keys" else  # may be a password
-                     ", ".join(repr(v) if k.isdigit() else f"{k}={v!r}" for k, v in brief.items()))
+        if step.method != "prolong_small_stream":  # every 4 s per card
+            logger.debug("%s.%s(%s)", type(result).__name__, step.method,
+                         "typed text" if step.method == "send_keys" else  # may be a password
+                         ", ".join(repr(v) if k.isdigit() else f"{k}={v!r}" for k, v in brief.items()))
         args, kwargs = _inject_session(attr, step.args, step.kwargs, inject_session)
         result = attr(*args, **kwargs)
         if inspect.isawaitable(result):
@@ -132,5 +133,6 @@ def _chain_name(req: RpcCallSchema, browser_session: BrowserSession) -> str:
 @traced(name=_chain_name, kind="rpc", attrs=lambda req, browser_session: {"rpc.chain": ".".join(step.method for step in req.chain)})
 async def handle_rpc_call(req: RpcCallSchema, browser_session: BrowserSession) -> Any:
     result = await _resolve_chain(browser_session.session, req.chain, channel=UI, inject_session=browser_session.session)
-    logger.info("rpc_call chain=%s -> %s", [step.method for step in req.chain], type(result).__name__)
+    if req.chain[-1].method != "prolong_small_stream":
+        logger.info("rpc_call chain=%s -> %s", [step.method for step in req.chain], type(result).__name__)
     return result

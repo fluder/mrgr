@@ -29,6 +29,10 @@ class Project(BaseModel):
     deploy_output_scale_mobile: int = 0  # deploy log output font size (zoom) on mobile; 0 = unset, restored on reopen
     agent_last_tab: str = ""  # agent pane: last tab the user opened (session id or "member:<id>"), restored on reopen
     agent_member_tabs: list[str] = Field(default_factory=list)  # agent pane: open member tabs (member ids)
+    agent_tools_folded: bool = False  # agent pane: the row of tool cards is folded, on desktop
+    agent_tools_folded_mobile: bool = False  # the same on mobile
+    agent_session_order: list[str] = Field(default_factory=list)  # agent pane: order of the session tabs (session ids)
+    terminal_order: list[str] = Field(default_factory=list)  # deployment section: order of the terminal tabs (terminal ids)
     last_used_at: int = 0  # Unix ms of the last time the user picked this project; 0 = never
     created_at: datetime = Field(default_factory=datetime.now)
     updated_at: datetime = Field(default_factory=datetime.now)
@@ -59,6 +63,10 @@ class Project(BaseModel):
         self.deploy_output_scale_mobile = other.deploy_output_scale_mobile
         self.agent_last_tab = other.agent_last_tab
         self.agent_member_tabs = other.agent_member_tabs
+        self.agent_tools_folded = other.agent_tools_folded
+        self.agent_tools_folded_mobile = other.agent_tools_folded_mobile
+        self.agent_session_order = other.agent_session_order
+        self.terminal_order = other.terminal_order
         self.last_used_at = other.last_used_at
         self.updated_at = other.updated_at
         self.is_deleted = other.is_deleted
