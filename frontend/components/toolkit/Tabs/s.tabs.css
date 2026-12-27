@@ -69,17 +69,11 @@
     -webkit-touch-callout: none;
 }
 
+/* Held by the pointer: over the tabs it passes, under the sticky ends */
 .tab_scroll > [data-tab-dragging] {
-    opacity: 0.5;
-}
-
-/* Where the dragged tab will land */
-.tab_scroll > [data-tab-drop="before"] {
-    box-shadow: inset 2px 0 0 var(--color-accent);
-}
-
-.tab_scroll > [data-tab-drop="after"] {
-    box-shadow: inset -2px 0 0 var(--color-accent);
+    z-index: 1;
+    background-color: var(--color-bg-3);
+    background-clip: border-box;
 }
 
 /* Overflow hints: fade on the side that has more tabs */

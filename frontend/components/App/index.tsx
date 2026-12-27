@@ -1,3 +1,4 @@
+import { RepositorySettingsDialog } from "@/components/RepositorySettingsDialog";
 import React, { useEffect, useRef } from "react";
 import { container } from "@/utils/mobx";
 import "./s.app.css";
@@ -168,6 +169,7 @@ export const App = container((props: {
                         {agentPane}
                     </div>
                     {agentScreen}
+                    <RepositorySettingsDialog />
                 </main>
                 {loading}
             </div>
@@ -189,6 +191,7 @@ export const App = container((props: {
                     <SplitPane minSize={store.isAgentOpen ? AGENT_PANE_MIN_PX : 0}>{agentPane}</SplitPane>
                 </Split>
                 {agentScreen}
+                <RepositorySettingsDialog />
             </main>
             {loading}
         </div>

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { appStore } from "@/app_store";
 import { container } from "@/utils/mobx";
 import { DashboardSectionStore, DashboardMode } from "./store";
@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { FileBrowser } from "@/components/FileBrowser";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
+import { projectSubtitle, removeMessage } from "@/utils/project_subtitle";
 import { t } from "@/i18n";
 import "./s.dashboard_section.css";
 
@@ -15,6 +16,11 @@ export const DashboardSection = container((props: {
     store: DashboardSectionStore;
 }) => {
     const store = props.store;
+
+    const connected = appStore.agent.isConnected;
+    useEffect(() => {
+        if (connected) void appStore.managedRemotes.load();
+    }, [connected, store.managedUrls]);
 
     return (
         <div className="dashboard_section">
@@ -52,7 +58,7 @@ export const DashboardSection = container((props: {
                                 >
                                     <span className="dashboard_section__project_main">
                                         <span className="dashboard_section__project_name">{project.name}</span>
-                                        <span className="dashboard_section__project_sub">{store.projectSubtitle(project)}</span>
+                                        <span className="dashboard_section__project_sub">{projectSubtitle(project)}</span>
                                     </span>
                                     {/* Always in the layout, so showing it moves nothing */}
                                     <span className={`dashboard_section__spinner${store.openingProjectId === project.id ? "" : " dashboard_section__spinner--idle"}`} />
@@ -98,6 +104,32 @@ export const DashboardSection = container((props: {
                         </button>
                     </div>
                     <div className="dashboard_section__hint">{t("dashboard_clone_hint")}</div>
+
+                    <div className="dashboard_section__subtitle">{t("dashboard_new_empty_title")}</div>
+                    <TextInput
+                        className="dashboard_section__clone_input"
+                        testId="new-project-name"
+                        placeholder={t("dashboard_new_empty_placeholder")}
+                        value={store.newName}
+                        onChange={store.changeNewName}
+                        onEnter={store.createEmptyProject}
+                        disabled={store.isBusy}
+                    />
+                    <div className="dashboard_section__clone dashboard_section__create_row">
+                        {/* Kept in the layout, so Create does not move when a name is typed. A failed Create says why here. */}
+                        <span className={`dashboard_section__clone_label dashboard_section__create_reason${store.createError ? " dashboard_section__create_reason--error" : store.newName.trim() ? " dashboard_section__create_reason--idle" : ""}`}>
+                            {store.createError ?? t("dashboard_new_empty_need_name")}
+                        </span>
+                        <button
+                            className="dashboard_section__open_project_btn dashboard_section__clone_btn"
+                            data-testid="new-project-create"
+                            disabled={!store.canCreate}
+                            onClick={store.createEmptyProject}
+                        >
+                            {store.creating ? t("dashboard_cloning") : t("dashboard_new_empty_btn")}
+                        </button>
+                    </div>
+                    <div className="dashboard_section__hint">{t("dashboard_new_empty_hint")}</div>
                 </>}
 
                 {store.mode === "browse" && <div className="dashboard_section__file_browser">
@@ -129,7 +161,7 @@ export const DashboardSection = container((props: {
                 {store.removing && (
                     <ConfirmDialog focusStart="cancel"
                         title={t("dashboard_remove_title")}
-                        message={t("dashboard_remove_confirm").replace("{name}", store.removing.name)}
+                        message={removeMessage(store.removing)}
                         confirmLabel={t("dashboard_remove")}
                         danger
                         onConfirm={store.confirmRemove}

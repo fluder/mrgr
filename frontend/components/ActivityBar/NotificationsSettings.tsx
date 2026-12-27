@@ -4,6 +4,7 @@ import { appStore } from "@/app_store";
 import { NOTIFICATION_CATEGORIES, NotificationPreferences } from "@/app_store/notification";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { t, TranslationKey } from "@/i18n";
+import { projectSubtitle } from "@/utils/project_subtitle";
 
 // Saved immediately on every change (own stream entity `notification_settings`, not part of the
 // account settings draft). If the notifications service can't apply it, the change is reverted.
@@ -88,7 +89,7 @@ export const NotificationsSettings = observer(() => {
                 <label key={p.id} className="notifications_settings__project">
                     <input type="checkbox" checked={s.muted_projects.includes(p.id)} onChange={() => toggleMuted(p.id)} />
                     <span>{p.name}</span>
-                    <span className="notifications_settings__hint">{p.repo_url || p.relative_path}</span>
+                    <span className="notifications_settings__hint">{projectSubtitle(p)}</span>
                 </label>
             ))}
         </div>

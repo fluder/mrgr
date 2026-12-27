@@ -4,17 +4,19 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import subprocess
 import time
 from typing import Optional
 
 from agent.log import git as logger
 from agent.shared.interfaces.managed_repository_engine import IManagedRepositoryEngine, IRepositoryExchange
 
+from ..empty_project import is_empty_project_url
 from .cli import JJManager
-from .exchange import GitExchange
+from .exchange import EmptyExchange, GitExchange, display_address
 from agent.infra.logging import status_log
 
-from .repository import JJManagedRepositoryDescriptor
+from .repository import JJManagedRepositoryDescriptor, read_remote
 
 
 class JJManagedRepositoryEngine(IManagedRepositoryEngine):
@@ -23,19 +25,33 @@ class JJManagedRepositoryEngine(IManagedRepositoryEngine):
     _opening: dict[str, asyncio.Future] = {}
 
     def __init__(self, exchanges: Optional[list[IRepositoryExchange]] = None) -> None:
-        self.exchanges = exchanges or [GitExchange()]
+        self.exchanges = exchanges or [GitExchange(), EmptyExchange()]
 
-    async def open(self, root: str, url: str, ssh_key_path: Optional[str] = None) -> JJManagedRepositoryDescriptor:
+    async def open(self, root: str, url: str, ssh_key_path: Optional[str] = None,
+                   create: bool = False) -> JJManagedRepositoryDescriptor:
         repo = JJManagedRepositoryEngine._repos.get(root)
         if repo is not None:
             return repo
         opening = JJManagedRepositoryEngine._opening.get(root)
         if opening is None:
+            if is_empty_project_url(url) and not os.path.isdir(os.path.join(root, ".jj")):
+                # Nothing to import it from: a new repository here would hide that the data is gone.
+                # What is left in a damaged folder is not replaced either.
+                if not create or os.path.exists(root):
+                    raise FileNotFoundError("The files of this project are not on this machine. It was started "
+                                            "without a remote repository, so it can't be cloned again.")
             opening = asyncio.ensure_future(self._open(root, url, ssh_key_path))
             JJManagedRepositoryEngine._opening[root] = opening
             opening.add_done_callback(lambda _: JJManagedRepositoryEngine._opening.pop(root, None))
         # Shielded: a caller cancelled meanwhile doesn't cut the import off for the others.
         return await asyncio.shield(opening)
+
+    def read_remote(self, root: str) -> Optional[tuple[Optional[str], Optional[str]]]:
+        try:
+            url, key_path = read_remote(root)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return (display_address(url) if url else None), key_path
 
     async def _open(self, root: str, url: str, ssh_key_path: Optional[str]) -> JJManagedRepositoryDescriptor:
         imported = not os.path.isdir(os.path.join(root, ".jj"))
@@ -82,4 +98,4 @@ class JJManagedRepositoryEngine(IManagedRepositoryEngine):
             await asyncio.to_thread(shutil.rmtree, staging, True)
             raise
         os.rename(staging, root)
-        logger.info("jj: imported %s into %s in %.2fs", url, root, time.monotonic() - started)
+        logger.info("jj: imported %s into %s in %.2fs", display_address(url), root, time.monotonic() - started)

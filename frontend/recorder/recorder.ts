@@ -1,6 +1,7 @@
 import type { eventWithTime } from "rrweb";
 import { readRecorderConfig } from "./config";
-import { setCustomEventSink } from "./events";
+import { setCustomEventSink, setEditorPauser } from "./events";
+import { PAUSED_ATTRIBUTE, pauseEditorParts } from "./pauseEditor";
 import { recorderStore } from "./store";
 
 const FLUSH_INTERVAL_MS = 5000;
@@ -38,7 +39,7 @@ interface Batch {
 // `rr-block` class for the editor panes that may show vault content (on a new node only,
 // never toggled: rrweb keeps recording changes of nodes it already has); the selectors
 // cover the rest.
-const BLOCK_SELECTOR = ".xterm, .terminal_modal, .vault_browser, [class*=\"configure_vault_modal\"]";
+const BLOCK_SELECTOR = ".xterm, .terminal_modal, .vault_browser, [class*=\"configure_vault_modal\"], [" + PAUSED_ATTRIBUTE + "]";
 // Text of these is recorded as asterisks.
 const MASK_TEXT_SELECTOR = ".rr-mask";
 
@@ -161,6 +162,7 @@ function stopSending(): void {
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = undefined; }
     stopRecording?.();
     setCustomEventSink(null);
+    setEditorPauser(null);
     recorderStore.setRecording(false);
 }
 
@@ -287,6 +289,7 @@ export async function startRecorder(): Promise<void> {
     takeFullSnapshot = () => record.takeFullSnapshot(true);
 
     setCustomEventSink((tag, payload) => addCustomEvent?.(tag, payload));
+    setEditorPauser(root => pauseEditorParts(root, record.mirror));
 
     window.addEventListener("error", e => addCustomEvent?.("tinyreplay/error", { ...errorInfo(e.error ?? e.message), source: e.filename ? `${e.filename}:${e.lineno}` : undefined }));
     window.addEventListener("unhandledrejection", e => addCustomEvent?.("tinyreplay/error", { ...errorInfo(e.reason), source: "unhandledrejection" }));

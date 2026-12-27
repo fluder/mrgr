@@ -18,15 +18,24 @@ function Strip(props: { index: number; total: number }) {
     );
 }
 
-// The bar comes and goes above the list, which gets lower or higher at its top: a list that was scrolled up is moved by
-// as much, so its text stays where it is. A list at its end stays there by itself.
+// The bar comes and goes above the list, which gets lower or higher at its top: the list is moved by as much, so its
+// text stays where it is, up to its very top. A list at its end stays there by itself. A bar that goes there has nothing
+// left to scroll back: the list keeps its height as room over the first row, which the next bar takes again.
 function useStillList(bar: React.RefObject<HTMLDivElement>) {
     React.useLayoutEffect(() => {
         const el = bar.current!;
         const height = el.offsetHeight;
         const move = (by: number) => {
             const scroller = el.parentElement?.querySelector<HTMLElement>(".virtual_list__host:not([data-following]) > .virtual_list__scroller");
-            if (scroller && scroller.scrollTop > 0) scroller.scrollTop += by;
+            if (!scroller) return;
+            const to = scroller.scrollTop - (Number(scroller.dataset.barRoom) || 0) + by;
+            scroller.style.paddingTop = "";
+            delete scroller.dataset.barRoom;
+            if (to < 0) {  // on top of the list's own padding
+                scroller.style.paddingTop = `${parseFloat(getComputedStyle(scroller).paddingTop) - to}px`;
+                scroller.dataset.barRoom = String(-to);
+            }
+            scroller.scrollTop = Math.max(0, to);
         };
         move(height);
         return () => move(-height);
@@ -34,7 +43,7 @@ function useStillList(bar: React.RefObject<HTMLDivElement>) {
 }
 
 // The line over a chat with one of its pinned messages; `index` counts from the newest.
-export function PinBar(props: { loading: boolean; text: string; index: number; total: number; onPress: () => void; onUnpin: () => void }) {
+export function PinBar(props: { loading: boolean; text: string; index: number; total: number; onPress: () => void }) {
     const bar = React.useRef<HTMLDivElement>(null);
     useStillList(bar);
     return (
@@ -53,26 +62,32 @@ export function PinBar(props: { loading: boolean; text: string; index: number; t
                     )}
                 </button>
             </Clickable>
-            <Clickable onClick={props.onUnpin}>
-                <button type="button" className="pin_bar__unpin" title={t("team_unpin")} aria-label={t("team_unpin")} data-testid="pin-bar-unpin">
-                    <Icon name="x" />
-                </button>
-            </Clickable>
         </div>
     );
 }
 
-// The entry of a message's menu.
-export function PinMenuEntry(props: { pinned: boolean }) {
+// The pin button in a message's label, beside the react button and in its look. On a pinned message the pin is filled and
+// always shown, and a press unpins.
+export function PinButton(props: { pinned: boolean; onPress: () => void }) {
+    const label = t(props.pinned ? "team_unpin" : "team_pin");
     return (
-        <span className="pin_entry" data-testid="pin-entry">
-            <Icon name={props.pinned ? "pushpinOff" : "pushpin"} />
-            {t(props.pinned ? "team_unpin" : "team_pin")}
-        </span>
+        <button type="button" className={`react_button pin_button${props.pinned ? " react_button--pinned" : ""}`} title={label} aria-label={label} data-testid="pin-button" data-keeps-keyboard
+                onClick={e => { e.stopPropagation(); props.onPress(); }}>
+            <Icon name="pushpin" />
+        </button>
     );
 }
 
-// Beside the time of a pinned message.
-export function PinnedMark() {
-    return <span className="pinned_mark" title={t("team_pinned")} data-testid="pinned-mark"><Icon name="pushpin" /></span>;
+// The line under the chat about a pin; `onUnpin` for a pinned message that can not be reached.
+export function PinError(props: { text: string; onUnpin?: () => void }) {
+    return (
+        <div className="member_view__status member_view__status--error" data-testid="pin-error">
+            {props.text}
+            {props.onUnpin && (
+                <Clickable onClick={props.onUnpin}>
+                    <button type="button" className="pin_error__unpin" data-testid="pin-error-unpin">{t("team_unpin")}</button>
+                </Clickable>
+            )}
+        </div>
+    );
 }

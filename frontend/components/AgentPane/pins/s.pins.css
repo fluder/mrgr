@@ -8,8 +8,7 @@
     user-select: none;
 }
 
-.pin_bar__line,
-.pin_bar__unpin {
+.pin_bar__line {
     display: flex;
     align-items: center;
     border: none;
@@ -24,7 +23,7 @@
     flex: 1;
     min-width: 0;
     gap: 0.5rem;
-    padding: 0 0 0 0.8125rem;
+    padding: 0 0.8125rem;
     text-align: left;
 }
 
@@ -79,21 +78,6 @@
     color: var(--color-text-muted);
 }
 
-/* its cross sits where the waiting line's chevron does */
-.pin_bar__unpin {
-    flex: none;
-    justify-content: center;
-    width: 2.0625rem;
-    padding: 0;
-    color: var(--color-text-muted);
-}
-
-@media (pointer: fine) {
-    .pin_bar__unpin:hover {
-        color: var(--color-text);
-    }
-}
-
 /* The waiting line and its list stand under the bar */
 .waiting_host:has(> .pin_bar) {
     display: flex;
@@ -107,26 +91,37 @@
 }
 
 .waiting_host:has(> .pin_bar) > .waiting {
-    top: calc(1.875rem + 1px);
-    max-height: calc(100% - var(--vkb-overlap, 0px) - 1.875rem - 1px);
+    top: 1.875rem;  /* the bar's height, its border included: its line is the one between them */
+    max-height: calc(100% - var(--vkb-overlap, 0px) - 1.875rem);
 }
 
-.pin_entry {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 1.75rem;
-}
-
-.pinned_mark {
-    display: inline-flex;
+.pin_error__unpin {
     margin-left: 0.5rem;
-    color: var(--color-text-muted);
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: var(--color-accent);
+    text-decoration: underline;
+    cursor: pointer;
 }
 
-.pinned_mark .icon {
-    width: 0.875rem;
-    height: 0.875rem;
+/* the element name keeps it above the react button's hover and touch rules */
+button.react_button.react_button--pinned {
+    color: var(--color-accent);
+    opacity: 1;
+}
+
+.react_button--pinned svg {
+    fill: currentColor;
+}
+
+/* A touch leaves its hover on what was tapped: a pin that was just taken off must not look brighter than one that is off */
+@media (pointer: coarse) {
+    button.react_button.pin_button:not(.react_button--pinned) {
+        color: var(--color-text-muted);
+        opacity: 0.7;
+    }
 }
 
 /* The message a press on the bar has reached; the shadow covers the gap under it without moving anything */

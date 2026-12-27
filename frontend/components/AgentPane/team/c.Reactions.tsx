@@ -3,7 +3,7 @@ import { observer } from "mobx-react-lite";
 import { t } from "@/i18n";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
-import { MenuAction, REACTION_EMOJIS, ReactionsStore, groupReactions } from "./reactions";
+import { REACTION_EMOJIS, ReactionsStore, groupReactions } from "./reactions";
 
 const EmojiRow = (props: { pick: (emoji: string) => void }) => (
     <div className="reaction_picker" data-testid="reaction-picker">
@@ -14,17 +14,27 @@ const EmojiRow = (props: { pick: (emoji: string) => void }) => (
     </div>
 );
 
+const openEmojis = (store: ReactionsStore, msgId: string, x: number, y: number) =>
+    store.openPicker(x, y, msgId, (pick) => <EmojiRow pick={pick} />);
+
+// Right click on a message, or a long press that selects nothing: the react button's choice. Selected text keeps its
+// Copy / Quote, links, pictures and controls open nothing.
+export const emojisOnContextMenu = (store: ReactionsStore, msgId: string) => (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as Element;
+    if (!e.currentTarget.contains(target) || target.closest("a, button, input, textarea, img, video")) return;
+    if (document.getSelection()?.isCollapsed === false) return;
+    openEmojis(store, msgId, e.clientX, e.clientY);
+};
+
 // The small react button in a message's label: visible on hover with a mouse, always on touch.
-// `action` is read at the press; a message that takes no reactions (`actionOnly`) has that entry alone.
-export function ReactButton(props: { store: ReactionsStore; msgId: string; action: () => MenuAction | null; actionOnly?: boolean }) {
-    const label = (props.actionOnly && props.action()?.title) || t("team_react");
+export function ReactButton(props: { store: ReactionsStore; msgId: string }) {
     const open = (e: React.MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation();
         const r = e.currentTarget.getBoundingClientRect();
-        props.store.openPicker(r.left, r.bottom + 4, props.msgId, props.actionOnly ? null : (pick) => <EmojiRow pick={pick} />, props.action());
+        openEmojis(props.store, props.msgId, r.left, r.bottom + 4);
     };
     return (
-        <button type="button" className="react_button" title={label} aria-label={label} data-testid="react-button" data-keeps-keyboard onClick={open}>
+        <button type="button" className="react_button" title={t("team_react")} aria-label={t("team_react")} data-testid="react-button" data-keeps-keyboard onClick={open}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <circle cx="12" cy="12" r="9" />
                 <path d="M8.5 14a4 4 0 0 0 7 0" />

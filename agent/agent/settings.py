@@ -15,6 +15,7 @@ BROWSER_SMALL_STREAM_TIMEOUT: float = 10.0  # the small video of a browser sessi
 MEDIAMTX_RTSP_URL: str = os.getenv("MRGR_MEDIAMTX_RTSP_URL", "rtsp://mediamtx:8554")
 MEDIAMTX_WHEP_URL: str = os.getenv("MRGR_MEDIAMTX_WHEP_URL", "")
 CLONE_TIMEOUT: float = float(os.getenv("MRGR_CLONE_TIMEOUT", "60"))
+REMOTE_ANSWER_TIMEOUT: float = 20.0  # a new remote of a project has to answer within
 # jj (Jujutsu) binary driving managed repositories, and the timeout of one jj command.
 JJ_BINARY: str = os.getenv("MRGR_JJ_BINARY", "jj")
 JJ_TIMEOUT: float = float(os.getenv("MRGR_JJ_TIMEOUT", "120"))

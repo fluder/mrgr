@@ -23,6 +23,26 @@
     clip-path: inset(0 0 calc(100% - 2rem) 0);
 }
 
+/* The editors end above the closed bar, so it never hides their last line. */
+.monaco_editor_wrapper:has(~ .vkb--collapsed),
+.milkdown_editor:has(~ .vkb--collapsed) {
+    box-sizing: border-box;
+    padding-bottom: 2rem;
+}
+
+/* A button floating over the bottom of a pane (the @ button): it stays above the open keyboard
+   (the pane calls useKeyboardOverlap) and above the closed bar. */
+.vkb_float_btn {
+    bottom: calc(0.75rem + var(--vkb-overlap, 0px));
+    z-index: 13; /* above the touch input overlay of the editor, else a tap goes into the text */
+}
+
+/* The keyboard is inside the pane or next to it. */
+:has(> * .vkb--collapsed) > .vkb_float_btn,
+:has(~ .vkb--collapsed) > .vkb_float_btn {
+    bottom: 2.75rem;
+}
+
 /* The host's bars over the embedded edit box */
 .vkb__header {
     display: flex;

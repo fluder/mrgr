@@ -571,7 +571,6 @@
 
 .review_section__context_btn {
     position: absolute;
-    bottom: 0.75rem;
     right: 0.75rem;
     width: 1.75rem;
     height: 1.75rem;
@@ -586,7 +585,6 @@
     align-items: center;
     justify-content: center;
     transition: background 0.1s, color 0.1s, border-color 0.1s;
-    z-index: 10;
 }
 
 .review_section__context_btn--active {

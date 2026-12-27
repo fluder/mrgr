@@ -273,6 +273,7 @@ class JJManagedRepositoryWorkspaceDescriptor(_Base, IManagedRepositoryWorkspaceD
 
     @_live_only
     async def push(self, remote: str = "origin") -> None:
+        await self._require_remote("push to")
         await self._record_folders()
         if await self._remote_exists(remote):
             behind = await self._count(f"{remote_bookmark(self.branch, remote)} ~ ::{self.BASE}")
@@ -289,6 +290,7 @@ class JJManagedRepositoryWorkspaceDescriptor(_Base, IManagedRepositoryWorkspaceD
 
     @_live_only
     async def pull(self, remote: str = "origin") -> None:
+        await self._require_remote("pull from")
         await self._record_folders()
         await self.repo.fetch(remote)
         if not await self._remote_exists(remote):
@@ -319,6 +321,11 @@ class JJManagedRepositoryWorkspaceDescriptor(_Base, IManagedRepositoryWorkspaceD
             files += [p for p in await self.jj.conflicts(commit(rev)) if p not in files]
         if conflicted:
             raise ConflictMarkersError(files=files)
+
+    async def _require_remote(self, action: str) -> None:
+        if not (await self.repo._git("remote")).strip():
+            raise RuntimeError(f"This project has no remote repository yet, so there is nothing to {action}. "
+                               "Your files and commits stay in the project.")
 
     async def _remote_exists(self, remote: str) -> bool:
         return await self.jj.exists(f"present({remote_bookmark(self.branch, remote)})")

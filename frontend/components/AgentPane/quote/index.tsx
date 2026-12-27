@@ -1,6 +1,7 @@
 import React from "react";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { Markdown } from "@/components/toolkit/Markdown";
+import { Icon } from "@/components/toolkit/Icon";
 import { t } from "@/i18n";
 import "./s.quote.css";
 
@@ -18,5 +19,15 @@ export function QuoteBar(props: { text: string; question?: boolean; onRemove: ()
                 <button className="quote_bar__remove" aria-label={t("agent_quote_remove")} title={t("agent_quote_remove")}>×</button>
             </Clickable>
         </div>
+    );
+}
+
+// Quotes a whole message: in a message's label, between the react and the pin button and in their look.
+export function QuoteButton(props: { onPress: () => void }) {
+    return (
+        <button type="button" className="react_button" title={t("team_quote")} aria-label={t("team_quote")} data-testid="quote-button" data-keeps-keyboard
+                onClick={e => { e.stopPropagation(); props.onPress(); }}>
+            <Icon name="quote" />
+        </button>
     );
 }

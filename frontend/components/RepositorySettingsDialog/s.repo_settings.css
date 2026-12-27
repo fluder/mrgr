@@ -1,0 +1,157 @@
+.repo_settings__title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+.repo_settings__hint {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.repo_settings__empty {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.repo_settings__key {
+    display: flex;
+}
+
+.repo_settings__remote {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--color-bg-3);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+}
+
+.repo_settings__remote_info {
+    flex: 1;
+    min-width: 0;
+}
+
+.repo_settings__remote_name {
+    font-size: 0.875rem;
+    color: var(--color-text);
+}
+
+.repo_settings__remote_url {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.repo_settings__link {
+    flex-shrink: 0;
+    padding: 0.4375rem 0.5rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.repo_settings__status {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--color-text-muted);
+    --scroll-shade-bg: var(--color-bg-2);
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.repo_settings__status--error {
+    color: var(--color-error);
+}
+
+/* Beside the buttons, two lines, the rest scrolls; the first one is centred on them. */
+.repo_settings__status--beside {
+    flex: 1;
+    min-width: 0;
+    height: 2.5rem;
+    padding-top: 0.5rem;
+}
+
+/* Under the key list, three lines. */
+.repo_settings__status--below {
+    flex-shrink: 0;
+    height: 3rem;
+}
+
+.repo_settings__actions {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.repo_settings__btn {
+    padding: 0.4375rem 0.9375rem;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+    background-color: var(--color-bg-3);
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.repo_settings__btn--main {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+.repo_settings__btn--add {
+    align-self: flex-start;
+}
+
+.repo_settings__btn:disabled,
+.repo_settings__link:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+@media (pointer: fine) {
+    .repo_settings__link:hover:not(:disabled) {
+        color: var(--color-text);
+        background-color: var(--color-bg-2);
+    }
+
+    .repo_settings__btn:hover:not(:disabled) {
+        background-color: var(--color-border);
+        color: var(--color-text);
+    }
+
+    .repo_settings__btn--main:hover:not(:disabled) {
+        background-color: var(--color-accent-hover);
+        color: var(--color-on-accent);
+    }
+}
+
+/* Same breakpoint as the app's phone layout switch. The dialog stands at the top there: a message takes its full
+   length over the full width, under the buttons, and only the lower edge of the dialog moves. */
+@media (max-width: 768px) {
+    .repo_settings__actions {
+        flex-wrap: wrap;
+    }
+
+    .repo_settings__status--beside {
+        order: 1;
+        flex-basis: 100%;
+        height: auto;
+        padding-top: 0;
+    }
+
+    .repo_settings__status--below {
+        height: auto;
+    }
+
+    /* No empty line, and no gap for it, while there is nothing to say. */
+    .repo_settings__status:empty {
+        display: none;
+    }
+}

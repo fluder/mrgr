@@ -12,6 +12,8 @@ export type { MergeRequiredErrorData } from "./MergeRequiredError.generated";
 export { MergeRequiredError } from "./MergeRequiredError.generated";
 export type { PendingMergeErrorData } from "./PendingMergeError.generated";
 export { PendingMergeError } from "./PendingMergeError.generated";
+export type { RemoteCheckErrorData } from "./RemoteCheckError.generated";
+export { RemoteCheckError } from "./RemoteCheckError.generated";
 export type { ResolveOpenErrorData } from "./ResolveOpenError.generated";
 export { ResolveOpenError } from "./ResolveOpenError.generated";
 export type { ReviewBlockedErrorData } from "./ReviewBlockedError.generated";

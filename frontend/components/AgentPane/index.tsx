@@ -144,6 +144,13 @@ export const AgentPane = container((props: {
         return () => ro.disconnect();
     }, []);
 
+    // Narrow layout: the open team list lies over the pane, so "New session" takes the room beside it.
+    // It stays there after the list closes: a press on the button closes the list, which must not move it.
+    const emptyShown = !memberTabActive && !store.activeTabId;
+    const besideList = useRef(false);
+    if (!emptyShown || !store.narrowLayout || !store.teamAvailable) besideList.current = false;
+    else if (store.teamListOpen) besideList.current = true;
+
     const pane = (
         <div className="agent_pane" {...(memberTabActive ? {} : swipeHandlers)}
              onPointerDownCapture={e => {
@@ -299,7 +306,8 @@ export const AgentPane = container((props: {
                     </div>
                 </>
             ) : (
-                <div className="agent_pane__empty">
+                <div className={`agent_pane__empty${besideList.current ? " agent_pane__empty--beside" : ""}`}
+                     style={besideList.current ? { paddingLeft: `calc(${store.overlayListWidth}px + 0.3125rem)` } : undefined}>
                     <Clickable onClick={() => store.createClaudeSession()}>
                         <button
                             className="agent_pane__empty_btn"

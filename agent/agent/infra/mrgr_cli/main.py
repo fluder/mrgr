@@ -256,6 +256,10 @@ def dispatch(args: dict) -> None:
         elif args["key"]:
             cmd_vault_key(vault)
 
+    elif args.get("workspace"):
+        from .workspace import cmd_workspace_diff
+        cmd_workspace_diff(args.get("<paths>") or [], bool(args.get("--stat")), args.get("--lines"))
+
     elif args.get("worktree"):
         from .worktree import cmd_worktree_conflicts, cmd_worktree_list, cmd_worktree_commit, cmd_worktree_status, cmd_worktree_sync
         if args["conflicts"]:

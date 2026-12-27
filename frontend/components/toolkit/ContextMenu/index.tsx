@@ -19,12 +19,14 @@ export const ContextMenu = container((props: {
     // The field a dropdown belongs to: the menu is placed beside it instead of at x/y.
     anchor?: React.RefObject<HTMLElement | null>;
     placement?: "top" | "bottom";
+    /** With an anchor: never wider than it. */
+    fitAnchor?: boolean;
 }) => {
     const store = props.store;
 
     return (
         <div className={"context_menu" + (store.isVisible ? "" : " context_menu--closed") + (store.className ? " " + store.className : "")}>
-            <ContextMenuPopup store={store} anchor={props.anchor} placement={props.placement} />
+            <ContextMenuPopup store={store} anchor={props.anchor} placement={props.placement} fitAnchor={props.fitAnchor} />
         </div>
     );
 }, ContextMenuStore);
@@ -94,6 +96,7 @@ const ContextMenuPopup = observer((props: {
     store: ContextMenuStore;
     anchor?: React.RefObject<HTMLElement | null>;
     placement?: "top" | "bottom";
+    fitAnchor?: boolean;
 }) => {
     const store = props.store;
     const ref = useRef<HTMLUListElement>(null);
@@ -132,6 +135,7 @@ const ContextMenuPopup = observer((props: {
             const place = () => anchoredPosition(anchor, el.offsetWidth, height, props.placement);
             // The limited height can bring a scrollbar that widens the menu: measure again with it.
             el.style.minWidth = `${anchor.getBoundingClientRect().width}px`;
+            if (props.fitAnchor) el.style.maxWidth = `${anchor.getBoundingClientRect().width}px`;
             el.style.maxHeight = `${place().maxHeight}px`;
             setAnchoredPos(place());
         });

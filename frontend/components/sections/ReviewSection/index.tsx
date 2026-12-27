@@ -1,6 +1,7 @@
 import { OverlaySelect } from "@/components/OverlaySelect";
-import React, { lazy, Suspense, useCallback, useState } from "react";
+import React, { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { VaultBrowser } from "@/components/VaultBrowser";
+import { useKeyboardOverlap } from "@/components/toolkit/VirtualKeyboard/overlay";
 import { useAction } from "@/components/toolkit/InputProvider";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
@@ -955,9 +956,12 @@ export const ReviewSection = container((props: {
         },
     ] : [];
 
+    const rightPaneRef = useRef<HTMLDivElement>(null);
+    useKeyboardOverlap(rightPaneRef);
+
     const rightPane = (
         // Keyed as in the Code section: `rr-block` is never added to or removed from a live pane.
-        <div key={vaultMode ? "blocked" : "recorded"} className={"review_section__pane" + (vaultMode ? " rr-block" : "")}>
+        <div ref={rightPaneRef} key={vaultMode ? "blocked" : "recorded"} className={"review_section__pane" + (vaultMode ? " rr-block" : "")}>
             <Tabs
                 leftSlot={!store.isMobile ? <NavigationBar /> : undefined}
                 tabs={vaultMode ? store.vaultTabs : store.openTabs}
@@ -1050,7 +1054,7 @@ export const ReviewSection = container((props: {
             </div>
             {!vaultMode && store.activeTabPath && (
                 <button
-                    className={"review_section__context_btn" + (appStore.state.isContextFile(store.activeTabPath) ? " review_section__context_btn--active" : "")}
+                    className={"vkb_float_btn review_section__context_btn" + (appStore.state.isContextFile(store.activeTabPath) ? " review_section__context_btn--active" : "")}
                     onClick={() => appStore.state.toggleContextFile(store.activeTabPath!)}
                     title={appStore.state.isContextFile(store.activeTabPath) ? "Remove from agent context" : "Add to agent context"}
                 >@</button>

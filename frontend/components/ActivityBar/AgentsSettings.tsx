@@ -10,7 +10,8 @@ import { AgentAuthModal } from "./AgentAuthModal";
 import type { HarnessStore } from "@/app_store/agent/Harness.generated";
 import { t } from "@/i18n";
 
-// One line under the agent's name, from the catalog's background probe.
+// One line under the agent's name, from the catalog's background probe. Always takes its line, also
+// with nothing to say yet, so the row does not grow when the status arrives.
 function HarnessStatus(props: { status: string; message: string | null; modelCount: number }) {
     const { status, message, modelCount } = props;
     if (status === "checking" || status === "authenticating") {
@@ -36,18 +37,26 @@ function HarnessStatus(props: { status: string; message: string | null; modelCou
             </span>
         );
     }
-    return null;
+    return <span className="activity_bar__agents_status">&nbsp;</span>;
+}
+
+// The agent holds the login, so this stays true across a reload and in every open page.
+function loginRunning(harness: HarnessStore): boolean {
+    return harness.status === "authenticating" || !!harness.auth_terminal?.is_alive;
 }
 
 // Authenticate runs the agent's default method; the arrow lists the others (e.g. API key vs ChatGPT).
+// The arrow is disabled rather than absent without others: the methods arrive after the row does.
 // Env-var methods aren't run: picking one opens the env editor with its variables added.
 const AuthButton = observer(function AuthButton(props: {
     harness: HarnessStore;
     disabled: boolean;
     onAuth: (methodId?: string) => void;
     onEnvVars: (vars: string[]) => void;
+    onOpen: () => void;
+    onCancel: () => void;
 }) {
-    const { harness, disabled, onAuth, onEnvVars } = props;
+    const { harness, disabled, onAuth, onEnvVars, onOpen, onCancel } = props;
     const methods = harness.auth_methods.filter(m => m.type === "terminal" || m.type === "agent" || m.type === "env_var");
     const [open, setOpen] = React.useState(false);
     const ref = React.useRef<HTMLDivElement>(null);
@@ -67,18 +76,30 @@ const AuthButton = observer(function AuthButton(props: {
         else onAuth(methodId);
     };
 
+    // While a login runs its window can be reopened or the login cancelled.
+    if (loginRunning(harness)) {
+        return (
+            <>
+                <Clickable onClick={onOpen}>
+                    <button className="activity_bar__ssh_key_use" title={t("agents_settings_login_open_title")}>{t("agents_settings_login_open")}</button>
+                </Clickable>
+                <Clickable onClick={onCancel}>
+                    <button className="activity_bar__ssh_key_use" title={t("agents_auth_cancel")}>{t("agents_settings_login_cancel")}</button>
+                </Clickable>
+            </>
+        );
+    }
+
     return (
         <div className="activity_bar__agents_auth" ref={ref}>
             <Clickable onClick={() => pick()}>
-                <button className={"activity_bar__ssh_key_use" + (methods.length > 1 ? " activity_bar__agents_auth_main" : "")} disabled={disabled}>
+                <button className="activity_bar__ssh_key_use activity_bar__agents_auth_main" disabled={disabled}>
                     {t("agents_settings_authenticate")}
                 </button>
             </Clickable>
-            {methods.length > 1 && (
-                <Clickable onClick={() => setOpen(!open)}>
-                    <button className="activity_bar__ssh_key_use activity_bar__agents_auth_more" disabled={disabled} title={t("agents_settings_auth_methods")}>▾</button>
-                </Clickable>
-            )}
+            <Clickable onClick={() => setOpen(!open)}>
+                <button className="activity_bar__ssh_key_use activity_bar__agents_auth_more" disabled={disabled || methods.length < 2} title={t("agents_settings_auth_methods")}>▾</button>
+            </Clickable>
             {open && (
                 <div className="activity_bar__agents_auth_menu">
                     {methods.map(m => (
@@ -154,6 +175,8 @@ export const AgentsSettings = observer(function AgentsSettings() {
 
     const authenticate = (harness: HarnessStore, methodId?: string) => run(async () => {
         setAuthId(harness.info.id);
+        // Starting again would abort the running login, maybe one another page is showing.
+        if (loginRunning(harness)) return;
         try {
             // Returns once the flow started; the modal follows it until the user closes it.
             await harness.authenticate(methodId ?? null);
@@ -211,7 +234,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
                             <div className="activity_bar__ssh_key_info">
                                 <span className="activity_bar__ssh_key_name">{info.name || info.id}</span>
                                 {info.description && <span className="activity_bar__agents_description">{info.description}</span>}
-                                {harness && <HarnessStatus status={harness.status} message={harness.status_message} modelCount={harness.models.length} />}
+                                <HarnessStatus status={harness?.status ?? ""} message={harness?.status_message ?? null} modelCount={harness?.models.length ?? 0} />
                             </div>
                             <div className="activity_bar__ssh_key_actions" onClick={e => e.stopPropagation()}>
                                 {info.id === installingId ? (
@@ -220,6 +243,12 @@ export const AgentsSettings = observer(function AgentsSettings() {
                                         {t("agents_settings_installing")}
                                     </span>
                                 ) : <>
+                                    {/* First: the actions are right-aligned, so its arrival moves nothing. */}
+                                    {harness && status === "error" && (
+                                        <Clickable onClick={() => run(() => harness.check())}>
+                                            <button className="activity_bar__ssh_key_use" disabled={busy}>{t("agents_settings_retry")}</button>
+                                        </Clickable>
+                                    )}
                                     {harness && (
                                         <AuthButton
                                             harness={harness}
@@ -231,12 +260,9 @@ export const AgentsSettings = observer(function AgentsSettings() {
                                                     setEnvPrefill(p => ({ id: info.id, vars, n: (p?.n ?? 0) + 1 }));
                                                 });
                                             }}
+                                            onOpen={() => setAuthId(info.id)}
+                                            onCancel={() => harness.close_auth().catch(e => setError(e?.message ?? String(e)))}
                                         />
-                                    )}
-                                    {harness && status === "error" && (
-                                        <Clickable onClick={() => run(() => harness.check())}>
-                                            <button className="activity_bar__ssh_key_use" disabled={busy}>{t("agents_settings_retry")}</button>
-                                        </Clickable>
                                     )}
                                     <Clickable onClick={() => setConfirmRemove({ id: info.id, name: info.name || info.id })}>
                                         <button className="activity_bar__ssh_key_remove" disabled={busy}>{t("agents_settings_remove")}</button>

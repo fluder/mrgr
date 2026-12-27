@@ -12,7 +12,6 @@ const PATHS = {
     link: <><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" /><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" /></>,
     pin: <><path d="M9 3h6l-1 6 3.5 3.5V14H6.5v-1.5L10 9z" fill="currentColor" /><path d="M12 14v7" /></>,
     pushpin: <><path d="M14.5 3.5l6 6-2 .5-4 4-.5 4-1.5 1.5-8-8L6 8l4-.5 4-4z" /><path d="M8.5 15.5L3.5 20.5" /></>,
-    pushpinOff: <><path d="M14.5 3.5l6 6-2 .5-4 4-.5 4-1.5 1.5-8-8L6 8l4-.5 4-4z" /><path d="M8.5 15.5L3.5 20.5" /><path d="M3.5 3.5l17 17" /></>,
     expand: <path d="M4 4l6 6M4 4v5M4 4h5M20 20l-6-6M20 20v-5M20 20h-5" />,
     monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
     keyboard: <><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
@@ -47,6 +46,7 @@ const PATHS = {
     recents: <rect x="5" y="5" width="14" height="14" rx="2" />,
     browser: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></>,
     service: <><rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" /><path d="M7 7v.01M7 17v.01" /></>,
+    quote: <><path d="M10 7H5v6h5v-2" /><path d="M10 7v6c0 2.5-1.5 4-4 4.500" /><path d="M19 7h-5v6h5v-2" /><path d="M19 7v6c0 2.5-1.5 4-4 4.500" /></>,
 } satisfies Record<string, React.ReactNode>;
 
 export type IconName = keyof typeof PATHS;

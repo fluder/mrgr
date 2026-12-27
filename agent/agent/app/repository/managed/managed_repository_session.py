@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from typing import Callable, Optional
 
 from common import Observable
@@ -27,6 +26,7 @@ class ManagedRepositorySession(Observable, IRepository, IProjectContainer):
     workspace: Optional[ManagedRepositoryWorkspace] = None
     sandbox: Optional[Sandbox] = None
     branches: list[str] = Field(default_factory=list)
+    remote_url: Optional[str] = None  # address of the remote for display (login hidden); None = no remote
     active_key: Optional[str] = None
     engine: str = "jj"
 
@@ -47,8 +47,20 @@ class ManagedRepositorySession(Observable, IRepository, IProjectContainer):
         from agent.app import ssh_keys_catalog as ssh_keys_module
         key_path = await ssh_keys_module.ssh_keys_catalog.get_key_path(name)
         await self._repo.use_ssh_key(key_path)
-        key_path = await self._repo.get_ssh_key()
-        self.active_key = os.path.basename(key_path) if key_path else None
+        await self._repo.show_remote()
+
+    @ui_exposed
+    async def set_remote(self, remote_url: str, key: str) -> None:
+        """Set or change the remote and the key of the project; both are checked first and nothing is
+        changed on an error. remote_url: "" or the shown one keeps the present address. key: name of
+        a key in the SSH keys catalog, "" = no key."""
+        from agent.app import ssh_keys_catalog as ssh_keys_module
+        key_path = await ssh_keys_module.ssh_keys_catalog.get_key_path(key) if key else None
+        await self._repo.set_remote(remote_url, key_path)
+
+    @ui_exposed
+    async def remove_remote(self) -> None:
+        await self._repo.remove_remote()
 
     @ui_exposed
     async def select_branch(self, branch: str) -> None:

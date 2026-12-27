@@ -14,6 +14,8 @@ import { BrowserStore } from "@/app_store/browser";
 import { TerminalStore } from "@/app_store/terminal";
 import { StateStore } from "@/app_store/state";
 import { OverlayStore } from "@/app_store/overlay";
+import { RepoSettingsStore } from "@/app_store/repo_settings";
+import { ManagedRemotesStore } from "@/app_store/managed_remotes";
 import { NotificationStore } from "@/app_store/notification";
 import { startNotificationRuntime } from "@/app_store/notification_runtime";
 
@@ -46,6 +48,8 @@ class AppStore {
     terminal: TerminalStore;
     state: StateStore;
     overlay: OverlayStore;
+    repoSettings: RepoSettingsStore;
+    managedRemotes: ManagedRemotesStore;
     notification: NotificationStore;
     apiUrl: string = "";
     streamEndpoint: StreamEndpoint;
@@ -76,6 +80,8 @@ class AppStore {
         this.browser = new BrowserStore(this);
         this.terminal = new TerminalStore(this);
         this.overlay = new OverlayStore(this);
+        this.repoSettings = new RepoSettingsStore(this);
+        this.managedRemotes = new ManagedRemotesStore(this);
         startNotificationRuntime(this);
     }
 

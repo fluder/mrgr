@@ -108,8 +108,10 @@ class BrowserSession:
         self.cdp = None   # LocalCdp | JailCdp
         self.network_log: list[dict] = []
         self.network_log_limit: int = 500
+        self.network_log_total: int = 0
         self.console_log: list[dict] = []
         self.console_log_limit: int = 200
+        self.console_log_total: int = 0
         self.css_cursor: str = "default"
         # Held while the stream or Chromium is started, restarted or destroyed: one at a time, in order.
         self.change_lock = asyncio.Lock()
@@ -332,11 +334,13 @@ class BrowserSessionManager:
             entry = {"type": event_type, **data}
             if event_type == "console_entry":
                 session.console_log.append(entry)
+                session.console_log_total += 1
                 if len(session.console_log) > session.console_log_limit:
                     trim = len(session.console_log) - session.console_log_limit
                     session.console_log = session.console_log[trim:]
             else:
                 session.network_log.append(entry)
+                session.network_log_total += 1
                 if len(session.network_log) > session.network_log_limit:
                     trim = len(session.network_log) - session.network_log_limit
                     session.network_log = session.network_log[trim:]

@@ -3,24 +3,25 @@ agents' worktrees)."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shlex
-from typing import Optional
+import subprocess
+from typing import Awaitable, Callable, Optional
 
 from agent.log import git as logger
 from agent.shared.interfaces.managed_repository_engine import IManagedRepositoryDescriptor, IRepositoryExchange
-from agent.shared.types.repository import ChangeType, RepositoryFile
+from agent.shared.types.repository import ChangeType, RemoteCheckError, RepositoryFile
 
-from .cli import JJError, JJManager, commit, change, bookmark, working_copy
+from .cli import JJError, JJManager, commit, change, bookmark, remote_bookmark, toml, working_copy
 from .cache import LRUCache
-from .exchange import ssh_command
+from .exchange import display_address, ssh_command
+from .queue import run_on
 
 from .base import (
     _INDEX_PREFIX,
-    _BASE_PREFIX,
     _LEGACY_HANDED_PREFIX,
-    _WIP_PREFIX,
-    _KEPT_PREFIX,
+    _OWN_PREFIXES,
     _slug,
 )
 from .workspace import JJManagedRepositoryWorkspaceDescriptor
@@ -29,6 +30,40 @@ _TRIAL_CACHE_SIZE = 64
 _BROKEN_CACHE_SIZE = 4096
 _FILES_CACHE_SIZE = 8
 _BEHIND_CACHE_SIZE = 64
+
+
+def _git_dir(root: str) -> str:
+    store = os.path.join(root, ".jj", "repo", "store")
+    try:
+        with open(os.path.join(store, "git_target")) as f:
+            target = f.read().strip()
+        return os.path.normpath(os.path.join(store, target))
+    except OSError:
+        return os.path.join(store, "git")
+
+
+def _key_path(command: str) -> Optional[str]:
+    """The private key an ssh command uses."""
+    tokens = shlex.split(command)
+    for i, tok in enumerate(tokens):
+        if tok == "-i":
+            return tokens[i + 1] if i + 1 < len(tokens) else None
+        if tok.startswith("-i") and len(tok) > 2:
+            return tok[2:]
+    return None
+
+
+def read_remote(root: str) -> tuple[Optional[str], Optional[str]]:
+    """(address of origin as it is stored, path of the private key) from the git config of the
+    repository at root, which need not be open. Raises when it can't be read."""
+    done = subprocess.run(
+        ["git", "config", "--file", os.path.join(_git_dir(root), "config"), "-z",
+         "--get-regexp", r"^(remote\.origin\.url|core\.sshcommand)$"],
+        capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+    if done.returncode not in (0, 1) or done.stderr or not os.path.isfile(os.path.join(_git_dir(root), "config")):
+        raise RuntimeError(f"the git config of {root} can't be read")
+    found = dict(e.split("\n", 1) for e in done.stdout.decode(errors="replace").split("\0") if "\n" in e)
+    return found.get("remote.origin.url") or None, _key_path(found.get("core.sshcommand", ""))
 
 
 class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
@@ -52,6 +87,9 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
         self._workspaces: dict[str, JJManagedRepositoryWorkspaceDescriptor] = {}
         self._fetches: dict[str, asyncio.Future] = {}  # remote -> the fetch running now
         self._creating: set[str] = set()  # branches create_branch() is creating now
+        self._remote_lock = asyncio.Lock()  # one change of the remote at a time
+        self._origin_lock = asyncio.Lock()  # origin is replaced, or a branch folder is made from it
+        self._remote_changes: set[asyncio.Future] = set()  # running ones (kept: the loop holds tasks weakly)
 
     async def fetch(self, remote: str = "origin") -> None:
         """Takes no write queue (a slow network call). A tracked branch bookmark the fetch moves
@@ -67,7 +105,7 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
     async def list_branches(self) -> list[str]:
         names = []
         for n in await self.jj.bookmarks(all_remotes=True):
-            if n.startswith((_INDEX_PREFIX, _BASE_PREFIX, _LEGACY_HANDED_PREFIX, _WIP_PREFIX, _KEPT_PREFIX)) or n == "HEAD" or n in names:
+            if n.startswith(_OWN_PREFIXES) or n == "HEAD" or n in names:
                 continue
             names.append(n)
         return names
@@ -87,7 +125,10 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
         if ws is None or ws.path != path:  # new, or its folder moved (the queue stays)
             ws = self._workspaces[branch] = JJManagedRepositoryWorkspaceDescriptor(self, branch, path, previous=ws)
         if not ws.created or not os.path.isdir(os.path.join(path, ".jj")):
-            await ws.queue.run(lambda: self._create_branch_folder(ws))
+            async def create() -> None:
+                async with self._origin_lock:
+                    await self._create_branch_folder(ws)
+            await ws.queue.run(create)
         return ws
 
     async def get_ssh_key(self) -> Optional[str]:
@@ -95,13 +136,14 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
             out = await self._git("config", "--get", "core.sshCommand")
         except RuntimeError:
             return None
-        tokens = shlex.split(out.strip())
-        for i, tok in enumerate(tokens):
-            if tok == "-i":
-                return tokens[i + 1] if i + 1 < len(tokens) else None
-            if tok.startswith("-i") and len(tok) > 2:
-                return tok[2:]
-        return None
+        return _key_path(out.strip())
+
+    async def get_remote(self) -> Optional[str]:
+        try:
+            url, _ = await asyncio.to_thread(read_remote, self.root)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return display_address(url) if url else None
 
     async def file_at(self, commit_id: str, path: str) -> tuple[str, bool]:
         """(content, exists) of a file in a commit; a missing file is ("", False). A failed
@@ -139,6 +181,16 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
     async def use_ssh_key(self, key_path: str) -> None:
         await self._git("config", "core.sshCommand", ssh_command(key_path))
 
+    async def set_remote(self, url: str, key_path: Optional[str]) -> None:
+        await self._change_remote(lambda: self._set_remote(url.strip(), key_path))
+
+    async def remove_remote(self) -> None:
+        async def remove() -> None:
+            old_url, key_path = await asyncio.to_thread(read_remote, self.root)
+            if old_url:
+                await self._write_remote(None, key_path, None)
+        await self._change_remote(remove)
+
     async def _fetch(self, remote: str) -> None:
         await self.exchange.fetch(self, remote)
         for name in await self.jj.conflicted_bookmarks():
@@ -148,6 +200,105 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
                 await self._repair_branch_bookmark(name)  # no descriptor: nothing writes to it
             else:
                 await ws.queue.run_if_idle(lambda n=name: self._repair_branch_bookmark(n))
+
+    async def _change_remote(self, change: Callable[[], Awaitable[None]]) -> None:
+        async def run() -> None:
+            async with self._remote_lock:
+                await change()
+        running = asyncio.ensure_future(run())
+        self._remote_changes.add(running)
+        running.add_done_callback(self._remote_changes.discard)
+        await asyncio.shield(running)  # a page that is closed meanwhile doesn't stop it half way
+
+    async def _set_remote(self, url: str, key_path: Optional[str]) -> None:
+        old_url, _ = await asyncio.to_thread(read_remote, self.root)
+        if not url or (old_url and url in (old_url, display_address(old_url))):
+            if old_url:  # the history of the present remote is not in question, only the key
+                await self.exchange.check(self, old_url, key_path, history=False)
+            await self._write_ssh_key(key_path)
+            return
+        if os.path.isdir(url):
+            url = os.path.abspath(url)
+        head = await self.exchange.check(self, url, key_path)
+        await self._write_remote(url, key_path, head)
+
+    async def _write_remote(self, url: Optional[str], key_path: Optional[str], head: Optional[str]) -> None:
+        """Replace origin (url None: remove it) and the key. Runs on the queues of all branches (no
+        push or pull meanwhile) and in the place of a fetch (one that arrives waits for it)."""
+        async def write() -> None:
+            while running := self._fetches.get("origin"):
+                await asyncio.wait([running])
+            place = self._fetches["origin"] = asyncio.get_running_loop().create_future()
+            try:
+                async with self._origin_lock:
+                    await self._replace_origin(url, key_path, head)
+            finally:
+                if self._fetches.get("origin") is place:
+                    del self._fetches["origin"]
+                place.set_result(None)
+        await run_on([ws.queue for ws in self._workspaces.values()], write)
+
+    async def _replace_origin(self, url: Optional[str], key_path: Optional[str], head: Optional[str]) -> None:
+        old_url, old_key = await asyncio.to_thread(read_remote, self.root)
+        old_head = await self.default_branch()
+        op = await self.jj.op_head()
+        ours = {name: ids for name, remote, ids in await self.jj.bookmark_targets()
+                if not remote and not name.startswith(_OWN_PREFIXES)}
+        try:
+            await self._write_ssh_key(key_path)
+            await self._write_origin(old_url, url, head or old_head)
+            if url:
+                await self._fetch("origin")
+                targets = await self.jj.bookmark_targets()
+                there = {name for name, remote, _ in targets if remote == "origin"}
+                for name, remote, _ in targets:
+                    if not remote and name in there:  # the new remote's branches start untracked
+                        await self.jj.bookmark_track(remote_bookmark(name, "origin"))
+                for name in await self.jj.conflicted_bookmarks():
+                    await self._repair_branch_bookmark(name)
+                for name in await self.jj.conflicted_bookmarks():  # never opened: no index to go by
+                    if len(ours.get(name, [])) == 1:
+                        await self.jj.bookmark_set(name, commit(ours[name][0]))
+        except BaseException as e:
+            try:
+                await self._put_branches_back(ours)
+                await self._write_ssh_key(old_key)
+                await self._write_origin((await asyncio.to_thread(read_remote, self.root))[0], old_url, old_head)
+                await self.jj.restore_remote_bookmarks(op)
+            except Exception as again:
+                with contextlib.suppress(Exception):  # without it, setting the remote again does all of it
+                    await self.jj.git_remote_remove("origin")
+                logger.error("jj: putting the remote of %s back failed: %s", self.root, type(again).__name__)
+                raise RuntimeError("Saving failed, and the old remote could not be put back. Set the remote again.") from None
+            if not isinstance(e, Exception):
+                raise
+            logger.warning("jj: changing the remote of %s failed, the old one is back: %s", self.root, type(e).__name__)
+            raise RemoteCheckError(reason="other", message="The remote could not be saved. Nothing was changed.") from None
+
+    async def _put_branches_back(self, ours: dict[str, list[str]]) -> None:
+        """Local branches the new remote's fetch or tracking moved go back; one moved by anything else stays."""
+        now = await self.jj.bookmark_targets()
+        there = {name: ids for name, remote, ids in now if remote == "origin"}
+        for name, remote, ids in now:
+            was = ours.get(name, [])
+            if not remote and len(was) == 1 and ids != was and set(ids) <= {*was, *there.get(name, [])}:
+                await self.jj.bookmark_set(name, commit(was[0]))
+
+    async def _write_origin(self, old_url: Optional[str], url: Optional[str], head: str) -> None:
+        # remove + add, not set-url: a fetch after set-url deletes the local branches the new remote lacks.
+        if old_url:
+            await self.jj.git_remote_remove("origin")
+        if url:
+            # jj's errors quote its arguments: it gets the address without the login, git the real one.
+            await self.jj.git_remote_add("origin", display_address(url))
+            await self._git("config", "remote.origin.url", url)
+        await self.jj.config_set('revset-aliases."trunk()"', toml(f"present({remote_bookmark(head, 'origin')})"))
+
+    async def _write_ssh_key(self, key_path: Optional[str]) -> None:
+        if key_path:
+            await self.use_ssh_key(key_path)
+        elif await self.get_ssh_key():
+            await self._git("config", "--unset-all", "core.sshCommand")
 
     async def _repair_branch_bookmark(self, branch: str) -> None:
         """A conflicted branch bookmark is put back where commit / pull / push keep it: the
@@ -208,13 +359,7 @@ class JJManagedRepositoryDescriptor(IManagedRepositoryDescriptor):
             await self.jj.bookmark_delete(*legacy)
 
     def _git_dir(self) -> str:
-        store = os.path.join(self.root, ".jj", "repo", "store")
-        try:
-            with open(os.path.join(store, "git_target")) as f:
-                target = f.read().strip()
-            return os.path.normpath(os.path.join(store, target))
-        except OSError:
-            return os.path.join(store, "git")
+        return _git_dir(self.root)
 
     async def _git(self, *args: str) -> str:
         proc = await asyncio.create_subprocess_exec(

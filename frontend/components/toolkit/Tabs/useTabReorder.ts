@@ -28,6 +28,12 @@ interface Drag {
     pointer: Point;
     moved: boolean;
     touch: boolean;
+    /** Pointer x at the start, counted in the row's content, so that scrolling moves the tab too. */
+    startX: number;
+    /** How far each tab is shown from its place in the layout. */
+    shifts: Map<HTMLElement, number>;
+    /** Takes back the Escape key. */
+    releaseEscape?: () => void;
 }
 
 /** Drag to reorder the tabs of a scrolling row: mouse drag, or long press and move. */
@@ -54,27 +60,46 @@ export function useTabReorder(listRef: { current: HTMLDivElement | null }, handl
         return { group, tabs, from: tabs.indexOf(tab) };
     };
 
-    const targetIndex = (tabs: HTMLElement[], tab: HTMLElement, x: number) =>
-        tabs.filter(el => {
-            if (el === tab) return false;
-            const rect = el.getBoundingClientRect();
-            return rect.left + rect.width / 2 < x;
-        }).length;
-
-    const clearMarker = () => {
-        listRef.current?.querySelectorAll("[data-tab-drop]").forEach(el => el.removeAttribute("data-tab-drop"));
+    const setShift = (d: Drag, el: HTMLElement, shift: number) => {
+        el.style.transform = shift ? `translateX(${shift}px)` : "";
+        if (shift) d.shifts.set(el, shift);
+        else d.shifts.delete(el);
     };
 
-    const mark = () => {
+    // Shows the dragged tab under the pointer and the others making room; returns its new index in the group.
+    // Only transforms: the row is not re-rendered and nothing is saved before the release.
+    const arrange = () => {
+        const list = listRef.current;
         const d = drag.current;
-        clearMarker();
-        if (!d?.moved || !handlersRef.current.onReorder) return;
+        if (!list || !d?.moved) return null;
         const { tabs, from } = groupOf(d.tab);
-        const to = targetIndex(tabs, d.tab, d.pointer.x);
-        if (from < 0 || to === from) return;
-        const others = tabs.filter(el => el !== d.tab);
-        if (to < others.length) others[to].setAttribute("data-tab-drop", "before");
-        else others[others.length - 1]?.setAttribute("data-tab-drop", "after");
+        if (from < 0) return null;
+        // Places in the layout, not as shown: a tab that made room does not move the point where it gives way.
+        const places = tabs.map(el => {
+            const rect = el.getBoundingClientRect();
+            const shift = d.shifts.get(el) ?? 0;
+            return { left: rect.left - shift, right: rect.right - shift };
+        });
+        const own = places[from];
+        const delta = Math.min(
+            Math.max(d.pointer.x + list.scrollLeft - d.startX, places[0].left - own.left),
+            places[places.length - 1].right - own.right,
+        );
+        // A neighbour gives way when the leading edge passes its middle, whatever the two widths are.
+        let to = from;
+        places.forEach((place, i) => {
+            const middle = (place.left + place.right) / 2;
+            if (i > from && own.right + delta > middle) to++;
+            else if (i < from && own.left + delta < middle) to--;
+        });
+        // The room one tab takes in the row, with the gap.
+        const step = from + 1 < places.length ? places[from + 1].left - own.left
+            : from > 0 ? own.right - places[from - 1].right : 0;
+        tabs.forEach((el, i) => {
+            if (i === from) setShift(d, el, delta);
+            else setShift(d, el, i > from && i <= to ? -step : i < from && i >= to ? step : 0);
+        });
+        return { from, to };
     };
 
     const edgeDirection = () => {
@@ -95,22 +120,36 @@ export function useTabReorder(listRef: { current: HTMLDivElement | null }, handl
         const direction = edgeDirection();
         if (!list || !direction) return;
         list.scrollLeft += direction * SCROLL_STEP_PX;
-        mark();
+        arrange();
         frame.current = requestAnimationFrame(scrollAtEdge);
     };
 
     const stop = () => {
         if (frame.current !== null) cancelAnimationFrame(frame.current);
         frame.current = null;
-        clearMarker();
-        drag.current?.tab.removeAttribute(TAB_DRAGGING_ATTR);
+        const d = drag.current;
+        if (d) {
+            Array.from(d.shifts.keys()).forEach(el => setShift(d, el, 0));
+            d.tab.removeAttribute(TAB_DRAGGING_ATTR);
+            d.releaseEscape?.();
+        }
         drag.current = null;
         setTouchHeld(false);
     };
 
     const begin = (tab: HTMLElement, point: Point, touch: boolean) => {
         stop();
-        drag.current = { tab, start: point, pointer: point, moved: false, touch };
+        const startX = point.x + (listRef.current?.scrollLeft ?? 0);
+        drag.current = { tab, start: point, pointer: point, moved: false, touch, startX, shifts: new Map() };
+    };
+
+    // Escape puts the tabs back; the key is taken from the page only while a tab is held.
+    const holdEscape = (d: Drag) => {
+        d.releaseEscape ??= manager?.registerAction("tabs", "cancel-drag", () => {
+            // The mouse button is still down: its release must not click the tab.
+            swallowClick.current = !d.touch;
+            stop();
+        });
     };
 
     const move = (point: Point) => {
@@ -122,16 +161,18 @@ export function useTabReorder(listRef: { current: HTMLDivElement | null }, handl
             if (Math.hypot(point.x - d.start.x, point.y - d.start.y) < MOVE_THRESHOLD_PX) return;
             d.moved = true;
             d.tab.setAttribute(TAB_DRAGGING_ATTR, "");
+            holdEscape(d);
         }
-        mark();
+        arrange();
         if (frame.current === null) scrollAtEdge();
     };
 
     const drop = () => {
         const d = drag.current;
         if (!d) return;
-        const { group, tabs, from } = groupOf(d.tab);
-        const to = d.moved ? targetIndex(tabs, d.tab, d.pointer.x) : from;
+        const { group, from } = groupOf(d.tab);
+        const to = arrange()?.to ?? from;
+        // Back to the layout and into the new order in one go, before the next paint.
         stop();
         if (from < 0) return;
         if (d.moved) {
@@ -163,7 +204,10 @@ export function useTabReorder(listRef: { current: HTMLDivElement | null }, handl
             const tab = h.onReorder || h.onHoldRelease ? tabAt(e.startTarget) : null;
             if (!tab) return false;
             begin(tab, e.position, true);
-            if (h.onReorder) tab.setAttribute(TAB_DRAGGING_ATTR, "");
+            if (h.onReorder) {
+                tab.setAttribute(TAB_DRAGGING_ATTR, "");
+                holdEscape(drag.current!);
+            }
             setTouchHeld(true);
             return true;
         }
@@ -186,7 +230,7 @@ export function useTabReorder(listRef: { current: HTMLDivElement | null }, handl
         /** A finger holds a tab: the row is not to be taken for a swipe. */
         touchHeld,
         /** The row's own scrolling moved the tabs under a resting pointer. */
-        onScroll: mark,
+        onScroll: () => { arrange(); },
         listProps: {
             onPointerDownCapture: (e: React.PointerEvent) => { lastPointerType.current = e.pointerType; },
             // Android opens a context menu on long press by itself; here the long press picks the tab up.

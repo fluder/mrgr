@@ -1,7 +1,7 @@
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import type { Project } from "@/app_store/project";
-import { t } from "@/i18n";
+import { MANAGE_KEYS, NO_KEY, listedKey, sshKeyOptions } from "@/app_store/ssh_key_options";
 
 
 // "github.com/owner/repo.git" / "git@host:owner/repo" / "/abs/path/repo" -> "repo"
@@ -14,10 +14,6 @@ export function repoNameFromUrl(url: string): string {
 
 export type DashboardMode = "recent" | "new" | "browse";
 
-// SelectInput value of the "manage keys" entry (opens Settings > SSH keys instead of selecting).
-export const MANAGE_KEYS = "__manage_keys__";
-const NO_KEY = "";
-
 
 export class DashboardSectionStore {
     // null: not chosen yet -> recent projects when there are any, else the clone form.
@@ -29,6 +25,13 @@ export class DashboardSectionStore {
     openingProjectId: string | null = null;
     error: string | null = null;
     cloning: boolean = false;
+    // Name typed under "Empty project".
+    newName: string = "";
+    creating: boolean = false;
+    // Why the last Create failed; shown beside its button, so the forms do not move.
+    createError: string | null = null;
+    // Address of the last Create that did not finish: the same name goes on with it instead of a second project.
+    private unfinished: { name: string; url: string } | null = null;
     // SSH key (catalog id) to clone with; "" = none.
     cloneKey: string = NO_KEY;
     // Project waiting for the "remove from dashboard" confirmation.
@@ -47,6 +50,7 @@ export class DashboardSectionStore {
     setMode(mode: DashboardMode) {
         this._mode = mode;
         this.error = null;
+        this.createError = null;
     }
 
     // Most recently used first.
@@ -57,12 +61,7 @@ export class DashboardSectionStore {
     }
 
     get sshKeyOptions(): { title: string; value: string }[] {
-        const keys = Object.values(appStore.agent.session?.ssh_keys?.keys ?? {});
-        return [
-            { title: t("dashboard_clone_key_none"), value: NO_KEY },
-            ...keys.map(k => ({ title: k.name.trim() || k.id, value: k.id })),
-            { title: t("dashboard_clone_key_manage"), value: MANAGE_KEYS },
-        ];
+        return sshKeyOptions();
     }
 
     changeCloneKey(value: string | null) {
@@ -78,15 +77,15 @@ export class DashboardSectionStore {
         this.error = null;
     }
 
-    // A key removed in settings meanwhile falls back to "no key".
     get effectiveCloneKey(): string {
-        const keys = appStore.agent.session?.ssh_keys?.keys ?? {};
-        return this.cloneKey && keys[this.cloneKey] ? this.cloneKey : NO_KEY;
+        return listedKey(this.cloneKey);
     }
 
     askRemove(project: Project) {
         if (this.isBusy) return;
         this.removing = project;
+        // The confirmation goes by the stored remote, which may have changed since the list was shown.
+        void appStore.managedRemotes.load();
     }
 
     cancelRemove() {
@@ -112,8 +111,53 @@ export class DashboardSectionStore {
         return this.cloneUrl.trim().length > 0 && !this.isBusy && appStore.agent.isConnected;
     }
 
-    projectSubtitle(project: Project): string {
-        return project.repo_url || project.relative_path || "";
+    changeNewName(v: string) {
+        this.newName = v;
+        this.createError = null;
+    }
+
+    get canCreate(): boolean {
+        return this.newName.trim().length > 0 && !this.isBusy && appStore.agent.isConnected;
+    }
+
+    // A project without a remote: the agent makes up its address (a new one on every call).
+    async createEmptyProject() {
+        const name = this.newName.trim();
+        if (!this.canCreate) return;
+        this.openingProjectId = "new";
+        this.creating = true;
+        this.dismissError();
+        this.createError = null;
+        try {
+            const session = appStore.agent.session;
+            if (this.unfinished?.name !== name) {
+                const url: string = await session.new_project_url(name);
+                this.unfinished = { name, url };
+            }
+            const url = this.unfinished.url;
+            const made = appStore.project.findByRepoUrl(url);
+            if (made) {
+                // The row is there, only opening it failed.
+                await appStore.project.selectProject(made.id);
+            } else {
+                // Make it first, so a refused name or a failed creation leaves no project behind.
+                // Safe to repeat: a repository that is already there is opened as it is.
+                await session.select_managed_project(url, null, true);
+                await appStore.project.create(name, "", url);
+            }
+            this.unfinished = null;
+            this.newName = "";
+        } catch (e: any) {
+            this.createError = e?.message ?? String(e);
+        } finally {
+            this.openingProjectId = null;
+            this.creating = false;
+        }
+    }
+
+    // Changes when the list of addresses to ask about does.
+    get managedUrls(): string {
+        return this.projects.map(p => p.repo_url).filter(Boolean).sort().join("\n");
     }
 
     onFileBrowserSelect(path: string | null, isDir: boolean) {

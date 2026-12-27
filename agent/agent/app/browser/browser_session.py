@@ -475,12 +475,18 @@ class BrowserSession(Observable):
     @cli_exposed
     def get_console_log(self) -> list[dict]:
         """Buffered console log, whether or not devtools are open."""
+        infra = self._manager.get(self.id)
+        if infra is not None:
+            self._sync_logs(infra)
         return list(self._console_buffer)
 
     @ui_exposed
     @cli_exposed
     def get_network_log(self) -> list[dict]:
         """Buffered network log, whether or not devtools are open."""
+        infra = self._manager.get(self.id)
+        if infra is not None:
+            self._sync_logs(infra)
         return list(self._network_buffer)
 
     @ui_exposed
@@ -502,11 +508,19 @@ class BrowserSession(Observable):
             return {"result": None, "error": "no CDP connection"}
         infra.console_log.append({"type": "console_entry", "level": "log",
                                    "text": f"> {expression}", "timestamp": time.time()})
+        infra.console_log_total += 1
+        if len(infra.console_log) > infra.console_log_limit:
+            trim = len(infra.console_log) - infra.console_log_limit
+            infra.console_log = infra.console_log[trim:]
         result = await infra.cdp_monitor.execute_js(expression)
         level = "error" if result.get("error") else "log"
         text = result.get("error") or str(result.get("result") or "undefined")
         infra.console_log.append({"type": "console_entry", "level": level,
                                    "text": f"< {text}", "timestamp": time.time()})
+        infra.console_log_total += 1
+        if len(infra.console_log) > infra.console_log_limit:
+            trim = len(infra.console_log) - infra.console_log_limit
+            infra.console_log = infra.console_log[trim:]
         return result
 
     @ui_exposed
@@ -517,6 +531,7 @@ class BrowserSession(Observable):
         infra = self._manager.get(self.id)
         if infra is not None:
             infra.console_log = []
+            infra.console_log_total = 0
         self._synced_console = 0
 
     @ui_exposed
@@ -527,6 +542,7 @@ class BrowserSession(Observable):
         infra = self._manager.get(self.id)
         if infra is not None:
             infra.network_log = []
+            infra.network_log_total = 0
         self._synced_network = 0
 
     # ── localhost attachment ─────────────────────────────────────────────────
@@ -623,32 +639,37 @@ class BrowserSession(Observable):
                 continue
             self._sync_stream(infra)
             self.css_cursor = infra.css_cursor
+            self._sync_logs(infra)
 
-            # Network: always buffer privately, expose publicly only when devtools open
-            new_net = len(infra.network_log)
-            if new_net > self._synced_network:
-                new_entries = list(infra.network_log[self._synced_network:])
-                self._synced_network = new_net
-                self._network_buffer.extend(new_entries)
-                if len(self._network_buffer) > _NETWORK_LOG_LIMIT:
-                    self._network_buffer = self._network_buffer[-_NETWORK_LOG_LIMIT:]
-                if self.devtools_open:
-                    self.network_log.extend(new_entries)
-                    if len(self.network_log) > _NETWORK_LOG_LIMIT:
-                        self.network_log = self.network_log[-_NETWORK_LOG_LIMIT:]
+    def _sync_logs(self, infra) -> None:
+        """Copy new console and network entries from the browser session into the buffers."""
+        # Network: always buffer privately, expose publicly only when devtools open
+        total_net = infra.network_log_total
+        if total_net > self._synced_network:
+            dropped = total_net - len(infra.network_log)
+            new_entries = list(infra.network_log[max(0, self._synced_network - dropped):])
+            self._synced_network = total_net
+            self._network_buffer.extend(new_entries)
+            if len(self._network_buffer) > _NETWORK_LOG_LIMIT:
+                self._network_buffer = self._network_buffer[-_NETWORK_LOG_LIMIT:]
+            if self.devtools_open:
+                self.network_log.extend(new_entries)
+                if len(self.network_log) > _NETWORK_LOG_LIMIT:
+                    self.network_log = self.network_log[-_NETWORK_LOG_LIMIT:]
 
-            # Console: always buffer privately, expose publicly only when devtools open
-            new_con = len(infra.console_log)
-            if new_con > self._synced_console:
-                new_entries = list(infra.console_log[self._synced_console:])
-                self._synced_console = new_con
-                self._console_buffer.extend(new_entries)
-                if len(self._console_buffer) > _CONSOLE_LOG_LIMIT:
-                    self._console_buffer = self._console_buffer[-_CONSOLE_LOG_LIMIT:]
-                if self.devtools_open:
-                    self.console_log.extend(new_entries)
-                    if len(self.console_log) > _CONSOLE_LOG_LIMIT:
-                        self.console_log = self.console_log[-_CONSOLE_LOG_LIMIT:]
+        # Console: always buffer privately, expose publicly only when devtools open
+        total_con = infra.console_log_total
+        if total_con > self._synced_console:
+            dropped = total_con - len(infra.console_log)
+            new_entries = list(infra.console_log[max(0, self._synced_console - dropped):])
+            self._synced_console = total_con
+            self._console_buffer.extend(new_entries)
+            if len(self._console_buffer) > _CONSOLE_LOG_LIMIT:
+                self._console_buffer = self._console_buffer[-_CONSOLE_LOG_LIMIT:]
+            if self.devtools_open:
+                self.console_log.extend(new_entries)
+                if len(self.console_log) > _CONSOLE_LOG_LIMIT:
+                    self.console_log = self.console_log[-_CONSOLE_LOG_LIMIT:]
 
     async def _small_loop(self) -> None:
         """The small video while it is watched, apart from the full one: only this loop starts and

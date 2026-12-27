@@ -51,6 +51,16 @@ function useClipboardText(enabled: boolean): string | null {
     return text;
 }
 
+// Two labels in one cell, so the button is as wide as the longer one whichever shows.
+function SwapLabel({ first, labels }: { first: boolean; labels: [string, string] }) {
+    return (
+        <span className="agent_auth_modal__swap">
+            <span className={first ? undefined : "agent_auth_modal__off"}>{labels[0]}</span>
+            <span className={first ? "agent_auth_modal__off" : undefined}>{labels[1]}</span>
+        </span>
+    );
+}
+
 // Interactive login for an agent: the harness's PTY (`auth_terminal`) attached to xterm, or the
 // streamed browser (`auth_browser`) showing the page the login tried to open.
 // Portaled with its own input component so Escape reaches the terminal (TUIs use it) instead of
@@ -184,7 +194,7 @@ export const AgentAuthModal = observer(function AgentAuthModal(props: { harness:
 
     return createPortal(
         <div className="activity_bar__dialog_overlay" data-input-component="agent-auth" data-input-focus="move">
-            <div className={"activity_bar__dialog agent_auth_modal" + (terminal || browser ? " agent_auth_modal--fullscreen" : "")}>
+            <div className="activity_bar__dialog agent_auth_modal">
                 <div className="agent_auth_modal__header">
                     <span className="activity_bar__dialog_title">{t("agents_auth_title").replace("{name}", name)}</span>
                     <span className={"agent_auth_modal__status" + (harness.status === "ready" && !running ? " agent_auth_modal__status--ok" : "")}>
@@ -192,36 +202,31 @@ export const AgentAuthModal = observer(function AgentAuthModal(props: { harness:
                         {status}
                     </span>
                 </div>
-                <div className={"agent_auth_modal__body" + (showBrowser ? " agent_auth_modal__body--browser" : "")}>
+                <div className="agent_auth_modal__body">
                     {terminal || browser ? body : <div className="agent_auth_modal__placeholder">{body}</div>}
                 </div>
-                <div className="activity_bar__dialog_actions">
+                {/* Every button keeps its slot through all states: one that doesn't apply is only hidden. */}
+                <div className="activity_bar__dialog_actions agent_auth_modal__actions">
                     <div className="agent_auth_modal__tools">
-                        {terminal && browser && (
-                            <Clickable onClick={() => setPreferTerminal(!preferTerminal)}>
-                                <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">
-                                    {showBrowser ? t("agents_auth_show_terminal") : t("agents_auth_show_browser")}
-                                </button>
-                            </Clickable>
-                        )}
-                        {terminal && !showBrowser && (
-                            <Clickable onClick={copyAll}>
-                                <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel agent_auth_modal__copy">
-                                    {copied ? t("agents_auth_copied") : t("agents_auth_copy")}
-                                </button>
-                            </Clickable>
-                        )}
-                        {running && (terminal || browser) && (
-                            <Clickable onClick={paste}>
-                                <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel agent_auth_modal__paste" disabled={isPasted} title={clip || undefined}>
-                                    {pasteLabel}
-                                </button>
-                            </Clickable>
-                        )}
+                        <Clickable onClick={() => setPreferTerminal(!preferTerminal)}>
+                            <button className={"activity_bar__dialog_btn activity_bar__dialog_btn--cancel" + (terminal && browser ? "" : " agent_auth_modal__off")}>
+                                <SwapLabel first={showBrowser} labels={[t("agents_auth_show_terminal"), t("agents_auth_show_browser")]} />
+                            </button>
+                        </Clickable>
+                        <Clickable onClick={copyAll}>
+                            <button className={"activity_bar__dialog_btn activity_bar__dialog_btn--cancel agent_auth_modal__copy" + (terminal && !showBrowser ? "" : " agent_auth_modal__off")}>
+                                <SwapLabel first={copied} labels={[t("agents_auth_copied"), t("agents_auth_copy")]} />
+                            </button>
+                        </Clickable>
+                        <Clickable onClick={paste}>
+                            <button className={"activity_bar__dialog_btn activity_bar__dialog_btn--cancel agent_auth_modal__paste" + (running && (terminal || browser) ? "" : " agent_auth_modal__off")} disabled={isPasted} title={clip || undefined}>
+                                {pasteLabel}
+                            </button>
+                        </Clickable>
                     </div>
                     <Clickable onClick={onClose}>
                         <button className={"activity_bar__dialog_btn " + (running ? "activity_bar__dialog_btn--cancel" : "activity_bar__dialog_btn--create")}>
-                            {running ? t("agents_auth_cancel") : t("agents_auth_close")}
+                            <SwapLabel first={running} labels={[t("agents_auth_cancel"), t("agents_auth_close")]} />
                         </button>
                     </Clickable>
                 </div>

@@ -48,6 +48,8 @@ export interface ScrollInputEvent {
     position: Point;
     startTarget: Element | null;
     source: 'touch' | 'touchpad' | 'wheel';
+    // Keys held, on wheel-derived events only.
+    modifiers?: InputModifiers;
     // Present on synthetic post-lift events emitted by the inertia loop.
     inertia?: true;
 }

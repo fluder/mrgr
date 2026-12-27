@@ -53,6 +53,8 @@ _WIP_PREFIX = "mrgr-wip-"
 # Set while a session has no folder but kept its work not committed (session.remove(
 # keep_work=True)): that working-copy commit, made the working copy again by provision().
 _KEPT_PREFIX = "mrgr-kept-"
+# Bookmarks that are not branches of the user.
+_OWN_PREFIXES = (_INDEX_PREFIX, _BASE_PREFIX, _LEGACY_HANDED_PREFIX, _WIP_PREFIX, _KEPT_PREFIX)
 
 def _slug(branch: str) -> str:
     return git_branch_slug(branch)

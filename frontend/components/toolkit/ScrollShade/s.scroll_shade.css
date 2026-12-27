@@ -1,0 +1,9 @@
+/* For a box that scrolls inside itself: a shade on its bottom edge says that the content goes on, the second
+   layer covers it once the end is in view. The box sets --scroll-shade-bg to its own background colour. */
+.scroll_shade {
+    overflow-y: auto;
+    background:
+        linear-gradient(var(--scroll-shade-bg), var(--scroll-shade-bg)) bottom / 100% 0.75rem no-repeat local,
+        linear-gradient(transparent, rgba(0, 0, 0, 0.45)) bottom / 100% 0.75rem no-repeat scroll,
+        var(--scroll-shade-bg);
+}

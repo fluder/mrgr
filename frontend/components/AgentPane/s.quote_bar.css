@@ -23,9 +23,12 @@
     transform: scale(1.5);
 }
 
-/* The text under a dragged dot must be what the pointer finds */
+/* The text under the pointer must be what it finds: not a dragged dot, and no dot while the button is held anywhere
+   else in the chat (a selection being made, the other dot being dragged) */
 .selection_menu__dot--dragging,
-.selection_menu__dot--dragging::after {
+.selection_menu__dot--dragging::after,
+:active > .selection_menu__dot:not(:active),
+:active > .selection_menu__dot:not(:active)::after {
     pointer-events: none;
 }
 

@@ -406,3 +406,25 @@
     flex: 1;
     min-width: 0;
 }
+
+/* Longer than the SSH key label: wraps on a narrow screen instead of pushing the button out */
+.dashboard_section__create_reason {
+    flex: 1;
+    min-width: 0;
+    /* Centers the first line on the button */
+    padding: 0.6rem 0;
+}
+
+/* A long error grows downwards, Create stays where it is */
+.dashboard_section__create_row {
+    align-items: flex-start;
+}
+
+.dashboard_section__create_reason--error {
+    color: var(--color-error);
+    word-break: break-word;
+}
+
+.dashboard_section__create_reason--idle {
+    visibility: hidden;
+}

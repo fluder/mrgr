@@ -17,7 +17,7 @@ export class ApiServerError extends ApiError {
 }
 
 
-export async function performApiRequest(url: string, method: string, body?: any, headers?: any) {
+export async function performApiRequest(url: string, method: string, body?: any, headers?: any, options?: RequestInit) {
     let actualHeaders = {
         ...(headers || {}),
         "Content-Type": "application/json"
@@ -25,6 +25,7 @@ export async function performApiRequest(url: string, method: string, body?: any,
     let response, responseData;
     try {
         response = await fetch(url, {
+            ...options,
             method: method,
             body: body !== undefined ? JSON.stringify(body) : undefined,
             headers: actualHeaders

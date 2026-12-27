@@ -1,0 +1,37 @@
+.follow_scroller {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+}
+
+/* The component shows its own scrollbars, the native ones are hidden. */
+.follow_scroller__viewport {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    overscroll-behavior: none;
+    overflow-anchor: none;
+    scrollbar-width: none;
+}
+
+.follow_scroller__viewport::-webkit-scrollbar {
+    display: none;
+}
+
+.follow_scroller__spacer {
+    width: 100%;
+    height: 100%;
+}
+
+/* clip, not hidden: this box must never be scrollable itself. */
+.follow_scroller__sticky {
+    position: sticky;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: clip;
+}

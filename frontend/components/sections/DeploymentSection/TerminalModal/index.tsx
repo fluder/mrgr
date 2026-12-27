@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { appStore } from "@/app_store";
 import { VirtualKeyboard } from "@/components/toolkit/VirtualKeyboard";
+import { useKeyboardOverlap } from "@/components/toolkit/VirtualKeyboard/overlay";
 import { isTouchDevice } from "@/utils/device";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import type { TerminalSessionStore } from "@/app_store/agent/TerminalSession.generated";
@@ -30,6 +31,8 @@ interface Props {
 export const TerminalModal = observer(function TerminalModal({ sessionId, isNew, isOpen, label, onClose, session, embedded, termRef }: Props) {
     const xtermRef = useRef<HTMLDivElement>(null);
     const vkbSpacerRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    useKeyboardOverlap(contentRef);  // keeps the @ button above the on-screen keyboard
     const sendInputRef = useRef<((data: string) => void) | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
     const [vkbVisible, setVkbVisible] = useState(false);
@@ -80,6 +83,8 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             const vkbEl = document.querySelector(".vkb");
             if (vkbEl && vkbEl.contains(e.target as Node)) return;
             if (xtermRef.current && xtermRef.current.contains(e.target as Node)) return;
+            // @ acts on the terminal: its tap keeps the keyboard, as over the editors.
+            if ((e.target as Element).closest(".vkb_float_btn")) return;
             setVkbVisible(false);
         };
         document.addEventListener("pointerdown", handler, { capture: true });
@@ -325,7 +330,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
 
     const contextFloatBtn = embedded ? null : (
         <button
-            className={"terminal_modal__context_btn" + (isInContext ? " terminal_modal__context_btn--active" : "")}
+            className={"vkb_float_btn terminal_modal__context_btn" + (isInContext ? " terminal_modal__context_btn--active" : "")}
             onClick={toggleTerminalContext}
             title={isInContext ? "Remove from agent context" : "Add to agent context"}
         >@</button>
@@ -370,7 +375,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
                         <button className="terminal_modal__btn terminal_modal__btn--label" title="Close" onClick={onClose}>✕</button>
                     )}
                 </div>
-                <div className="terminal_modal__content">
+                <div ref={contentRef} className="terminal_modal__content">
                     <div ref={xtermRef} className="terminal_modal__xterm" />
                     <div ref={vkbSpacerRef} />
                     {contextFloatBtn}

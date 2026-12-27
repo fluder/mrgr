@@ -57,6 +57,7 @@ You are the doer of {{ member.name }}{% if member.role %} ({{ member.role }}){% 
 {% if not generic %}
 - `mrgr task show {{ task.id }}` shows the task's comments and handed-in changes, and the files of its description and comments (`attachment:<id>` in their text) with the path of a read-only copy in `inbox/<key>/` of this folder (never handed in); it also prints the tokens spent on the task (cached / non-cached), per work item; `--versions` lists the description's versions, `--version=<n>` prints an earlier one.
 - `mrgr task diff {{ task.id }}` reads the task's handed-in changes (files with lines added / removed, then the net diff; `--change=<c>` one change, `<path>…` only these; also for another task of the project; work not handed in is not in it). To check a change before QA or delivery: `--stat` first, then by path.
+- `mrgr workspace diff` shows the user's saved uncommitted edits in the project workspace.
 {% endif %}
 {% if task.description %}
 

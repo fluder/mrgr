@@ -6,6 +6,7 @@ import { TextInput } from "@/components/toolkit/TextInput";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { useUnsavedChanges } from "@/components/toolkit/UnsavedGuard";
 import { t } from "@/i18n";
+import { addKeyBlock } from "@/app_store/ssh_key_options";
 
 // Private keys are often extensionless (id_rsa, id_ed25519), so the leading
 // bare-name hints keep those visible alongside the common encoded formats.
@@ -100,6 +101,8 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
     const [name, setName] = React.useState("");
     const [privateKey, setPrivateKey] = React.useState("");
     const [publicKey, setPublicKey] = React.useState("");
+    const [addError, setAddError] = React.useState<string | null>(null);
+    const addBlock = addKeyBlock(!!catalog, privateKey);
     useUnsavedChanges(isAdding && !!(name || privateKey || publicKey));
 
     const resetForm = () => {
@@ -107,19 +110,40 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
         setPrivateKey("");
         setPublicKey("");
         setIsAdding(false);
+        setAddError(null);
     };
 
     const addKey = async () => {
         if (!catalog || !privateKey.trim()) return;
-        await catalog.add_key(name, privateKey, publicKey);
+        setAddError(null);
+        try {
+            await catalog.add_key(name, privateKey, publicKey);
+        } catch (e: any) {
+            // The form stays as typed.
+            setAddError(e?.message || String(e));
+            return;
+        }
         resetForm();
     };
 
     const removeKey = async () => {
         if (!catalog || !confirmRemove) return;
         await catalog.remove_key(confirmRemove.id);
-        setConfirmRemove(null);
+        closeRemove();
     };
+
+    const askRemove = (id: string, keyName: string) => {
+        setConfirmRemove({ id, name: keyName });
+        void appStore.managedRemotes.findKeyUse(id);
+    };
+
+    const closeRemove = () => {
+        setConfirmRemove(null);
+        appStore.managedRemotes.clearKeyUse();
+    };
+
+    const keyUse = appStore.managedRemotes.keyUse;
+    const checkingUse = !keyUse || (keyUse.projects === null && !keyUse.failed);
 
     return (
         <>
@@ -147,7 +171,7 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
                                             </button>
                                         </Clickable>
                                     )}
-                                    <Clickable onClick={() => setConfirmRemove({ id: key.id, name: key.name.trim() || key.id })}>
+                                    <Clickable onClick={() => askRemove(key.id, key.name.trim() || key.id)}>
                                         <button className="activity_bar__ssh_key_remove">{t("ssh_keys_remove")}</button>
                                     </Clickable>
                                 </div>
@@ -173,7 +197,7 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
                     <div className="activity_bar__ssh_form_header">{t("ssh_keys_new_title")}</div>
                     <div className="activity_bar__settings_section">
                         <div className="activity_bar__settings_section_title">{t("ssh_keys_name_label")}</div>
-                        <TextInput value={name} placeholder={t("ssh_keys_name_placeholder")} onChange={setName} />
+                        <TextInput value={name} placeholder={t("ssh_keys_name_placeholder")} onChange={v => { setName(v); setAddError(null); }} />
                     </div>
                     <KeyField
                         label={t("ssh_keys_private_label")}
@@ -189,7 +213,11 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
                         value={publicKey}
                         onChange={setPublicKey}
                     />
-                    <div className="activity_bar__dialog_actions">
+                    <div className="activity_bar__dialog_actions activity_bar__ssh_add_actions">
+                        {/* Beside the buttons, which stay at the top: a longer text only grows downwards. */}
+                        <span className={`activity_bar__ssh_add_note${addError ? " activity_bar__ssh_add_note--error" : ""}`}>
+                            {addError ?? addBlock}
+                        </span>
                         <Clickable onClick={resetForm}>
                             <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">
                                 {t("ssh_keys_cancel")}
@@ -198,7 +226,7 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
                         <Clickable onClick={addKey}>
                             <button
                                 className="activity_bar__dialog_btn activity_bar__dialog_btn--create"
-                                disabled={!catalog || !privateKey.trim()}
+                                disabled={!!addBlock}
                             >
                                 {t("ssh_keys_add")}
                             </button>
@@ -213,9 +241,21 @@ export const SSHKeysSettings = observer(function SSHKeysSettings() {
                     message={t("ssh_keys_remove_confirm").replace("{name}", confirmRemove.name)}
                     confirmLabel={t("ssh_keys_remove")}
                     danger
+                    confirmDisabled={checkingUse}
                     onConfirm={removeKey}
-                    onCancel={() => setConfirmRemove(null)}
-                />
+                    onCancel={closeRemove}
+                >
+                    {/* Also the reason while Remove is disabled. */}
+                    {(checkingUse || keyUse?.failed || !!keyUse?.projects?.length) && (
+                        <p className="confirm_dialog__message activity_bar__ssh_key_use_line">
+                            {checkingUse
+                                ? t("ssh_keys_remove_checking")
+                                : keyUse?.failed
+                                    ? t("ssh_keys_remove_use_unknown")
+                                    : t("ssh_keys_remove_used_by").replace("{projects}", () => keyUse!.projects!.join(", "))}
+                        </p>
+                    )}
+                </ConfirmDialog>
             )}
         </>
     );

@@ -33,6 +33,9 @@ export const defaultBindings: Binding[] = [
     { condition: { eventType: 'key', chord: 'ctrl+3'        }, actionId: 'app:toggle-agent' },
     { condition: { eventType: 'key', chord: 'meta+3'        }, actionId: 'app:toggle-agent' },
 
+    // ── Tab rows (registered only while a tab is dragged) ────────────────────
+    { condition: { eventType: 'key', chord: 'escape'        }, actionId: 'tabs:cancel-drag', capture: true },
+
     // ── Replay debug (recorded accounts only; the action checks it) ──────────
     { condition: { eventType: 'key', chord: 'ctrl+]'        }, actionId: 'replay-debug:add-mark', capture: true },
     { condition: { eventType: 'key', chord: 'meta+]'        }, actionId: 'replay-debug:add-mark', capture: true },

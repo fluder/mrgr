@@ -263,6 +263,16 @@
     cursor: default;
 }
 
+/* Beside the open team list: the left padding (set by the pane) also clears the list's resize handle,
+   0.3125rem past its edge. A tight room takes it from the button's sides first, so the label stays one line. */
+.agent_pane__empty--beside {
+    padding-right: 0.3125rem;
+}
+
+.agent_pane__empty--beside .agent_pane__empty_btn {
+    padding-inline: clamp(0.5rem, calc(50% - 3rem), 1.375rem);
+}
+
 
 /* Last user prompt banner (shown when last user message is scrolled above viewport) */
 

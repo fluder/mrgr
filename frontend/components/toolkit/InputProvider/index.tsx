@@ -52,12 +52,13 @@ interface UseInputEventOptions {
 // Subscribe to specific input event types for the lifetime of the component.
 // The callback is typed to the requested event type(s) — no manual type guard needed.
 // Returning true from the handler calls preventDefault() + stopImmediatePropagation()
-// on the originating DOM event (only meaningful for wheel-derived scroll events).
-export function useInputEvent<T extends AnyInputEvent['type']>(type: T,   handler: (e: EventOfType<T>) => boolean | void, deps?: React.DependencyList, options?: UseInputEventOptions): void;
-export function useInputEvent<T extends AnyInputEvent['type']>(type: T[], handler: (e: EventOfType<T>) => boolean | void, deps?: React.DependencyList, options?: UseInputEventOptions): void;
+// on the originating DOM event, returning 'native' only stopImmediatePropagation(): the
+// browser then scrolls by itself (only meaningful for wheel-derived scroll events).
+export function useInputEvent<T extends AnyInputEvent['type']>(type: T,   handler: (e: EventOfType<T>) => boolean | 'native' | void, deps?: React.DependencyList, options?: UseInputEventOptions): void;
+export function useInputEvent<T extends AnyInputEvent['type']>(type: T[], handler: (e: EventOfType<T>) => boolean | 'native' | void, deps?: React.DependencyList, options?: UseInputEventOptions): void;
 export function useInputEvent<T extends AnyInputEvent['type']>(
     type: T | T[],
-    handler: (e: EventOfType<T>) => boolean | void,
+    handler: (e: EventOfType<T>) => boolean | 'native' | void,
     deps: React.DependencyList = [],
     options?: UseInputEventOptions,
 ): void {

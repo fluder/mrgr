@@ -355,6 +355,14 @@
     flex: none;
 }
 
+/* a long task name is cut before it pushes the message's buttons out of the row */
+.member_view__label > .member_view__task {
+    flex: 0 100 auto;
+    min-width: 2.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .member_view__time {
     margin-left: 0.5rem;
     font-weight: 400;
@@ -1097,12 +1105,6 @@
     .reaction_picker__emoji:hover {
         background: var(--color-bg);
     }
-}
-
-/* under the emojis: the message's other entry */
-.context_menu__option:has(> .reaction_picker) + .context_menu__option {
-    margin-top: 0.125rem;
-    border-top: 1px solid var(--color-border);
 }
 
 /* Knowledge change notice: one collapsed line (header + time), full text on click */

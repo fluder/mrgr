@@ -2,7 +2,7 @@
 
 Shared by every side of the ObservableRPC protocol (agent, backend) that
 speaks in terms of a `(msg_type, payload)` pair instead of raw envelopes --
-see `docs/observable-rpc-protocol.md` for the wire format this implements.
+see `ObservableRpcEnvelopeSchema` for the fields of each frame.
 """
 
 import json

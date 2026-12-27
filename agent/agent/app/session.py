@@ -7,7 +7,10 @@ from agent.shared.interfaces.project_container import IProjectContainer
 from agent.infra.engines.sandbox import get_local_sandbox_engine
 from .project import Project
 from .project_catalog import catalog
+from .repository.managed.managed_repository import ManagedRepository
+from agent.infra.engines.repository.jj.engine import JJManagedRepositoryEngine
 from agent.infra.engines.repository.detect import detect_repo_url
+from agent.infra.engines.repository.empty_project import empty_project_url
 from . import ssh_keys_catalog as ssh_keys_module
 from .ssh_keys_catalog import SSHKeysCatalog
 from .harness import HarnessCatalog, harness_catalog
@@ -81,11 +84,14 @@ class Session(ObservableRoot):
         return container
 
     @ui_exposed
-    async def select_managed_project(self, repo_url: str, ssh_key: Optional[str] = None) -> IProjectContainer:
+    async def select_managed_project(self, repo_url: str, ssh_key: Optional[str] = None,
+                                     create: bool = False) -> IProjectContainer:
         """Open (importing on first use) the managed repository for repo_url: a git URL
         or the absolute path of a local repository. ssh_key: name of a key in the SSH keys
-        catalog to import with (it stays the repository's key for fetch/push)."""
-        project = await catalog.for_managed_repo(path=None, repo_url=repo_url)
+        catalog to import with (it stays the repository's key for fetch/push).
+        create: make the empty project of an address from new_project_url(); one that is
+        already there is opened as it is. Without it a missing empty project raises."""
+        project = await catalog.for_managed_repo(path=None, repo_url=repo_url, create=create)
         container = await project.get_container(ssh_key=ssh_key)
         self.container = None
         self.project = None
@@ -94,11 +100,22 @@ class Session(ObservableRoot):
         return container
 
     @ui_exposed
+    async def managed_remotes(self, repo_urls: list[str]) -> dict[str, dict[str, Optional[str]]]:
+        """Per project (its repo_url): remote_url, the present address for display, and active_key, the
+        name of its key. The projects are not loaded; one without a repository here is left out."""
+        return await ManagedRepository.remotes(repo_urls, JJManagedRepositoryEngine())
+
+    @ui_exposed
     def managed_repo_url_for(self, path: str) -> str:
         """The URL to import a folder under the root folder as a managed repository:
         its origin remote if it has one, else the folder itself."""
         abs_path = os.path.join(self.root_sandbox.cwd, path)
         return detect_repo_url(abs_path) or abs_path
+
+    @ui_exposed
+    def new_project_url(self, name: str) -> str:
+        """The address for a new empty project of that name, to create with select_managed_project()."""
+        return empty_project_url(name)
 
     @ui_exposed
     async def close(self) -> None:

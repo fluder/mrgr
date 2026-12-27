@@ -28,6 +28,8 @@ export function useInertiaScroll(
     store: MonacoEditorStore,
     isTouch: boolean,
     isScrollbarDragRef: MutableRefObject<boolean>,
+    // The browser scrolls this editor itself (FollowScroller).
+    off: boolean,
 ) {
     const pendingRef = useRef({ dx: 0, dy: 0, dist: 0, rafId: null as number | null });
     // Set at gesture start; keeps the whole gesture (including post-lift inertia) suppressed.
@@ -131,6 +133,7 @@ export function useInertiaScroll(
     };
 
     useInputEvent('scroll', (e) => {
+        if (off) return;
         if (e.phase === 'start') {
             if (pendingRef.current.rafId !== null) {
                 cancelAnimationFrame(pendingRef.current.rafId);

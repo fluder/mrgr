@@ -41,7 +41,7 @@ In **Review**, switch to **Agent changes**. Handed-in work is grouped by session
 - **Land approved as** decides how approved work arrives: **Uncommitted** (edits in your working copy that you commit yourself) or **Commits** (one commit per change, with the agent's message and you as the author).
 - The **Actions** menu has **Refresh**, **Push**, **Pull** and **Reset**; ahead/behind counts show how far you are from the remote. The branch menu has **Switch Branch** and **Create New Branch**.
 
-With a [team](teams.md), delivered tasks arrive here the same way; what you reject goes back to the member that holds the task.
+With a team, delivered tasks arrive here the same way; what you reject goes back to the member that holds the task.
 
 ## Conflicts
 

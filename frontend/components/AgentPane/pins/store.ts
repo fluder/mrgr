@@ -9,6 +9,12 @@ export interface PinJump {
     n: number;
 }
 
+// `lost`: the number of a pinned message that can not be reached, which the line offers to unpin.
+export interface PinFailure {
+    text: string;
+    lost: number | null;
+}
+
 // The pins of the member chats as this page sees them: where each bar stands, the press on its way and the message
 // marked as reached. The pins themselves are the server's.
 export class PinsStore {
@@ -17,7 +23,7 @@ export class PinsStore {
     seeking: PinJump | null = null;  // the press whose message is being read from the history
     private history: ChatHistory<any> | null = null;  // that history
     private from = observable.map<string, number>();  // by member id: the number of the pin the bar was left at
-    private errors = observable.map<string, string>();
+    private errors = observable.map<string, PinFailure>();
 
     constructor() {
         makeAutoObservable<PinsStore, "history">(this, { jump: observable.ref, seeking: observable.ref, history: false });
@@ -46,10 +52,11 @@ export class PinsStore {
         if (this.seeking !== jump || reached === "there") return;
         runInAction(() => {
             this.jumped();
+            // "failed": a request was not answered, so nothing is known about the message
             this.errors.set(jump.memberId,
-                reached === "gone" ? t("team_pin_gone")
-                    : reached === "too_far" ? t("team_pin_too_far").replace("{n}", String(MAX_REACH_ROWS))
-                    : t("team_pin_load_failed"));
+                reached === "gone" ? { text: t("team_pin_gone"), lost: jump.n }
+                    : reached === "too_far" ? { text: t("team_pin_too_far").replace("{n}", String(MAX_REACH_ROWS)), lost: jump.n }
+                    : { text: t("team_pin_load_failed"), lost: null });
         });
     }
 
@@ -65,7 +72,7 @@ export class PinsStore {
         this.marked = id;
     }
 
-    errorOf(memberId: string): string | null {
+    errorOf(memberId: string): PinFailure | null {
         return this.errors.get(memberId) ?? null;
     }
 
@@ -76,11 +83,11 @@ export class PinsStore {
         try {
             await call();
         } catch (e: any) {
-            runInAction(() => { this.errors.set(memberId, e?.message ?? String(e)); });
+            runInAction(() => { this.errors.set(memberId, { text: e?.message ?? String(e), lost: null }); });
         }
     }
 
     refuse(memberId: string, message: string) {
-        this.errors.set(memberId, message);
+        this.errors.set(memberId, { text: message, lost: null });
     }
 }

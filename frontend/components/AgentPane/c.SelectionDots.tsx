@@ -109,7 +109,10 @@ export function SelectionDots(props: { root: HTMLElement; onOpen: (x: number, y:
         const hit = caretAt(x, y);
         if (!hit || !props.root.contains(hit.node) || !elementOf(hit.node)?.closest(".virtual_list__row")) return;
         if (hit.node === d.node && hit.offset === d.offset) return;   // never collapsed: the dots would go
+        const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
         selection.setBaseAndExtent(d.node, d.offset, hit.node, hit.offset);
+        // Sender and time lines are not selectable: a move that leaves no text is undone, the dots would go.
+        if (!selection.toString().trim()) selection.setBaseAndExtent(anchorNode!, anchorOffset, focusNode!, focusOffset);
     };
 
     const edgeSpeed = () => {

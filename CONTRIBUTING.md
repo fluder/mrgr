@@ -6,13 +6,11 @@ Thanks for your interest. mrgr is alpha software built by one maintainer, so exp
 
 | Folder | What it is |
 |---|---|
-| `agent/` | The agent: Python service that runs coding agents (ACP), jails, terminals, the live browser, repositories and deployments. Also the `mrgr` CLI. |
+| `agent/` | The agent: Python service that runs coding agents ([ACP](docs/agents.md)), [jails](docs/security.md#sandboxes-jails), terminals, the live browser, repositories and deployments. Also the `mrgr` CLI. |
 | `backend/` | FastAPI backend: accounts, projects, the relay between browsers and agents, the SSE stream. |
 | `frontend/` | Web app (React 17, MobX, TypeScript, webpack). |
 | `notifications/` | Push notification service. |
 | `_lib/` | Shared Python libraries (`common`, `api_interface`, `entity_stream`), built into the `mrgr_lib` base image. |
-
-More detail: [docs/structure.md](docs/structure.md).
 
 ## Dev setup
 
@@ -39,8 +37,6 @@ PYTHONPATH=$PWD/../agent MRGR_LOCAL_STORAGE_FOLDER=$(mktemp -d) npm run codegen
 - Output: `frontend/app_store/agent/*.generated.ts` (stores) and `frontend/app_store/errors/` (errors).
 - **`PYTHONPATH` gotcha:** `mrgr-codegen` (installed with the agent package, `pip install -e agent`) imports the `agent` package. Without `PYTHONPATH` pointing at your checkout it may pick up another installed copy of `agent` and silently generate stores from old code.
 - `MRGR_LOCAL_STORAGE_FOLDER` keeps the import from writing into your real data folder.
-
-How the models map to TypeScript: [docs/app-model-frontend-integration.md](docs/app-model-frontend-integration.md).
 
 ## Code style
 

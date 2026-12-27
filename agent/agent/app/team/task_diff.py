@@ -42,22 +42,24 @@ def lay_out(files: list[tuple[list[tuple], str]], limit: int, stat: bool) -> dic
     for entries, text in files:
         lines = [_cut(line) for line in text.rstrip("\n").split("\n")]
         binary = _is_binary(lines)
+        too_large = _is_too_large(lines)
         shown = 0
-        while not (binary or stat) and shown < min(len(lines), left) and len(lines[shown]) < chars:
+        while not (binary or too_large or stat) and shown < min(len(lines), left) and len(lines[shown]) < chars:
             chars -= len(lines[shown]) + 1
             shown += 1
         out += lines[:shown]
         if 0 < shown < len(lines):
             out.append(f"[... cut here: {shown} of {len(lines)} lines of this file shown]")
-        left = left - shown if shown == len(lines) or binary or stat else 0
-        if shown < len(lines) and not binary:
+        left = left - shown if shown == len(lines) or binary or too_large or stat else 0
+        if shown < len(lines) and not binary and not too_large:
             need = _list_chars(entries) + _ROW_CHARS + sum(len(line) + 1 for line in lines)
             left_out = {"files": left_out["files"] + 1, "lines": left_out["lines"] + len(lines) - shown,
                         "limit": max(left_out["limit"], len(lines) + len(entries), -(-need // _CHARS_PER_LINE))}
         for i, (kind, path, added, removed) in enumerate(entries):
             last = i == len(entries) - 1  # a rename: its old path, then its new one with the diff
             rows.append({"type": kind.value[0].upper(), "path": path, "added": added, "removed": removed,
-                         "binary": binary, "lines": len(lines) if last and not binary else 0,
+                         "binary": binary, "too_large": too_large,
+                         "lines": len(lines) if last and not binary and not too_large else 0,
                          "shown": shown if last else 0})
     listed, chars = 0, limit * _CHARS_PER_LINE
     for row in rows[:limit]:
@@ -83,3 +85,7 @@ def _is_binary(lines: list[str]) -> bool:
         if line.startswith(("Binary files ", "GIT binary patch")):
             return True
     return False
+
+
+def _is_too_large(lines: list[str]) -> bool:
+    return any(line.startswith("Too large to compare") for line in lines)

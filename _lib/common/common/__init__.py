@@ -18,13 +18,16 @@ from .observable import (
 )
 
 
-_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s]+@")
+
+
+_URL_SECRET = re.compile(r"(?i)([?&][\w-]*(?:token|key|secret|passw|auth)[\w-]*=)[^&\s'\"]+")
 
 
 def mask_url_credentials(text: str) -> str:
     """text with the user info of every URL in it masked: 'https://user:token@host/x' ->
-    'https://***@host/x' (for logs, trace attributes and error texts)."""
-    return _URL_USERINFO.sub(r"\1***@", text) if "://" in text else text
+    'https://***@host/x', and '?token=...' as '?token=***' (for logs, trace attributes and error texts)."""
+    return _URL_SECRET.sub(r"\1***", _URL_USERINFO.sub(r"\1***@", text)) if "://" in text else text
 
 
 def brief_value(value: Any, max_val: int = 80, *, size_only: bool = False) -> Any:
@@ -42,14 +45,14 @@ def brief_value(value: Any, max_val: int = 80, *, size_only: bool = False) -> An
     return f"<{type(value).__name__}>"
 
 
-_SECRET_NAME = re.compile(r"token|passw|secret|private_key|cookie|^auth|_auth|credential|api_key", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"token|passw|secret|private_key|cookie|^auth|_auth|credential|api_key|^remote_url$", re.IGNORECASE)
 
 
 def brief_args(args: "list[tuple[str, Any]]") -> "dict[str, Any]":
     """brief_value of a call's arguments (name, value), in call order. Only the first string
     argument (a path, id or name) is shown; later strings may be contents (write_file) or
     secrets and are shown by size only. An argument whose name looks secret (token, password,
-    secret, private_key, cookie, auth...) is shown by size only in any position."""
+    secret, private_key, cookie, auth, remote_url...) is shown by size only in any position."""
     out: dict[str, Any] = {}
     seen_str = False
     for name, value in args:

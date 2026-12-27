@@ -20,6 +20,7 @@ export interface ManagedRepositorySessionData {
     branches: string[];
     active_key: string | null;
     url: string;
+    remote_url: string | null;
     engine: string;
 }
 
@@ -31,6 +32,7 @@ export class ManagedRepositorySessionStore {
     branches: string[];
     active_key: string | null;
     url: string;
+    remote_url: string | null;
     engine: string;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -44,6 +46,7 @@ export class ManagedRepositorySessionStore {
         this.branches = wrapEntity(data.branches, transport, [...chainPath, "branches"]);
         this.active_key = wrapEntity(data.active_key, transport, [...chainPath, "active_key"]) ?? null;
         this.url = wrapEntity(data.url, transport, [...chainPath, "url"]);
+        this.remote_url = wrapEntity(data.remote_url, transport, [...chainPath, "remote_url"]) ?? null;
         this.engine = wrapEntity(data.engine, transport, [...chainPath, "engine"]);
         makeObservable(this, {
             sandbox: observable,
@@ -52,6 +55,7 @@ export class ManagedRepositorySessionStore {
             branches: observable,
             active_key: observable,
             url: observable,
+            remote_url: observable,
             engine: observable,
         });
     }
@@ -62,6 +66,14 @@ export class ManagedRepositorySessionStore {
 
     async use_key(name: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "use_key", [name], {});
+    }
+
+    async set_remote(remote_url: any, key: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "set_remote", [remote_url, key], {});
+    }
+
+    async remove_remote(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "remove_remote", [], {});
     }
 
     async select_branch(branch: any): Promise<any> {

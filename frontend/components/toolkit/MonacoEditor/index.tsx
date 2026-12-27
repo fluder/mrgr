@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as monaco from 'monaco-editor';
 import { container } from '@/utils/mobx';
 import { setupMonacoThemeSync } from './theme';
@@ -20,6 +20,8 @@ import { useMonacoSync } from './hooks/useMonacoSync';
 import { useConflictLens } from './hooks/useConflictLens';
 import { useConflictNavigator } from './hooks/useConflictNavigator';
 import { TouchSelection } from './c.TouchSelection';
+import { FollowScroller, FollowAdapter } from '@/components/toolkit/FollowScroller';
+import { monacoScrollAdapter } from './scrollAdapter';
 import './s.monaco_editor.css';
 
 const IS_TOUCH = isTouchDevice();
@@ -109,7 +111,14 @@ export const MonacoEditor = container((props: {
 
     useEditorSetup(containerRef, store, viewStateKeyRef, scrollSyncKeyRef);
     useResizeObserver(containerRef, wrapperRef, store);
-    useInertiaScroll(IS_TOUCH ? overlayRef : containerRef, store, IS_TOUCH, isScrollbarDragRef);
+    // With a mouse or touchpad the browser scrolls the code editor; touch devices and the diff scroll by our own code.
+    const nativeScroll = !IS_TOUCH && !store.diff;
+    const [scrollAdapter, setScrollAdapter] = useState<FollowAdapter | null>(null);
+    useEffect(() => {
+        // Declared after useEditorSetup, so the editor exists.
+        if (nativeScroll) setScrollAdapter(monacoScrollAdapter(store.editor as monaco.editor.IStandaloneCodeEditor));
+    }, []);
+    useInertiaScroll(IS_TOUCH ? overlayRef : containerRef, store, IS_TOUCH, isScrollbarDragRef, nativeScroll);
     useScrollbarDrag(overlayRef, containerRef, store, IS_TOUCH, isScrollbarDragRef);
     useTapToCursor(overlayRef, store, IS_TOUCH);
     usePinchZoom(overlayRef, wrapperRef, store);
@@ -134,6 +143,8 @@ export const MonacoEditor = container((props: {
         }
     }, []);
 
+    const editorHost = <div ref={containerRef} className={`monaco_editor${store.disableSelection ? ' monaco_editor--no_select' : ''}`} />;
+
     return (
         <>
             <div ref={wrapperRef} className={`monaco_editor_wrapper ${SWIPE_GUARD_CLASS}${IS_TOUCH ? ' monaco_editor_wrapper--touch' : ''}`} style={store.hidden ? { opacity: 0, pointerEvents: 'none' } : undefined}>
@@ -149,7 +160,7 @@ export const MonacoEditor = container((props: {
                         ))}
                     </div>
                 )}
-                <div ref={containerRef} className={`monaco_editor${store.disableSelection ? ' monaco_editor--no_select' : ''}`} />
+                {nativeScroll ? <FollowScroller adapter={scrollAdapter}>{editorHost}</FollowScroller> : editorHost}
                 {IS_TOUCH && <div ref={overlayRef} className="monaco_input_overlay" data-suppress-tap-click onContextMenu={e => e.preventDefault()} />}
                 {IS_TOUCH && <div ref={vkbSpacerRef} />}
                 {IS_TOUCH && <TouchSelection store={store} wrapperRef={wrapperRef} overlayRef={overlayRef} isScrollbarDragRef={isScrollbarDragRef} />}

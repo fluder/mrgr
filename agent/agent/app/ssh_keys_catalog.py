@@ -44,7 +44,6 @@ class SSHKey(Observable):
         super().__init__(id=name, name=name, public_key=public_key, private_key=PRIVATE_KEY_MASK)
         self._private_key = private_key
 
-    @ui_exposed
     def get_private_key(self) -> str:
         return self._private_key
 
@@ -66,7 +65,6 @@ class SSHKeysCatalog(ObservableRoot):
         await catalog._restore()
         return catalog
 
-    @ui_exposed
     async def get_key_path(self, name: str) -> str:
         """Return the on-disk path of the private key named `name`."""
         if name not in self.keys:
@@ -82,8 +80,17 @@ class SSHKeysCatalog(ObservableRoot):
         # ssh refuses keys without a trailing LF ("error in libcrypto"); normalize CRLF too.
         private_key = private_key.replace("\r\n", "\n").rstrip("\n") + "\n"
         key = SSHKey(name=name, private_key=private_key, public_key=public_key)
+        # Also a file that could not be read at the start: it is not overwritten.
+        stored = await self._stored_names()
+        if name in self.keys or name in stored:
+            raise ValueError(f"A key named “{name}” already exists. Choose another name.")
         self.keys = {**self.keys, name: key}
-        await self._persist(key)
+        try:
+            await self._persist(key)
+        except Exception as e:
+            logger.warning("Failed to persist ssh key %s", name, exc_info=True)
+            await self.remove_key(name)
+            raise RuntimeError(f"The key could not be saved: {getattr(e, 'strerror', None) or e}") from None
         return key
 
     @ui_exposed
@@ -94,6 +101,12 @@ class SSHKeysCatalog(ObservableRoot):
                 await self._storage_session.remove_file(path)
             except Exception:
                 logger.debug("No ssh key file to delete %s", path, exc_info=True)
+
+    async def _stored_names(self) -> set[str]:
+        try:
+            return {e["path"] for e in await self._storage_session.list_dir("")}
+        except FileNotFoundError:  # nothing stored yet
+            return set()
 
     async def _restore(self) -> None:
         try:
@@ -121,14 +134,11 @@ class SSHKeysCatalog(ObservableRoot):
         self.keys = restored
 
     async def _persist(self, key: SSHKey) -> None:
-        try:
-            # Private half under the bare name, public half under <name>.pub.
-            await self._storage_session.write_file(key.name, key.get_private_key())
-            await self._storage_session.write_file(key.name + PUBLIC_SUFFIX, key.public_key)
-            # ssh refuses private keys that are group/world-readable.
-            await self._restrict_key_perms(await self.get_key_path(key.name))
-        except Exception:
-            logger.warning("Failed to persist ssh key %s", key.name, exc_info=True)
+        # Private half under the bare name, public half under <name>.pub.
+        await self._storage_session.write_file(key.name, key.get_private_key())
+        await self._storage_session.write_file(key.name + PUBLIC_SUFFIX, key.public_key)
+        # ssh refuses private keys that are group/world-readable.
+        await self._restrict_key_perms(await self.get_key_path(key.name))
 
     @staticmethod
     async def _restrict_key_perms(sys_path: str) -> None:

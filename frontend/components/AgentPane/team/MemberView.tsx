@@ -22,7 +22,7 @@ import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
 import { ContextUsage } from "../c.ContextUsage";
 import { ContextChips, SentContext } from "../c.ContextChips";
 import { SelectionMenu } from "../c.SelectionMenu";
-import { QuoteBar, QuoteBlock } from "../quote";
+import { QuoteBar, QuoteBlock, QuoteButton } from "../quote";
 import { ChatQuestion, MemberWaiting, QuestionActions } from "./c.Questions";
 import { joinDraft, trimQuote } from "../quote/text";
 import { MemberKnowledge } from "./MemberKnowledge";
@@ -32,11 +32,10 @@ import { MoreLines } from "./c.MoreLines";
 import { isFolded, useLineGroups } from "./lineGroups";
 import { ActivityRing } from "../c.ActivityRing";
 import { t } from "@/i18n";
-import { ReactButton, ReactionPicker, ReactionRow } from "./c.Reactions";
+import { emojisOnContextMenu, ReactButton, ReactionPicker, ReactionRow } from "./c.Reactions";
 import { REACTION_USER, ReactionsStore } from "./reactions";
 import { projectName } from "./usage";
-import { isPinned, MemberPins, pinAction } from "./c.Pins";
-import { PinnedMark } from "../pins";
+import { MemberPinError, MemberPins, MessagePinButton } from "./c.Pins";
 import "./s.team.css";
 import { AgentTools } from "../tools";
 
@@ -92,11 +91,13 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
         el.scrollTop = el.scrollHeight;
     }, [cursorRequest]);
     const setQuotes = (quotes: string[]) => store.changeMemberDraft(id, store.quotedDraft(quoteKey, quotes, parts.text));
+    // Reads the draft when asked: a message row may hold this from an earlier render.
     const quote = (selected: string) => {
         const added = trimQuote(selected);
-        if (locked || !added) return;
-        setQuotes([...parts.quotes, added]);
-        setCursorRequest({ pos: parts.text.length });
+        if (store.memberView(id) !== "chat" || !member.on || !added) return;
+        const now = store.draftParts(quoteKey, store.memberDraft(id));
+        store.changeMemberDraft(id, store.quotedDraft(quoteKey, [...now.quotes, added], now.text));
+        setCursorRequest({ pos: now.text.length });
     };
     const reply = store.team ? store.questions.replyOf(store.team, id) : null;
     const questionActions: QuestionActions = {
@@ -143,7 +144,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
                  onAnimationEnd={e => { if (e.animationName === "pin_mark") store.pins.mark(null); }}>
                 {view === "chat" && <MemberPins store={store} member={member} />}
                 <div className="agent_pane__timeline_wrap">
-                    {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} actions={questionActions} />
+                    {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} actions={questionActions} onQuote={quote} />
                         : view === "knowledge" ? <MemberKnowledge store={store} member={member} />
                         : view === "doer" ? <MemberDoer store={store} member={member} item={doerItem} session={session} />
                         : <MemberActivity store={store} member={member} session={session} empty={t("team_no_session").replace("{name}", member.name)} testId="member-talker" />}
@@ -180,7 +181,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
                 </div>
                 {member.error && <div className="member_view__status member_view__status--error">{member.error}</div>}
                 {error && <div className="member_view__status member_view__status--error">{error}</div>}
-                {view === "chat" && store.pins.errorOf(id) && <div className="member_view__status member_view__status--error">{store.pins.errorOf(id)}</div>}
+                {view === "chat" && <MemberPinError store={store} member={member} />}
                 {member.last_rotation && <div className="member_view__status">{t("team_rotated_at").replace("{time}", timeOf(member.last_rotation))}</div>}
                 {view === "chat" && !member.on && (
                     <div className="member_view__status">{t("team_member_off").replace("{name}", member.name)}</div>
@@ -212,7 +213,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
 });
 
 // Your direct messages with the member (and those of Telegram people and linked projects, read-only), as timeline rows.
-const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.RefObject<VirtualListHandle>; actions: QuestionActions }) {
+const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; member: ProjectMemberStore; listRef: React.RefObject<VirtualListHandle>; actions: QuestionActions; onQuote: (text: string) => void }) {
     const { store, member } = props;
     const team = store.team!;
     const id = member.member_id;
@@ -308,8 +309,9 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
                 )}
                 <span className="member_view__time">{timeOf(m.at)}</span>
                 <ReactionRow store={reactions} message={m} nameOf={nameOf} readOnly={older} />
-                {(!older || m.n !== null) && <ReactButton store={reactions} msgId={m.id} action={() => pinAction(store, member, m)} actionOnly={older} />}
-                {isPinned(member, m.id) && <PinnedMark />}
+                {!older && <ReactButton store={reactions} msgId={m.id} />}
+                {member.on && m.text && <QuoteButton onPress={() => props.onQuote(m.text)} />}
+                <MessagePinButton store={store} member={member} message={m} />
                 {mine && m.state === "queued" && <span className="member_view__queued">{t("team_queued")}</span>}
                 {toProject && m.state === "held" && <span className="member_view__paused">{t("team_held")}</span>}
                 {m.state === "dropped" && <span className="member_view__paused">{t("team_not_delivered")}</span>}
@@ -323,6 +325,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         const quoted = answer_to && (messages[before]?.id !== answer_to.id || messages[before].text !== answer_to.text) ? answer_to : null;
         const row = (
             <TimelineRow index={index} kind={mine ? "user" : system ? "result" : "assistant"} label={label}
+                         onContextMenu={older ? undefined : emojisOnContextMenu(reactions, m.id)}
                          className={store.pins.marked === m.id ? `${outside.className ?? ""} agent_pane__item--pin_mark`.trim() : outside.className}>
                 {quoted && <div className="agent_pane__item_content"><QuoteBlock question text={quoted.text} /></div>}
                 {question ? <ChatQuestion store={store} member={member} message={m} actions={props.actions} />

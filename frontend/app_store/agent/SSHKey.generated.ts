@@ -45,10 +45,6 @@ export class SSHKeyStore {
     applyPatch(op: JsonPatchOp): void {
         applyJsonPatch(this, op);
     }
-
-    async get_private_key(): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "get_private_key", [], {});
-    }
 }
 
 registerEntity("SSHKey", SSHKeyStore);

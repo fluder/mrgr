@@ -107,17 +107,18 @@ export class BranchSelectStore {
         return undefined;
     }
 
+    // Without a remote there is nothing to be ahead of or behind: the agent still counts.
     get ahead(): number {
         const c = this.container;
         if (c instanceof PhysicalRepositoryStore) return c.workspace?.ahead ?? 0;
-        if (c instanceof ManagedRepositorySessionStore) return c.workspace?.ahead ?? 0;
+        if (c instanceof ManagedRepositorySessionStore) return appStore.repoSettings.lacksRemote ? 0 : c.workspace?.ahead ?? 0;
         return 0;
     }
 
     get behind(): number {
         const c = this.container;
         if (c instanceof PhysicalRepositoryStore) return c.workspace?.behind ?? 0;
-        if (c instanceof ManagedRepositorySessionStore) return c.workspace?.behind ?? 0;
+        if (c instanceof ManagedRepositorySessionStore) return appStore.repoSettings.lacksRemote ? 0 : c.workspace?.behind ?? 0;
         return 0;
     }
 
@@ -209,11 +210,13 @@ export class BranchSelectStore {
             { title: t("review_action_pull"), value: "pull" },
             ...(this.isManaged ? [] : [{ title: t("review_action_reset"), value: "reset" }]),
             { title: t("review_new_branch_dialog_title"), value: "create-branch" },
+            ...(this.isManaged ? [{ title: t("repo_settings_menu"), value: "repo-settings" }] : []),
         ];
         this.actionsMenuStore.show(x, y, items, (value: string) => {
             if (value === "push" || value === "pull" || value === "refresh") appStore.state.requestRepoAction(value);
             else if (value === "reset") this.resetDialogOpen = true;
             else if (value === "create-branch") this.openDialog();
+            else if (value === "repo-settings") appStore.repoSettings.open();
         });
     }
 

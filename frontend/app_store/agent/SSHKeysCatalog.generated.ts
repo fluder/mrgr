@@ -39,10 +39,6 @@ export class SSHKeysCatalogStore {
         applyJsonPatch(this, op);
     }
 
-    async get_key_path(name: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "get_key_path", [name], {});
-    }
-
     async add_key(name: any, private_key: any, public_key?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "add_key", [name, private_key, public_key], {});
     }

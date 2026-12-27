@@ -66,6 +66,7 @@ Usage:
   mrgr worktree merge <message> [--summary=<text>]
   mrgr worktree status
   mrgr worktree sync
+  mrgr workspace diff [--stat] [--lines=<n>] [--] [<paths>...]
   mrgr team list
   mrgr team settings
   mrgr usage
@@ -178,10 +179,10 @@ Options:
   --clear              Clear the network/console log after displaying.
   --wait=<s>           android start: seconds to wait until Android has booted [default: 900].
   --ms=<n>             android swipe: duration in milliseconds [default: 300].
-  --lines=<n>          Number of log lines to fetch (200 if left out); task diff: the most lines to
-                       print, file list included (400 if left out), with 150 characters for each of
-                       them in total; a line is cut at 300.
-  --stat               task diff: only the changes and the list of files, no diff.
+  --lines=<n>          Number of log lines to fetch (200 if left out); task diff / workspace diff:
+                       the most lines to print, file list included (400 if left out), with 150
+                       characters for each of them in total; a line is cut at 300.
+  --stat               task diff / workspace diff: only the changes and the list of files, no diff.
   --follow             Follow log output (stream instead of returning).
   --for=<s>            Stop following after <s> seconds (default 60 s with --follow).
   --branch             deploy: ship the project's branch (reviewed work). Without it, deploy
@@ -320,6 +321,18 @@ Team members:
   `every "mon-fri 10:00" <text>` (repeating; days mon..sun, ranges, lists or daily; times in the team's
   time zone); `on|off|remove <id>`; `list` shows both kinds. (the ones given with --change, ids from `task show`; all without it). Only for agent
   sessions that are team members; any other session of the project may only read a task with `task show <id>`.
+
+Workspace diff:
+  `workspace diff [--stat] [--lines=<n>] [--] [<paths>...]` shows the user's uncommitted changes in the
+  project workspace: the files changed and not committed, then their diff (read only: nothing can be
+  changed, committed or dropped with it). It shows only saved text: unsaved text in an editor is not
+  in it. The workspace is shared by all users of the project branch, so it shows the saved uncommitted
+  edits of every user on that branch. Ignored files are not shown; a saved file in the project folder
+  that is not ignored (e.g. a secret) is shown, as it already reaches members with sync. `--stat`
+  prints only the file list with lines added / removed; `--lines=<n>` limits the lines printed, paths
+  (files or folders from the repository root) show only those; a path the changes do not touch is
+  refused; when nothing changed it prints one line. The diff is cut at 300 characters a line, with
+  150 characters for each line of the limit in total (60,000 with the default 400 lines).
 
 Scope:
   Every command acts on the project that owns the current agent session.

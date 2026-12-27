@@ -55,6 +55,10 @@ async def _root(conn: CliConnection, name: str) -> Any:
     if name == "worktree":
         # The caller's own worktree (a doer's: its task's), never one named by the CLI.
         return await project.session_worktree(conn.agent_session_id, await container())
+    if name == "workspace":
+        # Bound to the caller's project; only `diff` is reachable (see _handle_cli_rpc_call).
+        from agent.app.team.cli_facade import WorkspaceCli
+        return WorkspaceCli(project)
     if name == "team":
         # Bound to the caller: a member acts only as itself (see agent.app.team.cli_facade).
         # A session that isn't a member may only read its own project's tasks (TaskReader).
@@ -161,9 +165,11 @@ async def _handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
     if head.method == "project" and rest[0].method == "vaults":
         # The names of the values in it, also of a vault not marked for agents.
         raise PermissionError("use the `vault` root: `mrgr vault …`")
-    if head.method != "team":
+    if head.method == "workspace" and (len(rest) != 1 or rest[0].method != "diff"):
+        raise PermissionError("`mrgr workspace` only has `diff` (read-only): list and print the user's uncommitted edits")
+    if head.method not in ("team", "workspace"):
         # Terminal, browser, deployment and the worktree are a doer's; a talker has
-        # only the `team` root (messages, tasks, queue, KB, notes, reminders).
+        # only the `team` root (messages, tasks, queue, KB, notes, reminders) and `workspace diff`.
         from agent.app.team.cli_facade import TALKER, refuse, session_side
         if session_side(_project_of(conn.agent_session_id), conn.agent_session_id) == TALKER:
             raise refuse(TALKER, {"container": "mrgr worktree", "worktree": "mrgr worktree", "session_deployment": "mrgr deployment",

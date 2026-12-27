@@ -1,6 +1,6 @@
 # Getting started (hybrid)
 
-This guide walks you through the hybrid setup: you run the agent container, mrgr.io provides the backend and web app. Your code and your agents run on your own machine; session traffic passes through mrgr.io (see [mrgr.io](mrgr-io.md) for what that means).
+This guide walks you through the hybrid setup: you run the agent container, mrgr.io provides the backend and web app. Your code and your agents run on your own machine; session traffic passes through mrgr.io (see [What mrgr.io sees](security.md#what-mrgrio-sees) for what that means).
 
 ## 1. Create an account
 
@@ -97,7 +97,7 @@ Then when cloning, pick your key from the **SSH key** dropdown in the Clone repo
 
 ## 6. Connect a coding agent
 
-Coding agents (Claude, Codex, Gemini CLI, and others) are installed separately from the ACP registry (source: `agent/agent/infra/engines/agent/acp/registry.py`, registry URL `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`).
+Coding agents (Claude, Codex, Gemini CLI, and others) are installed separately from the [ACP](agents.md) registry (source: `agent/agent/infra/engines/agent/acp/registry.py`, registry URL `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`).
 
 1. Open **Account menu → Settings**.
 2. Go to the **Agents** tab.
@@ -110,4 +110,4 @@ Coding agents (Claude, Codex, Gemini CLI, and others) are installed separately f
 
 Open a project and the Agent pane. Pick the agent under **Backend** (and a **Model** if it offers several), then type a task.
 
-The agent edits files and runs commands in its own workspace, inside a sandbox. When it hands its work in, the changes appear in **Review → Agent changes** as named changes. Everything you've seen is approved by default; reject a file or change with a reason to send it back to the agent, or drop it. Nothing lands in your branch until you **Submit**. See [Projects and review](features/projects-and-review.md).
+The agent edits files and runs commands in its own workspace, inside a sandbox. When it hands its work in, the changes appear in **Review → Agent changes** as named changes. Everything you've seen is approved by default; reject a file or change with a reason to send it back to the agent, or drop it. Nothing lands in your branch until you **Submit**. See [Projects and review](projects-and-review.md).

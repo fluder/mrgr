@@ -325,6 +325,17 @@ class PendingMergeError(RpcError):
 
 
 @rpc_error
+class RemoteCheckError(RpcError):
+    """The remote of a project was not changed. reason: key, unreachable, not_found, foreign,
+    has_commits, timeout, too_long or other; message: the text for the user."""
+    reason: str = "other"
+    message: str = ""
+
+    def __str__(self) -> str:
+        return self.message
+
+
+@rpc_error
 class MergeRequiredError(RpcError):
     """The pull can't fast-forward (diverged branches and/or a dirty worktree).
     Nothing was merged and no markers were written -- retry with allow_merge=True.

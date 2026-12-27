@@ -9,6 +9,20 @@ export function setCustomEventSink(next: Sink | null): void {
     sink = next;
 }
 
+type EditorPauser = (root: Element) => () => void;
+
+let editorPauser: EditorPauser | null = null;
+
+export function setEditorPauser(next: EditorPauser | null): void {
+    editorPauser = next;
+}
+
+/** Leaves the text changes of the editors under `root` out of the recording until the returned
+ * function is called, which records their present state. */
+export function pauseEditorRecording(root: Element): () => void {
+    return editorPauser?.(root) ?? (() => {});
+}
+
 /** Adds a custom event (tag + small JSON payload) to the running recording. */
 export function recordCustom(tag: string, payload: Record<string, unknown>): void {
     sink?.(tag, payload);

@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import re
+import signal
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -125,6 +126,20 @@ def _slot() -> tuple[asyncio.Semaphore, str]:
 _releasing: set[asyncio.Task] = set()  # keeps _release_on_exit() tasks alive
 
 
+async def _end_group(proc: asyncio.subprocess.Process) -> None:
+    """Ends jj and the git and ssh below it (it leads its own group: start_new_session). SIGTERM
+    first: git then removes its lock files and half a pack."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        for _ in range(20):
+            await asyncio.sleep(0.1)
+            os.killpg(proc.pid, 0)  # raises when all of them are gone
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    await proc.wait()
+
+
 async def _release_on_exit(spawn: asyncio.Task, slot: asyncio.Semaphore) -> None:
     """Frees the slot of a cancelled call once its process exits (its output is read and dropped:
     a full pipe would keep it from exiting)."""
@@ -219,8 +234,7 @@ async def _run(
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout or settings.JJ_TIMEOUT)
         except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
+            await _end_group(proc)
             raise JJError(list(args), -1, f"timed out after {timeout or settings.JJ_TIMEOUT}s", program) from None
     except asyncio.CancelledError:
         # Cancelled while its process starts or runs (it is not cut off): the slot frees when it exits.
@@ -713,6 +727,14 @@ class JJManager:
         out, _ = await self._jj("bookmark", "list", *args, "-T", 'name ++ "\\n"', *(["--", *names] if names else []))
         return [n.strip() for n in out.splitlines() if n.strip()]
 
+    async def bookmark_targets(self) -> list[tuple[str, str, list[str]]]:
+        """(name, remote ("" = local), commit ids) of every local and remote bookmark."""
+        out, _ = await self._jj("bookmark", "list", "--all-remotes", "-T",
+                                'name ++ "\\x1f" ++ if(remote, remote) ++ "\\x1f" ++ '
+                                'added_targets.map(|c| c.commit_id()).join(" ") ++ "\\n"')
+        rows = [line.split(FS) for line in out.splitlines()]
+        return [(r[0], r[1], r[2].split()) for r in rows if len(r) == 3]
+
     async def conflicted_bookmarks(self) -> list[str]:
         """Local bookmarks that point at several commits (moved by two operations at once)."""
         out, _ = await self._jj("bookmark", "list", "--conflicted", "-T", 'if(!remote, name ++ "\\n")')
@@ -773,6 +795,21 @@ class JJManager:
         """Import a git repository into a new jj repository in folder (not colocated)."""
         await run(None, "git", "clone", "--no-colocate", url, folder, timeout=timeout,
                   cwd=os.path.dirname(folder), env=env, config=self.config)
+
+    async def git_init(self, folder: str) -> None:
+        """Make an empty jj repository in folder (not colocated)."""
+        await run(None, "git", "init", "--no-colocate", folder, cwd=os.path.dirname(folder), config=self.config)
+
+    async def git_remote_add(self, remote: str, url: str) -> None:
+        await self._write("git", "remote", "add", remote, url)
+
+    async def git_remote_remove(self, remote: str) -> None:
+        """Forget a remote and its bookmarks (the local ones stay); resets the trunk() alias."""
+        await self._write("git", "remote", "remove", remote)
+
+    async def restore_remote_bookmarks(self, op: str) -> None:
+        """Put the remote bookmarks (and which are tracked) back to those of an operation."""
+        await self._write("op", "restore", "--what", "remote-tracking", op)
 
     async def git_fetch(self, remote: str, timeout: Optional[float] = None) -> None:
         await self._write("git", "fetch", "--remote", remote, timeout=timeout)

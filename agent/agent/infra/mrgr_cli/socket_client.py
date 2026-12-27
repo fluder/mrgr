@@ -1,6 +1,6 @@
 """SocketClient: the connection of quick.py to mrgr-agent's Unix socket, with the standard library only.
 
-The same protocol as ws_client.py (ObservableRPC over WebSocket, see docs/observable-rpc-protocol.md),
+The same protocol as ws_client.py (ObservableRPC over WebSocket),
 as far as one call at a time needs it."""
 
 import binascii

@@ -20,9 +20,9 @@ Go to **Settings → Agents → Install agent**, pick one from the list and choo
 
 Choose **Authenticate** for the agent's default login, or **Other login methods** for the rest:
 
-- **API keys and environment variables:** enter `NAME=value` pairs. They are stored in the agent's vault and masked in the UI. [ACP agents: authentication env vars](../acp-env-vars.md) lists which variables each agent reads.
+- **API keys and environment variables:** enter `NAME=value` pairs. They are stored in the agent's vault and masked in the UI. [ACP agents: authentication env vars](acp-env-vars.md) lists which variables each agent reads.
 - **Terminal login:** the agent's own login runs in a terminal inside mrgr.
-- **Browser login:** if the login opens a web page, it appears in a [live browser](live-browser.md) running next to the agent, so redirects back to `localhost` just work, even on a phone.
+- **Browser login:** if the login opens a web page, it appears in a live browser running next to the agent, so redirects back to `localhost` just work, even on a phone.
 
 If a prompt fails because the login expired, the chat shows an **Authenticate** button.
 
@@ -41,14 +41,14 @@ Your prompts, the agent's replies as markdown, and a widget for each tool call: 
 
 ## Teams
 
-Instead of separate sessions, you can give a project a fixed [team](teams.md): a few members with their own jobs, agents and models, each with its own chat, passing work to each other as tasks.
+Instead of separate sessions, you can give a project a fixed team: a few members with their own jobs, agents and models, each with its own chat, passing work to each other as tasks.
 
 ## Agents use mrgr too
 
-Agents can drive the live browser, read terminals, deploy and hand in their work through the `mrgr` command, within the rules it enforces. See [What agents can do in mrgr](agent-access.md).
+Agents can drive the live browser, read terminals, deploy and hand in their work through the `mrgr` command, within the rules it enforces. See [Agents act without asking](security.md#agents-act-without-asking).
 
 ## Limitations and roadmap
 
-- An agent's tool calls are approved automatically (in read-only mode, edits are rejected, but shell commands still run). Approve/deny per action is planned; see [What agents can do in mrgr](agent-access.md#limitations-and-roadmap).
+- An agent's tool calls are approved automatically (in read-only mode, edits are rejected, but shell commands still run). Approve/deny per action is planned; see [Agents act without asking](security.md#agents-act-without-asking).
 - After an agent restarts, it doesn't remember the earlier conversation; only the chat history in the UI is kept.
 - The agent's plans and thinking are not shown yet.

@@ -1,6 +1,7 @@
 import { reaction, observable } from "mobx";
 import * as monaco from 'monaco-editor';
 import { initComponentStore, noop } from "@/utils/mobx";
+import { pauseEditorRecording } from "@/recorder/events";
 
 export interface LineDecoration {
     startLine: number;
@@ -18,6 +19,7 @@ export const BASE_FONT_SIZE = 13;
 export const BASE_LINE_HEIGHT = 20;
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 32;
+const ZOOM_SAVE_DELAY_MS = 300;
 
 export class MonacoEditorStore {
     // diff mode
@@ -36,6 +38,9 @@ export class MonacoEditorStore {
     disableSelection: boolean = false;
     fontSize: number = BASE_FONT_SIZE;
     onFontSizeChange: (size: number) => void = noop;
+    private unsavedZoomSize: number | null = null;
+    private resumeRecording: (() => void) | null = null;
+    private zoomCommitTimer: ReturnType<typeof setTimeout> | null = null;
     hidden: boolean = false;
 
     scrollToLine: number | null = null;
@@ -259,9 +264,10 @@ export class MonacoEditorStore {
     }
 
     // Special case: guard against undefined so an omitted fontSize prop doesn't
-    // overwrite the in-progress pinch-zoom value.
+    // overwrite the zoomed value, and keep the old saved prop from overwriting a zoom
+    // that isn't saved yet.
     setFontSize(value: number | undefined) {
-        if (value !== undefined) this.fontSize = value;
+        if (value !== undefined && this.unsavedZoomSize === null) this.fontSize = value;
     }
 
     setOnFontSizeChange(value: ((size: number) => void) | undefined) {
@@ -414,9 +420,38 @@ export class MonacoEditorStore {
         this.openVkb();
     }
 
-    applyFontSize(size: number) {
+    // A zoom step: changes this editor only. commitZoom() saves the size once the gesture is over.
+    applyZoomSize(size: number) {
+        // Before the font change: the recorder must not follow the re-layouts of the zoom.
+        const root = this.diff
+            ? (this.editor as monaco.editor.IStandaloneDiffEditor | null)?.getContainerDomNode()
+            : (this.editor as monaco.editor.IStandaloneCodeEditor | null)?.getDomNode();
+        if (root) this.resumeRecording ??= pauseEditorRecording(root);
         this.fontSize = size;
-        this.onFontSizeChange?.(size);
+        this.unsavedZoomSize = size;
+    }
+
+    // Saves the zoomed size; returns false when there is nothing to save.
+    commitZoom(): boolean {
+        this.holdZoomCommit();
+        this.resumeRecording?.();
+        this.resumeRecording = null;
+        const size = this.unsavedZoomSize;
+        if (size === null) return false;
+        this.unsavedZoomSize = null;
+        this.onFontSizeChange(size);
+        return true;
+    }
+
+    // For input without an end event (ctrl+wheel): save shortly after the last step.
+    commitZoomLater() {
+        this.holdZoomCommit();
+        this.zoomCommitTimer = setTimeout(() => this.commitZoom(), ZOOM_SAVE_DELAY_MS);
+    }
+
+    holdZoomCommit() {
+        if (this.zoomCommitTimer !== null) clearTimeout(this.zoomCommitTimer);
+        this.zoomCommitTimer = null;
     }
 
     applyVkbVisible(visible: boolean) {

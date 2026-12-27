@@ -5,28 +5,28 @@ import { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
 import { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
 import { t } from "@/i18n";
 import { AgentPaneStore } from "../store";
-import { PinBar, PinMenuEntry } from "../pins";
+import { PinBar, PinButton, PinError } from "../pins";
 import { MAX_PINS, shownPin } from "../pins/model";
-import type { MenuAction } from "./reactions";
 
 const unpin = (store: AgentPaneStore, memberId: string, n: number) =>
     store.pins.change(memberId, false, () => store.team!.unpin_message(memberId, n));
 
-export const isPinned = (member: ProjectMemberStore, id: string) => !!member.pins?.some(p => p.id === id);
+const isPinned = (member: ProjectMemberStore, id: string) => !!member.pins?.some(p => p.id === id);
 
-// Pin / Unpin for a message's menu; null for a message without a number, which cannot be pinned.
-export function pinAction(store: AgentPaneStore, member: ProjectMemberStore, message: TeamMessageData): MenuAction | null {
+// The pin button of a message; none for a message without a number, which cannot be pinned.
+export const MessagePinButton = observer(function MessagePinButton(props: { store: AgentPaneStore; member: ProjectMemberStore; message: TeamMessageData }) {
+    const { store, member, message } = props;
     const { n } = message;
     if (n === null) return null;
     const id = member.member_id;
     const pinned = isPinned(member, message.id);
-    const run = () => {
+    const press = () => {
         if (pinned) unpin(store, id, n);
         else if ((member.pins?.length ?? 0) >= MAX_PINS) store.pins.refuse(id, t("team_pin_limit").replace("{n}", String(MAX_PINS)));
         else store.pins.change(id, true, () => store.team!.pin_message(id, n));
     };
-    return { title: t(pinned ? "team_unpin" : "team_pin"), content: <PinMenuEntry pinned={pinned} />, run };
-}
+    return <PinButton pinned={pinned} onPress={press} />;
+});
 
 export const MemberPins = observer(function MemberPins(props: { store: AgentPaneStore; member: ProjectMemberStore }) {
     const { store, member } = props;
@@ -38,7 +38,16 @@ export const MemberPins = observer(function MemberPins(props: { store: AgentPane
                 onPress={() => {
                     store.questions.closeList();  // it would cover the message
                     store.pins.press(id, shown.pin.id, shown.pin.n, shown.older?.n ?? null);
-                }}
-                onUnpin={() => unpin(store, id, shown.pin.n)} />
+                }} />
     );
+});
+
+export const MemberPinError = observer(function MemberPinError(props: { store: AgentPaneStore; member: ProjectMemberStore }) {
+    const { store, member } = props;
+    const id = member.member_id;
+    const failure = store.pins.errorOf(id);
+    if (!failure) return null;
+    const { lost } = failure;
+    const pinned = lost !== null && member.pins?.some(p => p.n === lost);
+    return <PinError text={failure.text} onUnpin={pinned ? () => unpin(store, id, lost!) : undefined} />;
 });

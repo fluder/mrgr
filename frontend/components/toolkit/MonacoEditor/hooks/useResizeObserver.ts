@@ -9,12 +9,15 @@ export function useResizeObserver(
 ) {
     useEffect(() => {
         const isDiff = store.diff;
-        // Diff editor needs explicit size from the wrapper; standard editor auto-measures from containerRef.
+        // The diff editor needs explicit dimensions and watches the wrapper, but takes them from the container: the
+        // wrapper also holds the spacer for the on-screen keyboard. The standard editor auto-measures from containerRef.
         const resizeTarget = isDiff ? wrapperRef.current! : containerRef.current!;
-        const observer = new ResizeObserver(([entry]) => {
+        const observer = new ResizeObserver(() => {
             if (isDiff) {
-                const { width, height } = entry.contentRect;
-                requestAnimationFrame(() => (store.editor as monaco.editor.IStandaloneDiffEditor)?.layout({ width, height }));
+                requestAnimationFrame(() => {
+                    const el = containerRef.current;
+                    if (el) (store.editor as monaco.editor.IStandaloneDiffEditor)?.layout({ width: el.clientWidth, height: el.clientHeight });
+                });
             } else {
                 requestAnimationFrame(() => (store.editor as monaco.editor.IStandaloneCodeEditor)?.layout());
             }

@@ -32,7 +32,7 @@ Source: `agent/Dockerfile`.
 | `PUID` | `1000` | Host user UID to map the in-container `mrgr` user to. Set to your host user's UID to avoid permission issues on bind mounts. |
 | `PGID` | `1000` | Host user GID (same note as PUID). |
 | `MRGR_JAIL_ENGINE` | `fence` | Sandbox engine for coding agents, logins and browsers: `fence`, `nsjail`, `auto`, or `none` (unjailed). **Settings → Sandbox** can override it for the whole agent (all sessions). |
-| `MRGR_BROWSER_NET` | `open` | Browser jail network policy: `open` (any traffic, including UDP/WebRTC and private addresses) or `strict` (public HTTP/HTTPS only via egress proxy). Agent, login and terminal jails are always strict. |
+| `MRGR_BROWSER_NET` | `open` | Browser [jail](security.md#sandboxes-jails) network policy: `open` (any traffic, including UDP/WebRTC and private addresses) or `strict` (public HTTP/HTTPS only via egress proxy). Agent, login and terminal jails are always strict. |
 | `MRGR_DATA_ROOT` | `/mrgr` | Root directory for all runtime data (repositories, deployments, sessions). |
 | `MRGR_AGENT_SESSIONS_PATH` | `/mrgr/agent_sessions` | Path for agent session files. |
 | `MRGR_LOCAL_STORAGE_FOLDER` | `/mrgr/local_storage` | Local storage for mrgr internals. |
@@ -53,7 +53,7 @@ This is separate from the optional build-time `ca` secret of a private image var
 
 | Mount point | Named volume (example) | What it holds |
 |---|---|---|
-| `/home/mrgr` | `mrgr_home` | User home: `.claude` config, `.mrgr/extensions`, ACP adapter cache (`~/.npm` — coding agents and their CLIs, e.g. the Claude adapter with its Claude Code binary, are downloaded here on first use, not baked into the image). |
+| `/home/mrgr` | `mrgr_home` | User home: `.claude` config, `.mrgr/extensions`, [ACP](agents.md) adapter cache (`~/.npm` — coding agents and their CLIs, e.g. the Claude adapter with its Claude Code binary, are downloaded here on first use, not baked into the image). |
 | `/workspace` | `mrgr_workspace` | Project code that agents work on. This is `MRGR_ROOT_FOLDER`. |
 | `/mrgr` | `mrgr_data` | All runtime data: repositories, deployments, agent sessions, local storage. A single volume covers everything under `MRGR_DATA_ROOT`. |
 

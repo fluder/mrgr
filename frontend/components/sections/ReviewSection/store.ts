@@ -1237,6 +1237,11 @@ export class ReviewSectionStore {
     async push() {
         const container = asGitContainer(appStore.agent.session.container);
         if (!container || this.isPushing) return;
+        // Nothing to push to yet: offer to add a remote instead of failing.
+        if (appStore.repoSettings.lacksRemote) {
+            appStore.repoSettings.open();
+            return;
+        }
         this.isPushing = true;
         this.operationError = null;
         try {

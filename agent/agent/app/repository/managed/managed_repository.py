@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import weakref
 from typing import TYPE_CHECKING, Callable, Iterable, Optional, TypeVar
 
 from agent.shared.interfaces.kv_storage_engine import BusyError, IKVStorageEngine
@@ -51,6 +52,15 @@ class ManagedRepository:
         self._workspaces: dict[str, "ManagedRepositoryWorkspace"] = {}
         self._creating: dict[str, asyncio.Task] = {}
         self._started = False
+        # The open sessions by id(): they all show the remote, the key and the branches.
+        self._sessions: "weakref.WeakValueDictionary[int, ManagedRepositorySession]" = weakref.WeakValueDictionary()
+
+    @classmethod
+    async def prepare_empty(cls, url: str, engine: IManagedRepositoryEngine, create: bool = False) -> None:
+        """Make sure the repository of an empty project is there before anything of the project is
+        loaded: made when create, else a missing one raises and leaves no folder behind."""
+        from agent.infra.engines.sandbox import get_local_storage_sandbox_engine
+        await engine.open(get_local_storage_sandbox_engine(url, "repo").cwd, url, create=create)
 
     @classmethod
     async def open(
@@ -85,8 +95,8 @@ class ManagedRepository:
             branch = repo.state().branch
         if not branch or branch not in branches:
             branch = await repo.default_branch()
-        key_path = await repo.get_ssh_key()
-        session.active_key = os.path.basename(key_path) if key_path else None
+        repo._sessions[id(session)] = session
+        await repo.show_remote()
         workspace = await repo.workspace(branch)
         session.workspace = workspace
         session.sandbox = workspace.get_sandbox()
@@ -98,6 +108,22 @@ class ManagedRepository:
                 session.branches = await repo.list_branches()
         workspace._start_loading(fetch=False, on_loaded=loaded)
         return session
+
+    @staticmethod
+    async def remotes(urls: list[str], engine: IManagedRepositoryEngine) -> dict[str, dict[str, Optional[str]]]:
+        """The present remote (for display) and the name of the key of the projects imported from
+        urls, without opening them. One that has no repository here, or an unreadable one, is left out."""
+        from agent.infra.engines.sandbox import get_local_storage_sandbox_engine
+
+        def read() -> dict[str, dict[str, Optional[str]]]:
+            result = {}
+            for url in dict.fromkeys(urls):
+                found = engine.read_remote(get_local_storage_sandbox_engine(url, "repo").cwd)
+                if found is not None:
+                    remote_url, key_path = found
+                    result[url] = {"remote_url": remote_url, "active_key": os.path.basename(key_path) if key_path else None}
+            return result
+        return await asyncio.to_thread(read)
 
     async def list_branches(self) -> list[str]:
         return await self.desc.list_branches()
@@ -116,8 +142,24 @@ class ManagedRepository:
     async def use_ssh_key(self, key_path: str) -> None:
         await self.desc.use_ssh_key(key_path)
 
-    async def get_ssh_key(self) -> Optional[str]:
-        return await self.desc.get_ssh_key()
+    async def set_remote(self, url: str, key_path: Optional[str]) -> None:
+        try:
+            await self.desc.set_remote(url, key_path)
+        finally:  # also after an error: the pages show what is there
+            await self._remote_changed()
+
+    async def remove_remote(self) -> None:
+        try:
+            await self.desc.remove_remote()
+        finally:
+            await self._remote_changed()
+
+    async def show_remote(self) -> None:
+        """The remote and the key as they are now, in every open session."""
+        remote_url, key_path = await self.desc.get_remote(), await self.desc.get_ssh_key()
+        for session in list(self._sessions.values()):
+            session.remote_url = remote_url
+            session.active_key = os.path.basename(key_path) if key_path else None
 
     def state(self) -> RepositoryStateData:
         """The index as last saved (no lock)."""
@@ -385,4 +427,10 @@ class ManagedRepository:
                                    session_id, exc_info=True)
         asyncio.get_running_loop().create_task(resume())
 
-
+    async def _remote_changed(self) -> None:
+        await self.show_remote()
+        for workspace in list(self._workspaces.values()):
+            workspace._refresh_in_background()  # ahead / behind
+        branches = await self.list_branches()
+        for session in list(self._sessions.values()):
+            session.branches = list(branches)

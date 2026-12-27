@@ -102,6 +102,13 @@ class IRepositoryExchange(ABC):
     async def default_branch(self, repo: "IManagedRepositoryDescriptor") -> str:
         """The remote's default branch (its HEAD)."""
 
+    @abstractmethod
+    async def check(self, repo: "IManagedRepositoryDescriptor", url: str, ssh_key_path: Optional[str],
+                    history: bool = True) -> Optional[str]:
+        """Whether the repository at `url` can be the remote of `repo`: it answers with this key and,
+        with `history`, is empty or shares the history of `repo`. Raises RemoteCheckError, writes
+        nothing to `repo`. Returns its default branch (None: it names none)."""
+
 
 class IManagedRepositoryWorkspaceDescriptor(ABC):
     """The user's side of one branch: pending edits, commits, remote sync, and landing
@@ -569,6 +576,19 @@ class IManagedRepositoryDescriptor(ABC):
         """Set the author of user commits."""
 
     @abstractmethod
+    async def get_remote(self) -> Optional[str]:
+        """Address of the remote for display (login and query hidden); None = no remote."""
+
+    @abstractmethod
+    async def set_remote(self, url: str, key_path: Optional[str]) -> None:
+        """Check address and key together, then write both and fetch; on a failure the old ones are
+        back. url: "" or the address for display keeps the present one. key_path: None = default ssh setup."""
+
+    @abstractmethod
+    async def remove_remote(self) -> None:
+        """Forget the remote and its branches. Local work and the key stay."""
+
+    @abstractmethod
     async def use_ssh_key(self, key_path: str) -> None:
         """Use this private key for later fetches and pushes."""
 
@@ -577,7 +597,8 @@ class IManagedRepositoryEngine(ABC):
     """Creates and opens managed repositories."""
 
     @abstractmethod
-    async def open(self, root: str, url: str, ssh_key_path: Optional[str] = None) -> IManagedRepositoryDescriptor:
+    async def open(self, root: str, url: str, ssh_key_path: Optional[str] = None,
+                   create: bool = False) -> IManagedRepositoryDescriptor:
         """Open the managed repository at root (the same instance per root), importing it from
         url first when root holds none. An interrupted import is never opened: the next open
         imports again.
@@ -585,4 +606,11 @@ class IManagedRepositoryEngine(ABC):
         url: the external repository (through a matching exchange).
         ssh_key_path: private key for the import and later fetches/pushes; used only when
             importing. None = default ssh setup.
+        create: make the repository of an empty project (see empty_project.py) when root holds
+            none; without it that raises FileNotFoundError, nothing is written.
         """
+
+    @abstractmethod
+    def read_remote(self, root: str) -> Optional[tuple[Optional[str], Optional[str]]]:
+        """(address for display, path of the private key) of the repository at root without opening
+        it; None when root holds none or it can't be read. Blocks: call it in a thread."""

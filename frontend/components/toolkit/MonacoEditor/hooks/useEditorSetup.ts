@@ -30,7 +30,7 @@ export function useEditorSetup(
             },
             overviewRulerLanes: 0,
             overviewRulerBorder: false,
-            padding: { top: 8, bottom: 8 },
+            padding: { top: 8, bottom: isTouchDevice() ? 48 : 8 },  // touch: the last line scrolls above the @ button
             editContext: false,
             wordWrap: store.wordWrap ? 'on' : 'off',
             stickyScroll: { enabled: appStore.settings.editorStickyScroll },

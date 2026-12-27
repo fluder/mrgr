@@ -139,6 +139,11 @@ export class AccountStore {
         entity.update({ settings: { ...current, ...partial } });
     }
 
+    // Posts an unsaved account change without waiting for the sync round (the page is going away).
+    sendNow() {
+        this.root.streamEndpoint.syncManager?.sendOnLeave(this.repository);
+    }
+
     async signIn(email: string, password: string): Promise<void> {
         await this._authRequest("account/sign-in/", { email, password });
     }

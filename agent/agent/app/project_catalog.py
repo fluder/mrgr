@@ -7,7 +7,10 @@ from pydantic import PrivateAttr
 from common import ObservableRoot
 from agent.log import error_origin, log_error_type
 from .project import Project
+from .repository.managed.managed_repository import ManagedRepository
 from agent.infra.engines.repository.detect import detect_repo_engine, detect_repo_url
+from agent.infra.engines.repository.empty_project import is_empty_project_url
+from agent.infra.engines.repository.jj.engine import JJManagedRepositoryEngine
 
 logger = logging.getLogger(__name__)
 
@@ -23,14 +26,19 @@ class ProjectCatalog(ObservableRoot):
         """Get or create a project for a local path."""
         return await self.loaded(self.projects.get(path) or self._add(Project(path=path)))
 
-    async def for_managed_repo(self, path: Optional[str] = None, repo_url: Optional[str] = None) -> Project:
+    async def for_managed_repo(self, path: Optional[str] = None, repo_url: Optional[str] = None,
+                               create: bool = False) -> Project:
         """Get or create a managed-repo project, keyed by remote URL.
 
         Pass repo_url directly, or path to a local clone — the remote URL is
-        detected from it, turning the physical repo into a managed project."""
+        detected from it, turning the physical repo into a managed project.
+        create: make the repository of an empty project; without it a missing one raises."""
         repo_url = repo_url or detect_repo_url(path)
         if not repo_url:
             raise ValueError(f"Could not determine managed repo URL (path={path!r})")
+
+        if is_empty_project_url(repo_url):
+            await ManagedRepository.prepare_empty(repo_url, JJManagedRepositoryEngine(), create)
 
         # A project is stored under its location (path or, without one, repo_url): look it up
         # by both, or a call with a path would build (and restore the sessions of) a new one each time.

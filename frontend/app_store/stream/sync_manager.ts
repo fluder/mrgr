@@ -102,6 +102,15 @@ export class SyncManager {
         }
     }
 
+    // Fire and forget: `keepalive` lets the request outlive the page. One repository only,
+    // because the browser limits the size of such a request.
+    sendOnLeave(repository: EntityRepository<any>) {
+        const name = Object.keys(this.repositoryMapping).find(key => this.repositoryMapping[key] === repository);
+        if (!name || !repository.changed.length) return;
+        const payload = { [name]: repository.changed.map(entity => entity.value) };
+        performApiRequest(this.url, "POST", payload, this.args, { keepalive: true }).catch(e => console.log(e));
+    }
+
     start() {
         if (this._syncPromise == null) {
             this._syncPromise = this._sync();

@@ -26,7 +26,7 @@ const MODAL_COMPONENTS = new Set(['dialog', 'settings-modal', 'agent-auth', 'set
 
 export class InputManager {
     // ── Raw event bus ────────────────────────────────────────────────────────
-    private handlers = new Set<(e: AnyInputEvent) => boolean | void>();
+    private handlers = new Set<(e: AnyInputEvent) => boolean | 'native' | void>();
 
     // ── Action registry ──────────────────────────────────────────────────────
     private actions = new Map<string, { callback: () => void }[]>();
@@ -125,7 +125,7 @@ export class InputManager {
         this.scopeResolver = resolver;
     }
 
-    subscribe(handler: (e: AnyInputEvent) => boolean | void): () => void {
+    subscribe(handler: (e: AnyInputEvent) => boolean | 'native' | void): () => void {
         this.handlers.add(handler);
         return () => this.handlers.delete(handler);
     }
@@ -257,9 +257,15 @@ export class InputManager {
 
     private emit(event: AnyInputEvent): boolean {
         let claimed = false;
-        this.handlers.forEach(h => { if (h(event) === true) claimed = true; });
-        if (claimed && this.currentDomEvent) {
-            this.currentDomEvent.preventDefault();
+        let native = false;
+        this.handlers.forEach(h => {
+            const claim = h(event);
+            if (claim === true) claimed = true;
+            else if (claim === 'native') native = true;
+        });
+        // 'native' hides the event from the page's own handlers and leaves the browser's default action.
+        if ((claimed || native) && this.currentDomEvent) {
+            if (claimed) this.currentDomEvent.preventDefault();
             this.currentDomEvent.stopImmediatePropagation();
         }
         return claimed;
@@ -528,6 +534,7 @@ export class InputManager {
                 position: { x: e.clientX, y: e.clientY },
                 startTarget: target,
                 source: isTouchpad ? 'touchpad' : 'wheel',
+                modifiers: this.modifiers(e),
             };
             this.emit(event);
         }

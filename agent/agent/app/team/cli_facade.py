@@ -4,13 +4,14 @@ not reachable from here."""
 from __future__ import annotations
 
 import asyncio
+import difflib
 import functools
 import os
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from agent.shared.types.repository import CHAIN_CONFLICT_HINT
-from .task_diff import DEFAULT_LINES
+from agent.shared.types.repository import CHAIN_CONFLICT_HINT, ChangeType
+from .task_diff import DEFAULT_LINES, lay_out, repo_paths, untouched
 from .usage import Tokens
 from agent.shared.exposure import cli_exposed
 
@@ -650,3 +651,86 @@ class TeamCli:
                 raise ValueError("only the generic task is reset: mrgr task reset generic")
             return await t.generic_reset(me)
         raise ValueError(f"unknown task action {action!r}")
+
+
+
+class WorkspaceCli:
+    """The `workspace` root: read-only view of the user's branch workspace of the calling
+    project. The project comes from the calling agent session; no repository, branch or path
+    is named by the CLI. Only `diff` is exposed (see api/handlers/cli.py)."""
+
+    def __init__(self, project: "Project") -> None:
+        self._project = project
+
+    @cli_exposed
+    async def diff(self, paths: list | None = None, lines: int = DEFAULT_LINES, stat: bool = False) -> dict:
+        """`mrgr workspace diff`: the saved uncommitted edits in the project workspace (read only)."""
+        paths = repo_paths(paths or [])
+        if lines < 1:
+            raise ValueError("--lines: a whole number above 0")
+        container = await self._project.get_container()
+        workspace = getattr(container, "workspace", None)
+        if workspace is None:
+            raise ValueError("this project has no workspace: `mrgr workspace diff` shows the uncommitted edits of a project workspace")
+        await workspace.refresh()
+        changes = list(workspace.changes or [])
+        if not changes:
+            return {"none": True}
+        selected = changes
+        if paths and "." not in paths:
+            selected = [c for c in changes if any(c.path == p or c.path.startswith(p + "/") for p in paths)]
+        files = [await _workspace_file_diff(workspace, c) for c in selected]
+        if missing := untouched(paths, files):
+            raise ValueError(f"the workspace changes do not touch {', '.join(missing)}")
+        return {"none": False, **await asyncio.to_thread(lay_out, files, lines, stat)}
+
+
+MAX_COMPARE_BYTES = 1_000_000  # 1 MB (decimal) per side; above it no comparison is run
+
+
+async def _workspace_file_diff(workspace, change) -> tuple[list[tuple], str]:
+    """One changed file as task_diff's read_diff() gives it: entries and a git-style diff text."""
+    path = change.path
+    d = await workspace.diff(path)
+    types = [e.type for e in change.entries]
+    return await asyncio.to_thread(_workspace_text_diff, path, d.original or "", d.modified or "", types)
+
+
+def _workspace_text_diff(path: str, original: str, modified: str, types: list) -> tuple[list[tuple], str]:
+    if modified == "" and original != "":
+        kind = ChangeType.DELETED
+    elif original == "" and modified != "":
+        kind = ChangeType.ADDED
+    elif not original and not modified:
+        kind = (ChangeType.ADDED if ChangeType.ADDED in types
+                else ChangeType.DELETED if ChangeType.DELETED in types else ChangeType.MODIFIED)
+    else:
+        kind = ChangeType.MODIFIED
+    original_bytes = len(original.encode("utf-8", "surrogatepass"))
+    modified_bytes = len(modified.encode("utf-8", "surrogatepass"))
+    if original_bytes > MAX_COMPARE_BYTES or modified_bytes > MAX_COMPARE_BYTES:
+        text = f"Too large to compare: {path} ({original_bytes} / {modified_bytes} bytes, limit {MAX_COMPARE_BYTES} bytes)"
+        return [(kind, path, 0, 0)], text
+    if "\x00" in original or "\x00" in modified:
+        text = "\n".join([f"diff --git a/{path} b/{path}", f"Binary files a/{path} and b/{path} differ"])
+        return [(kind, path, 0, 0)], text
+    fromfile = "/dev/null" if kind == ChangeType.ADDED else f"a/{path}"
+    tofile = "/dev/null" if kind == ChangeType.DELETED else f"b/{path}"
+    header = [f"diff --git a/{path} b/{path}"]
+    if kind == ChangeType.ADDED:
+        header.append("new file mode 100644")
+    elif kind == ChangeType.DELETED:
+        header.append("deleted file mode 100644")
+    diff_lines = list(difflib.unified_diff(original.splitlines(), modified.splitlines(),
+                                           fromfile=fromfile, tofile=tofile, lineterm=""))
+    added = removed = 0
+    in_hunk = False
+    for line in diff_lines:
+        if line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line.startswith("+"):
+            added += 1
+        elif in_hunk and line.startswith("-"):
+            removed += 1
+    text = "\n".join([*header, *diff_lines])
+    return [(kind, path, added, removed)], text

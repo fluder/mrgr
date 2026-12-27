@@ -84,12 +84,20 @@ export class SessionStore {
         return callRpc(this._transport, this._chainPath, "select_project", [path], {});
     }
 
-    async select_managed_project(repo_url: string, ssh_key?: string | null): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "select_managed_project", [repo_url, ssh_key], {});
+    async select_managed_project(repo_url: string, ssh_key?: string | null, create?: boolean): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "select_managed_project", [repo_url, ssh_key, create], {});
+    }
+
+    async managed_remotes(repo_urls: string[]): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "managed_remotes", [repo_urls], {});
     }
 
     async managed_repo_url_for(path: string): Promise<any> {
         return callRpc(this._transport, this._chainPath, "managed_repo_url_for", [path], {});
+    }
+
+    async new_project_url(name: string): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "new_project_url", [name], {});
     }
 
     async close(): Promise<any> {

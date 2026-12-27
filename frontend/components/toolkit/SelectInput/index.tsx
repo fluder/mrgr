@@ -31,6 +31,8 @@ export const SelectInput = container((props: {
     isDisabled?: boolean;
     tooltip?: string;
     testId?: string;
+    /** The open list is never wider than the field (not for searchable lists). */
+    fitAnchor?: boolean;
 }) => {
     const store = props.store;
     const rootRef = useRef<HTMLDivElement>(null);
@@ -59,6 +61,7 @@ export const SelectInput = container((props: {
                     onSelect={store.changeValue}
                     anchor={rootRef}
                     placement={store.placement}
+                    fitAnchor={props.fitAnchor}
                 />
             )}
             <Badge

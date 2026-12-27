@@ -3,6 +3,7 @@ import * as monaco from 'monaco-editor';
 import { useInputEvent } from '@/components/toolkit/InputProvider';
 import { MonacoEditorStore, MIN_FONT_SIZE, MAX_FONT_SIZE } from '../store';
 import { useZoomWidthFloor } from './useZoomWidthFloor';
+import { appStore } from '@/app_store';
 
 type Point = { x: number; y: number };
 
@@ -167,7 +168,7 @@ export function usePinchZoom(
             const anchor = ed ? captureAnchor(ed, p.focus) : null;
             widthFloor.begin();
             widthFloor.update(p.size);
-            store.applyFontSize(p.size);
+            store.applyZoomSize(p.size);
             if (ed && anchor) {
                 applyAnchor(ed, anchor, p.focus);
                 scheduleZoneSettle(ed, anchor, p.focus);
@@ -178,7 +179,7 @@ export function usePinchZoom(
         }
         if (p.size !== store.fontSize) {
             widthFloor.update(p.size);
-            store.applyFontSize(p.size); // Monaco re-layouts synchronously via useMonacoSync's autorun
+            store.applyZoomSize(p.size); // Monaco re-layouts synchronously via useMonacoSync's autorun
         }
         // Re-apply on every move (not only font steps): keeps the same word under the
         // fingers and lets the two-finger midpoint pan the view.
@@ -197,13 +198,37 @@ export function usePinchZoom(
         });
     };
 
-    useEffect(() => () => {
-        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    }, []);
+    // The editor or the page is going away: take over a not yet drawn step and save now.
+    const saveZoomNow = () => {
+        const p = pendingRef.current;
+        if (p && p.size !== store.fontSize) store.applyZoomSize(p.size);
+        return store.commitZoom();
+    };
+
+    useEffect(() => {
+        // A closing tab doesn't live until the next sync round, so the save is also sent at once.
+        const onLeave = () => {
+            if (saveZoomNow()) appStore.account.sendNow();
+        };
+        const onVisibility = () => {
+            if (document.visibilityState === 'hidden') onLeave();
+        };
+        window.addEventListener('pagehide', onLeave);
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            window.removeEventListener('pagehide', onLeave);
+            document.removeEventListener('visibilitychange', onVisibility);
+            if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+            saveZoomNow();
+            rafRef.current = null;
+            pendingRef.current = null;
+        };
+    }, [store]);
 
     useInputEvent('pinch', (e) => {
         if (e.phase === 'start') {
             flushZoom();
+            store.holdZoomCommit(); // this pinch's end saves, also what an earlier wheel zoom left
             initialFontSizeRef.current = store.fontSize;
             widthFloor.begin();
             const ed = getScrollEditor(store);
@@ -215,6 +240,7 @@ export function usePinchZoom(
             flushZoom();
             pinchAnchorRef.current = null;
             widthFloor.end();
+            store.commitZoom();
         }
     }, [store], { target: overlayRef });
 
@@ -224,6 +250,7 @@ export function usePinchZoom(
         const base = pendingRef.current?.wheel ? pendingRef.current.size : store.fontSize;
         const next = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, base + delta));
         queueZoom(next, e.position, true);
+        store.commitZoomLater();
         return true;
     }, [store], { target: wrapperRef });
 }

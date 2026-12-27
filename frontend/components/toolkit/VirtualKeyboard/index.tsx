@@ -60,7 +60,9 @@ export const VirtualKeyboard = container((props: {
         const el = rootRef.current;
         const report = () => {
             store.onHeightChange?.(el.offsetHeight);
-            setKeyboardTop(el.getBoundingClientRect().top);
+            // Where the keyboard ends up: expanding slides it in, and the measured box is still on the way.
+            const slide = new DOMMatrix(getComputedStyle(el).transform).m42;
+            setKeyboardTop(el.getBoundingClientRect().top - slide);
         };
         report();
         const obs = new ResizeObserver(report);

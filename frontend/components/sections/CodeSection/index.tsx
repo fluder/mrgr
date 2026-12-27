@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useAction } from "@/components/toolkit/InputProvider";
+import { useKeyboardOverlap } from "@/components/toolkit/VirtualKeyboard/overlay";
 import { runInAction } from "mobx";
 import { container } from "@/utils/mobx";
 import { Tabs } from "@/components/toolkit/Tabs";
@@ -226,10 +227,13 @@ export const CodeSection = container((props: {
         </div>
     );
 
+    const rightPaneRef = useRef<HTMLDivElement>(null);
+    useKeyboardOverlap(rightPaneRef);
+
     const rightPane = (
         // Keyed: the recorder keeps following nodes it has already recorded, so `rr-block` only holds
         // on a pane created with it; and a new pane without it is recorded whole right away.
-        <div key={store.isPaneBlocked ? "blocked" : "recorded"} className={"code_section__pane" + (store.isPaneBlocked ? " rr-block" : "")}>
+        <div ref={rightPaneRef} key={store.isPaneBlocked ? "blocked" : "recorded"} className={"code_section__pane" + (store.isPaneBlocked ? " rr-block" : "")}>
             <Tabs
                 leftSlot={!store.isMobile ? <NavigationBar /> : undefined}
                 tabs={store.openTabs}
@@ -362,7 +366,7 @@ export const CodeSection = container((props: {
             </Tabs>
             {store.activeRelativePath && !appStore.state.isVaultItem({ type: "file", id: store.activeRelativePath }) && (
                 <button
-                    className={"code_section__context_btn" + (appStore.state.isContextFile(store.activeRelativePath) ? " code_section__context_btn--active" : "")}
+                    className={"vkb_float_btn code_section__context_btn" + (appStore.state.isContextFile(store.activeRelativePath) ? " code_section__context_btn--active" : "")}
                     onClick={() => appStore.state.toggleContextFile(store.activeRelativePath!)}
                     title={appStore.state.isContextFile(store.activeRelativePath) ? "Remove from agent context" : "Add to agent context"}
                 >@</button>
