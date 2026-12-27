@@ -8,7 +8,7 @@ import type { BudgetLineData } from "@/app_store/agent/BudgetLine.generated";
 import { budgetToday, formatTokens, formatTokensExact, isCurrentDay, isEstimated, splitTokens } from "./usage";
 import { BudgetBar } from "./BudgetBar";
 import { MemberState } from "./c.MemberState";
-import { memberState } from "./member";
+import { memberState, waitsOnPause } from "./member";
 import "./s.team.css";
 
 // The team list on the left of the agent pane: the project's team, like a messenger's contacts.
@@ -127,7 +127,7 @@ const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
                         const split = today ? splitTokens(today) : null;
                         const paused = store.pausedCount(m.member_id);
                         const task = m.on && m.active_task ? ` · #${m.active_task}` : "";
-                        const queue = (team?.queue ?? []).filter(i => i.member === m.member_id && (i.state === "running" || i.state === "queued" || i.state === "held"));
+                        const queue = (team?.queue ?? []).filter(i => i.member === m.member_id && (i.state === "running" || i.state === "queued" || i.state === "held") && !waitsOnPause(i.state, team!.tasks.find(x => x.id === i.task)));
                         return (
                             <React.Fragment key={m.member_id}>
                             <Clickable onClick={() => store.openMemberTab(m.member_id, true)}>

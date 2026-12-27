@@ -159,6 +159,18 @@
     color: var(--color-text-muted);
 }
 
+/* Shift: on for one letter is tinted, locked is filled. Two classes to win over the key's own colors. */
+.vkb__key--shift.vkb__key--active {
+    background-color: color-mix(in srgb, var(--color-accent) 20%, var(--color-bg-3));
+    color: var(--color-accent);
+}
+
+.vkb__key--shift.vkb__key--locked {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
 .vkb__key--layer {
     max-width: none;
     flex: 1.4;

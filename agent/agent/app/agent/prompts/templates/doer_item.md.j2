@@ -5,8 +5,10 @@
              note / note_at / note_by (the task note, only when it changed since this session got it),
              release (None, or .answer / .question: the item was held and released),
              files (rows of the item's files from the talker, attachments.md.j2)
+             others (who held the task since its last item, doer_others.md.j2)
 #}
 ## Item {{ item }} (task {{ task.id }})
+{% include "doer_others.md.j2" %}
 {{ instruction }}
 {% if files %}
 

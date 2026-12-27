@@ -79,6 +79,12 @@ export const VirtualKeyboard = container((props: {
         if (!store.visible) store.setCollapsed(props.initialCollapsed ?? false);
     }, [store.visible]);
 
+    // Closing the keyboard ends the capitals lock.
+    useEffect(() => {
+        if (!store.visible) return;
+        return () => store.unlockShift();
+    }, [store.visible]);
+
     // Close (or collapse) when the user taps outside the keyboard.
     useEffect(() => {
         if (!store.visible || store.disableAutoClose) return;

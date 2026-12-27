@@ -22,6 +22,9 @@ const NO_REPEAT = new Set(["Shift", "123", "ABC"]);
 const REPEAT_DELAY = 500;
 const REPEAT_INTERVAL = 50;
 
+// Two taps on Shift closer together than this (ms) lock capitals.
+const DOUBLE_TAP = 350;
+
 type Layer = "alpha" | "num";
 
 export class VirtualKeyboardStore {
@@ -39,6 +42,7 @@ export class VirtualKeyboardStore {
     showEmbedded: boolean = false;
 
     shifted: boolean = false;
+    shiftLocked: boolean = false;  // capitals stay on: shifted is true too
     layer: Layer = "alpha";
     collapsed: boolean = false;
     enableSplitter: boolean = false;
@@ -50,11 +54,13 @@ export class VirtualKeyboardStore {
     // Timer IDs — not reactive, excluded from MobX via overrides.
     _repeatDelay: ReturnType<typeof setTimeout> | null = null;
     _repeatInterval: ReturnType<typeof setInterval> | null = null;
+    _shiftTappedAt = 0;
 
     constructor() {
         initComponentStore(this, {
             _repeatDelay: false,
             _repeatInterval: false,
+            _shiftTappedAt: false,
             onHeightChange: false,
             onVisibilityChange: false,
             onCollapsedChange: false,
@@ -72,12 +78,12 @@ export class VirtualKeyboardStore {
     }
 
     handleKey(key: string) {
-        if (key === "Shift") { this.shifted = !this.shifted; return; }
+        if (key === "Shift") { this.tapShift(); return; }
         if (key === "123") { this.layer = "num"; return; }
-        if (key === "ABC") { this.layer = "alpha"; this.shifted = false; return; }
+        if (key === "ABC") { this.layer = "alpha"; this.shifted = this.shiftLocked; return; }
         if (key.length === 1 && this.shifted && this.layer === "alpha") {
             this.onKey(key.toUpperCase());
-            this.shifted = false;
+            this.shifted = this.shiftLocked;
             return;
         }
         this.onKey(key);
@@ -90,6 +96,24 @@ export class VirtualKeyboardStore {
         if (this.layer === "num" && key !== "Backspace" && key !== " " && !/^\d$/.test(key)) {
             this.layer = "alpha";
         }
+    }
+
+    // Off -> one capital. A second tap right after it locks; a later one, or any tap while locked, turns it off.
+    tapShift() {
+        const now = performance.now();
+        if (this.shifted && !this.shiftLocked && now - this._shiftTappedAt < DOUBLE_TAP) {
+            this.shiftLocked = true;
+            return;
+        }
+        this.shifted = !this.shifted;
+        this.shiftLocked = false;
+        this._shiftTappedAt = now;
+    }
+
+    unlockShift() {
+        if (!this.shiftLocked) return;
+        this.shiftLocked = false;
+        this.shifted = false;
     }
 
     stopRepeat() {
@@ -109,7 +133,7 @@ export class VirtualKeyboardStore {
         if (key === "Backspace") return "⌫";
         if (key === " ") return "space";
         if (key === "Enter") return "↵";
-        if (key === "Shift") return this.shifted ? "⇧" : "⬆";
+        if (key === "Shift") return this.shiftLocked ? "⇪" : this.shifted ? "⇧" : "⬆";
         if (key.length === 1 && this.shifted && this.layer === "alpha") return key.toUpperCase();
         return key;
     }
@@ -121,7 +145,8 @@ export class VirtualKeyboardStore {
         else if (key === "Backspace") cls.push("vkb__key--backspace");
         else if (key === "Shift") {
             cls.push("vkb__key--shift");
-            if (this.shifted) cls.push("vkb__key--active");
+            if (this.shiftLocked) cls.push("vkb__key--locked");
+            else if (this.shifted) cls.push("vkb__key--active");
         } else if (key === "123" || key === "ABC") cls.push("vkb__key--layer");
         return cls.join(" ");
     }

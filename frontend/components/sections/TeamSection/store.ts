@@ -6,6 +6,7 @@ import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 import type { ProjectTeamStore, ProjectMemberStore } from "@/app_store/agent";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
 import { t } from "@/i18n";
+import { waitsOnPause } from "@/components/AgentPane/team/member";
 
 // Title as shown on the board; id if untitled.
 export const taskTitle = (task: TeamTaskData) => task.title || task.id;
@@ -204,7 +205,7 @@ export class TeamSectionStore {
 
     // Tasks queued on members but not running now (the queue's own order, queued before held ones), each with the
     // member it is queued on and whether that item is held / blocked. One row per task (first item wins), and no
-    // task that is already in Now (some member's active task).
+    // task that is paused or already in Now (some member's active task).
     get queued(): { id: string; task: TeamTaskData; member: string; held: "held" | "blocked" | null }[] {
         const out: { id: string; task: TeamTaskData; member: string; held: "held" | "blocked" | null }[] = [];
         const seen = new Set((this.team?.members ?? []).map(m => this.activeTaskId(m)).filter(Boolean));
@@ -212,7 +213,7 @@ export class TeamSectionStore {
             for (const i of this.team?.queue ?? []) {
                 if (i.state !== state || seen.has(i.task)) continue;
                 const task = this.liveTasks.find(x => x.id === i.task);
-                if (!task) continue;
+                if (!task || waitsOnPause(i.state, task)) continue;
                 seen.add(i.task);
                 out.push({ id: i.id, task, member: i.member, held: state === "held" ? (i.blocked ? "blocked" : "held") : null });
             }

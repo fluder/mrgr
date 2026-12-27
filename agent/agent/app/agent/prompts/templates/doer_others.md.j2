@@ -1,0 +1,11 @@
+{#
+  Doer: others held the task since this session's last item. Included by the doer templates
+  that continue a session.
+
+  Variables: others (names of the members, in order; empty when nobody else had it), task (.id)
+#}
+{% if others %}
+
+**Since your last piece of this task, {{ others | join(", ") }} had it.** Files may have changed: read them again before you edit them, and look at the task note and the handed-in changes (`mrgr task show {{ task.id }}`).
+
+{% endif %}

@@ -487,19 +487,29 @@ class DoerOps:
             return "rotation"
         ttl = self._setting("idle_restart_minutes", session.member_id) * 60
         idle = self._doer_idle_seconds(session, rt)
-        if ttl and idle is not None and idle > ttl:
+        if ttl and (idle is None or idle > ttl):
             return "idle"
         return ""
 
     def _doer_idle_seconds(self, session: AgentSession, rt: _DoerRuntime) -> Optional[float]:
-        """Seconds since the doer's last turn ended; after an agent restart: since its last item ended."""
+        """Seconds since the doer's last turn ended; after an agent restart: since its last item
+        ended, was blocked or broken, else started (None: unknown)."""
         if rt.idle_since is not None:
             return asyncio.get_running_loop().time() - rt.idle_since
-        ended = max((i.finished_at for i in self.queue if i.session_id == session.id and i.finished_at), default="")
+        ended = max((at for i in self.queue if i.session_id == session.id
+                     for at in (i.started_at, i.finished_at, i.interrupted_at,
+                                *(h.get("at", "") for h in i.history if h.get("event") == "blocked"))), default="")
         try:
             return (datetime.now(timezone.utc) - datetime.fromisoformat(ended)).total_seconds() if ended else None
         except ValueError:
             return None
+
+    def _doer_others(self, session: AgentSession, task) -> list[str]:
+        """Names of the other members who held the task since the doer's last item started, in order."""
+        since = max((i.started_at for i in self.queue if i.session_id == session.id), default="")
+        return [self._name(a) for a in dict.fromkeys(
+            e.actor for e in task.history
+            if e.event in ("started", "transferred") and e.at > since and e.actor != session.member_id)]
 
     async def _doer_worktree(self, container, member_id: str, task_id: str):
         """The worktree the doer of (member, task) works in: its task's, in container."""
@@ -544,6 +554,7 @@ class DoerOps:
                 continue
             if item.state == "running":
                 item = item.model_copy(update={"state": "queued"})  # its process is gone: it starts again
+                self._doer_rt(item.session_id).idle_since = asyncio.get_running_loop().time()  # it worked until now
             items.append(item)
         self.queue = items
 
@@ -750,6 +761,7 @@ class DoerOps:
                    "comments": comments, "older_comments": older,
                    "note_limit": self._setting("task_note_tokens", member_id),
                    "folder": session.cwd, "instruction": item.instruction, "item": item.id,
+                   "others": [] if fresh or task.id == GENERIC else self._doer_others(session, task),
                    "generic": task.id == GENERIC,
                    "marked_vaults": any(v.agents_allowed for v in self._project.vaults.values()),
                    "deploy_envs": sorted(e.name for e in self._project.deployment.envs.values()
@@ -955,13 +967,12 @@ class DoerOps:
 
     async def _release_doer(self, member_id: str, task_id: str) -> None:
         """The member stops holding the task (a transfer): its doer's process for it goes now, so
-        its jail no longer mounts the task's folder, where the next holder works. Getting the task
-        back later starts a fresh session: others changed the work meanwhile."""
+        its jail no longer mounts the task's folder, where the next holder works. When the task comes
+        back, the session continues by the usual rules (_doer_session); its next prompt says who
+        had the task meanwhile."""
         session = self._session((self._doers.get(member_id) or {}).get(task_id))
         if session is None:
             return
-        session._acp_session_id = None  # _doer_session: "no session" -> fresh
-        await session._persist()
         await self._close_doer_process(member_id, session, "transferred")
 
     async def _stop_doers(self, member_id: str) -> None:

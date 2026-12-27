@@ -225,7 +225,8 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     // The live messages are the ones the server picks (member.chat); earlier ones come from the history.
     const history = store.chatHistoryFor(id);
     const messages = history.rows;
-    const reactions = React.useMemo(() => new ReactionsStore((msgId, emoji) => team.react(msgId, emoji)), [team]);
+    // One per chat: the mounted picker keeps the store it was given first. A reconnect brings a new team object.
+    const [reactions] = React.useState(() => new ReactionsStore((msgId, emoji) => store.team!.react(msgId, emoji)));
     const nameOf = (by: string) => by === REACTION_USER ? t("team_you") : by === id ? member.name : by;
     const tgName = (party: string) => team.telegram_people?.[party] || party;  // the block's line says Telegram
 

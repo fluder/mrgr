@@ -55,3 +55,6 @@ export function waitingTitle(member: ProjectMemberStore, minute: number): string
     const label = waitingLabel(member, minute);
     return label && `${label}: ${member.next_reminder_text}`;
 }
+
+// Work that waits (queued or held) on a paused task can not start: the board's Queue and the team panel leave it out.
+export const waitsOnPause = (state: string, task: { paused?: unknown } | undefined) => state !== "running" && !!task?.paused;
