@@ -229,6 +229,7 @@ export const CodeSection = container((props: {
 
     const rightPaneRef = useRef<HTMLDivElement>(null);
     useKeyboardOverlap(rightPaneRef);
+    const [mdVkbBarClosed, setMdVkbBarClosed] = useState(false);
 
     const rightPane = (
         // Keyed: the recorder keeps following nodes it has already recorded, so `rr-block` only holds
@@ -357,6 +358,7 @@ export const CodeSection = container((props: {
                             fontSize={store.editorFontSize}
                             onFontSizeChange={store.setEditorFontSize}
                             onChange={(v: string) => { if (store.activeTabPath) store.setFileContent(store.activeTabPath, v); }}
+                            onVkbBarClosedChange={setMdVkbBarClosed}
                         />
                     </Suspense>
                 )}
@@ -366,7 +368,7 @@ export const CodeSection = container((props: {
             </Tabs>
             {store.activeRelativePath && !appStore.state.isVaultItem({ type: "file", id: store.activeRelativePath }) && (
                 <button
-                    className={"vkb_float_btn code_section__context_btn" + (appStore.state.isContextFile(store.activeRelativePath) ? " code_section__context_btn--active" : "")}
+                    className={"vkb_float_btn code_section__context_btn" + (store.monacoEditorStore.vkbBarClosed || mdVkbBarClosed ? " vkb_float_btn--above_bar" : "") + (appStore.state.isContextFile(store.activeRelativePath) ? " code_section__context_btn--active" : "")}
                     onClick={() => appStore.state.toggleContextFile(store.activeRelativePath!)}
                     title={appStore.state.isContextFile(store.activeRelativePath) ? "Remove from agent context" : "Add to agent context"}
                 >@</button>

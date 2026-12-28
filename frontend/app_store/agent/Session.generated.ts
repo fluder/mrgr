@@ -16,6 +16,7 @@ import { HarnessCatalogData, HarnessCatalogStore } from "./HarnessCatalog.genera
 import { LanguageServerCatalogData, LanguageServerCatalogStore } from "./LanguageServerCatalog.generated";
 import { JailSettingsData, JailSettingsStore } from "./JailSettings.generated";
 import { TeamCatalogData, TeamCatalogStore } from "./TeamCatalog.generated";
+import { CloneCatalogData, CloneCatalogStore } from "./CloneCatalog.generated";
 
 export interface SessionData {
     // Stamped onto every @observable model's dump at runtime (see
@@ -31,6 +32,7 @@ export interface SessionData {
     language_servers: LanguageServerCatalogData;
     jail: JailSettingsData;
     teams: TeamCatalogData;
+    clones: CloneCatalogData;
 }
 
 export class SessionStore {
@@ -44,6 +46,7 @@ export class SessionStore {
     language_servers: LanguageServerCatalogStore;
     jail: JailSettingsStore;
     teams: TeamCatalogStore;
+    clones: CloneCatalogStore;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -59,6 +62,7 @@ export class SessionStore {
         this.language_servers = wrapEntity(data.language_servers, transport, [...chainPath, "language_servers"]);
         this.jail = wrapEntity(data.jail, transport, [...chainPath, "jail"]);
         this.teams = wrapEntity(data.teams, transport, [...chainPath, "teams"]);
+        this.clones = wrapEntity(data.clones, transport, [...chainPath, "clones"]);
         makeObservable(this, {
             project: observable,
             container: observable,
@@ -69,6 +73,7 @@ export class SessionStore {
             language_servers: observable,
             jail: observable,
             teams: observable,
+            clones: observable,
         });
     }
 
@@ -84,8 +89,8 @@ export class SessionStore {
         return callRpc(this._transport, this._chainPath, "select_project", [path], {});
     }
 
-    async select_managed_project(repo_url: string, ssh_key?: string | null, create?: boolean): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "select_managed_project", [repo_url, ssh_key, create], {});
+    async select_managed_project(repo_url: string, ssh_key?: string | null, create?: boolean, clone?: boolean): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "select_managed_project", [repo_url, ssh_key, create, clone], {});
     }
 
     async managed_remotes(repo_urls: string[]): Promise<any> {

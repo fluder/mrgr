@@ -1,5 +1,4 @@
 import asyncio
-import json
 import os
 import re
 import shutil
@@ -9,7 +8,6 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 
 import httpx
-import websockets
 
 from agent.infra.xsession.session import XSession, XSessionManager, allocate_display
 from agent.infra.xsession.x11 import REFRESH_RATES
@@ -24,17 +22,18 @@ CHROMIUM_FLAGS = [
     "--disable-plugins",
 ]
 
-_MOBILE_UA = (
-    "Mozilla/5.0 (Linux; Android 10; K) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/124.0.0.0 Mobile Safari/537.36"
-)
+DEFAULT_SIZE = (1280, 720)
+MIN_SIZE = (240, 240)
+MAX_SIZE = (1920, 1080)  # the display's largest
 
-MOBILE_FLAGS = [
-    f"--user-agent={_MOBILE_UA}",
-    "--touch-events=enabled",
-    "--enable-viewport",
-]
+
+def browser_size(width: int | None, height: int | None) -> tuple[int, int]:
+    """The size asked for, within what the display can show; DEFAULT_SIZE when none is."""
+    if not width or not height:
+        return DEFAULT_SIZE
+    w, h = (int(min(max(v, lo), hi)) for v, lo, hi in zip((width, height), MIN_SIZE, MAX_SIZE))
+    return w, h
+
 
 _CDP_BASE_PORT = 9200
 
@@ -95,9 +94,9 @@ class BrowserSession:
         self.chromium_proc: asyncio.subprocess.Process | None = None
         self.current_url: str | None = None
         self.tab_id: str | None = None  # the tab of the last navigate(); None until it is made
-        self.is_mobile: bool = False
         self.cwd: str | None = None
         self.cdp_session = None
+        self.narrow = None  # NarrowPages while the display is narrower than Chromium's smallest window
         self.cdp_monitor = None
         self.cursor_tracker = None
         self.focus_tracker = None
@@ -173,7 +172,7 @@ class BrowserSessionManager:
             if s.cwd == cwd:
                 yield sid, s
 
-    async def create(self, session_id: str) -> BrowserSession:
+    async def create(self, session_id: str, width: int = DEFAULT_SIZE[0], height: int = DEFAULT_SIZE[1]) -> BrowserSession:
         if session_id in self._sessions:
             logger.debug("browser: reusing existing session (session=%s)", session_id)
             return self._sessions[session_id]
@@ -195,8 +194,8 @@ class BrowserSessionManager:
                 raise
         else:
             session.cdp = jailed.LocalCdp(session.debug_port)
-        # The display (local Xvfb, or the jail's) at 1280x720.
-        session.x = await self._x.create(session_id, display_num, jail=session.jail)
+        # The display (local Xvfb, or the jail's).
+        session.x = await self._x.create(session_id, display_num, jail=session.jail, width=width, height=height)
 
         await self._launch_chromium(session)
         logger.debug("browser: session ready (session=%s is_alive=%s)", session_id, session.is_alive)
@@ -233,19 +232,15 @@ class BrowserSessionManager:
             await self._restart(session, lambda: session.x.set_refresh(refresh))
         logger.info("browser: session %s display refresh set to %d Hz", session_id, refresh)
 
-    async def resize(self, session_id: str, width: int, height: int, mobile: bool = False) -> None:
+    async def resize(self, session_id: str, width: int, height: int) -> None:
         async with self._changing(session_id) as session:
             if session is None:
                 logger.warning("browser: resize called for unknown session %s", session_id)
                 return
 
-            async def change() -> None:
-                await session.x.resize(width, height)
-                session.is_mobile = mobile
-
             # Kiosk mode fills whatever size Chrome starts at, so resize requires
             # a full restart with the updated --window-size flag.
-            await self._restart(session, change)
+            await self._restart(session, lambda: session.x.resize(width, height))
         logger.info("browser: session %s resized to %dx%d", session_id, width, height)
 
     async def navigate(self, session_id: str, url: str) -> None:
@@ -270,10 +265,6 @@ class BrowserSessionManager:
             session.tab_id = new_tab.get("id") if isinstance(new_tab, dict) else None
             for tab_id in old_ids:
                 await cdp.http_json("GET", f"/json/close/{tab_id}")
-            if session.is_mobile:
-                ws_url = new_tab.get("webSocketDebuggerUrl")
-                if ws_url:
-                    await self._cdp_set_device_metrics(session, ws_url)
             logger.info("browser: navigated (session=%s url=%s closed=%s)", session_id, url, old_ids)
         except BaseException as exc:
             logger.exception(
@@ -285,6 +276,8 @@ class BrowserSessionManager:
 
     async def _destroy(self, session: BrowserSession) -> None:
         session_id = session.session_id
+        if session.narrow is not None:
+            await session.narrow.stop()
         if session.cdp_session is not None:
             await session.cdp_session.stop()
         if session.cursor_tracker is not None:
@@ -317,13 +310,26 @@ class BrowserSessionManager:
         from agent.infra.browser.cursor import CursorTracker
         from agent.infra.browser.focus import FocusTracker
 
+        from agent.infra.browser.narrow import MIN_WINDOW_WIDTH, NarrowPages
+
         # Stop previous CDP if restarting after resize
+        if session.narrow is not None:
+            await session.narrow.stop()
+            session.narrow = None
         if session.cdp_session is not None:
             await session.cdp_session.stop()
             if session.cursor_tracker is not None:
                 await session.cursor_tracker.stop()
             if session.focus_tracker is not None:
                 await session.focus_tracker.stop()
+
+        if session.width < MIN_WINDOW_WIDTH:
+            session.narrow = NarrowPages(session.cdp, session.width)
+            session.narrow.start()
+            try:  # before the first page is opened
+                await asyncio.wait_for(session.narrow.ready.wait(), timeout=5.0)
+            except asyncio.TimeoutError:
+                logger.warning("browser: page width not set yet (session=%s)", session.session_id)
 
         cdp_session = CDPSession(session.cdp)
 
@@ -374,12 +380,11 @@ class BrowserSessionManager:
         session.focus_tracker = focus_tracker
 
     async def _launch_chromium(self, session: BrowserSession) -> None:
-        extra_flags = MOBILE_FLAGS if session.is_mobile else []
         if session.jail is not None:
             # The jail's Chromium: HOME=<jail dir>/home (agent.infra.browser.host), fresh per jail.
             await asyncio.to_thread(_trust_extra_ca, os.path.join(session.jail.dir, "home"))
             session.chromium_proc = await session.jail.start_chromium(
-                [*CHROMIUM_FLAGS, *extra_flags, f"--window-size={session.width},{session.height}"])
+                [*CHROMIUM_FLAGS, f"--window-size={session.width},{session.height}"])
             session.cdp = session.jail.cdp
             for _ in range(40):  # CDP comes up a moment after launch
                 try:
@@ -398,7 +403,7 @@ class BrowserSessionManager:
         env = {**os.environ, "DISPLAY": session.display, "HOME": "/home/mrgr"}
         await asyncio.to_thread(_trust_extra_ca, env["HOME"])
         session.chromium_proc = await asyncio.create_subprocess_exec(
-            "chromium", *CHROMIUM_FLAGS, *extra_flags,
+            "chromium", *CHROMIUM_FLAGS,
             f"--window-size={session.width},{session.height}",
             f"--user-data-dir={user_data_dir}",
             f"--remote-debugging-port={session.debug_port}",
@@ -446,23 +451,3 @@ class BrowserSessionManager:
             await self.navigate(session_id, session.current_url)
         if was_streaming and rtsp_url:
             await session.x.start_stream(rtsp_url)
-
-    async def _cdp_set_device_metrics(self, session: BrowserSession, ws_url: str) -> None:
-        """Use CDP to apply a mobile viewport override and reload so the page sees it."""
-        try:
-            async with session.cdp.ws_connect(ws_url) as ws:
-                await ws.send(json.dumps({
-                    "id": 1,
-                    "method": "Emulation.setDeviceMetricsOverride",
-                    "params": {
-                        "width": session.width,
-                        "height": session.height,
-                        "deviceScaleFactor": 1,
-                        "mobile": True,
-                    },
-                }))
-                await asyncio.wait_for(ws.recv(), timeout=2.0)
-                await ws.send(json.dumps({"id": 2, "method": "Page.reload", "params": {"ignoreCache": True}}))
-                await asyncio.wait_for(ws.recv(), timeout=2.0)
-        except Exception as exc:
-            logger.warning("browser: CDP setDeviceMetricsOverride failed (url=%s): %s", ws_url, exc)

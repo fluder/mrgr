@@ -1,6 +1,9 @@
+import { reaction } from "mobx";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import type { Project } from "@/app_store/project";
+import { t } from "@/i18n";
+import type { CloneJobStore } from "@/app_store/agent";
 import { MANAGE_KEYS, NO_KEY, listedKey, sshKeyOptions } from "@/app_store/ssh_key_options";
 
 
@@ -9,6 +12,13 @@ export function repoNameFromUrl(url: string): string {
     const trimmed = url.trim().replace(/\/+$/, "").replace(/\.git$/, "");
     const last = trimmed.split(/[/:]/).filter(Boolean).pop();
     return last || "repository";
+}
+
+
+// The address without what may be secret: the login of http(s), a password, the query.
+function withoutLogin(url: string): string {
+    if (!url.includes("://")) return url;
+    return url.replace(/^(https?:\/\/)[^/?#]*@/i, "$1").replace(/^(\w+:\/\/[^/?#:@]*):[^/?#]*@/, "$1@").replace(/\?.*/, "");
 }
 
 
@@ -24,6 +34,8 @@ export class DashboardSectionStore {
     // Project being opened (first open of a managed project imports the repository).
     openingProjectId: string | null = null;
     error: string | null = null;
+    // Technical text behind a plain error (shown secondary); null when the error is its own text.
+    errorDetail: string | null = null;
     cloning: boolean = false;
     // Name typed under "Empty project".
     newName: string = "";
@@ -39,17 +51,110 @@ export class DashboardSectionStore {
     // Ids in the order shown when an open began: the list must not reorder under the clicked row.
     private heldOrder: string[] | null = null;
 
+    private _disposers: (() => void)[] = [];
+
     constructor() {
-        initComponentStore(this);
+        initComponentStore(this, { _disposers: false });
+        // A page reloaded during a clone finds the clone on the agent: show it again, and when it
+        // ends while no call of this page waits for it, finish it here (first tab to claim wins).
+        this._disposers.push(
+            reaction(() => this.runningJob?.repo_url ?? null, url => {
+                if (url && !this.cloneUrl.trim()) this.cloneUrl = withoutLogin(url);
+            }, { fireImmediately: true }),
+            reaction(() => this.finishedJob, job => {
+                if (job) this._finishUnattended(job);
+            }, { fireImmediately: true }),
+        );
+    }
+
+    dispose() {
+        this._disposers.forEach(d => d());
+        this._disposers = [];
+    }
+
+    private get jobs(): CloneJobStore[] {
+        return Object.values(appStore.agent.session?.clones?.jobs ?? {});
+    }
+
+    // Clone job of the URL in the field (or, while the field is empty, a running one).
+    get job(): CloneJobStore | null {
+        const url = this.cloneUrl.trim();
+        return this.jobs.find(j => j.repo_url === url)
+            ?? this.jobs.find(j => j.status === "cloning" && withoutLogin(j.repo_url) === url)
+            ?? (url ? null : this.runningJob);
+    }
+
+    get runningJob(): CloneJobStore | null {
+        return this.jobs.find(j => j.status === "cloning") ?? null;
+    }
+
+    private get finishedJob(): CloneJobStore | null {
+        if (this.cloning) return null;
+        return this.jobs.find(j => j.status !== "cloning") ?? null;
+    }
+
+    get cloneRunning(): boolean {
+        return this.cloning || this.job?.status === "cloning";
+    }
+
+    // Phase label of the running clone ("Starting…" before the first figures).
+    get cloneStatusText(): string {
+        const phase = this.job?.phase ?? "";
+        return t(({
+            receiving: "dashboard_clone_phase_receiving",
+            resolving: "dashboard_clone_phase_resolving",
+            checkout: "dashboard_clone_phase_checkout",
+        } as const)[phase as "receiving"] ?? "dashboard_clone_phase_start");
+    }
+
+    // 0..1 of the running phase; null: no figure (indeterminate bar).
+    get cloneFraction(): number | null {
+        const p = this.job?.progress;
+        return this.job?.phase && typeof p === "number" ? p / 100 : null;
+    }
+
+    cancelClone() {
+        return this.job?.cancel();
+    }
+
+    private async _finishUnattended(job: CloneJobStore) {
+        const { status, error, repo_url: url } = job;
+        if (!(await job.claim())) return;
+        if (status === "done") {
+            this.openingProjectId = "new";
+            try {
+                await this._openCloned(url);
+            } catch (e: any) {
+                this._setError(e);
+            } finally {
+                this.openingProjectId = null;
+            }
+        } else if (status === "failed") {
+            this.cloneUrl ||= withoutLogin(url);
+            this._mode ??= "new";
+            this._setError(error ?? "");
+        }
+    }
+
+    private _openCloned(url: string) {
+        const existing = appStore.project.findByRepoUrl(url);
+        if (existing) return appStore.project.selectProject(existing.id);
+        return appStore.project.create(repoNameFromUrl(url), "", url);
+    }
+
+    private _setError(e: any) {
+        const detail: string = (e?.message ?? String(e)).trim();
+        this.error = t("dashboard_clone_failed");
+        this.errorDetail = detail || null;
     }
 
     get mode(): DashboardMode {
-        return this._mode ?? (this.projects.length ? "recent" : "new");
+        return this._mode ?? (this.projects.length && !this.runningJob ? "recent" : "new");
     }
 
     setMode(mode: DashboardMode) {
         this._mode = mode;
-        this.error = null;
+        this.dismissError();
         this.createError = null;
     }
 
@@ -58,6 +163,11 @@ export class DashboardSectionStore {
         const projects = appStore.project.recentProjects(appStore.project.all.length);
         const held = this.heldOrder;
         return held ? projects.sort((a, b) => held.indexOf(a.id) - held.indexOf(b.id)) : projects;
+    }
+
+    // New shown over existing projects although nobody picked it: a running clone holds it there.
+    get isNewUnpicked(): boolean {
+        return this._mode === null && this.mode === "new" && this.projects.length > 0;
     }
 
     get sshKeyOptions(): { title: string; value: string }[] {
@@ -74,7 +184,7 @@ export class DashboardSectionStore {
 
     changeCloneUrl(v: string) {
         this.cloneUrl = v;
-        this.error = null;
+        this.dismissError();
     }
 
     get effectiveCloneKey(): string {
@@ -100,7 +210,7 @@ export class DashboardSectionStore {
     }
 
     get isBusy(): boolean {
-        return this.openingProjectId !== null;
+        return this.openingProjectId !== null || this.cloneRunning;
     }
 
     isManaged(project: Project): boolean {
@@ -167,6 +277,7 @@ export class DashboardSectionStore {
 
     dismissError() {
         this.error = null;
+        this.errorDetail = null;
     }
 
     selectProject(id: string) {
@@ -181,16 +292,29 @@ export class DashboardSectionStore {
         const existing = appStore.project.findByRepoUrl(url);
         this.openingProjectId = existing?.id ?? "new";
         this.cloning = true;
-        this.error = null;
+        this.dismissError();
         try {
             // Import first (with the chosen key; a no-op when already imported), so a failed
             // clone leaves no project behind.
-            await appStore.agent.session.select_managed_project(url, this.effectiveCloneKey || null);
+            await appStore.agent.session.select_managed_project(url, this.effectiveCloneKey || null, false, true);
+            // Read now: opening the project below asks the agent again, which resets it.
+            const container = appStore.agent.session.container;
+            const earlierWork = container?._entity_class_name === "ManagedRepositorySession" && container.earlier_work === true;
+            const job = this.job;
+            // A clone shows as a job: only the first claimer (maybe a reloaded page) makes the project.
             if (existing) await appStore.project.selectProject(existing.id);
-            else await appStore.project.create(repoNameFromUrl(url), "", url);
+            else if (!job || await job.claim()) await appStore.project.create(repoNameFromUrl(url), "", url);
+            if (earlierWork) appStore.state.setEarlierWorkNotice(appStore.project.findByRepoUrl(url)?.id ?? null);
             this.cloneUrl = "";
         } catch (e: any) {
-            this.error = e?.message ?? String(e);
+            const job = this.job;
+            if (job && job.status !== "cloning") {
+                const cancelled = job.status === "cancelled";
+                await job.claim();  // clears how it ended off the list
+                if (!cancelled) this._setError(e);
+            } else {
+                this._setError(e);
+            }
         } finally {
             this.openingProjectId = null;
             this.cloning = false;
@@ -222,7 +346,7 @@ export class DashboardSectionStore {
     private async _open(id: string, run: () => Promise<any> | undefined) {
         this.heldOrder = this.projects.map(p => p.id);
         this.openingProjectId = id;
-        this.error = null;
+        this.dismissError();
         try {
             await run();
         } catch (e: any) {

@@ -41,11 +41,9 @@ class TerminalSession(Worker):
         rows: int = 24,
         cols: int = 220,
         env: dict[str, str] | None = None,
-        type_stty: bool = True,
+        echo: bool = True,
     ) -> None:
-        super().__init__(cmd if cmd else [shell], cwd=cwd, rows=rows, cols=cols, env=env)
-        # False for non-shell programs: typed "stty echo" would reach them as input.
-        self._type_stty = type_stty
+        super().__init__(cmd if cmd else [shell], cwd=cwd, rows=rows, cols=cols, env=env, echo=echo)
         self.session_id = session_id
         self.claude_session_id: str | None = None
         self._consumer_queue: asyncio.Queue | None = None
@@ -53,15 +51,6 @@ class TerminalSession(Worker):
 
     async def start(self) -> None:
         await self._spawn()
-        if self._type_stty:
-            self.write(b"stty echo\r")
-        else:
-            try:  # Worker disables ECHO on spawn; re-enable it on the PTY directly.
-                attrs = termios.tcgetattr(self._master_fd)
-                attrs[3] |= termios.ECHO
-                termios.tcsetattr(self._master_fd, termios.TCSANOW, attrs)
-            except termios.error:
-                pass
         # Reuse _reader_task so Worker.close() awaits it correctly.
         self._reader_task = asyncio.create_task(self._bg_reader())
 

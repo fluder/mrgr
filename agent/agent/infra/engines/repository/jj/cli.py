@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import math
 import os
+import pty
 import re
 import signal
 import time
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 import agent.settings as settings
 from common import mask_url_credentials
@@ -123,6 +125,76 @@ def _slot() -> tuple[asyncio.Semaphore, str]:
     return (_slots[2], "write") if in_write_job() else (_slots[1], "read")
 
 
+# Who follows the clone of a URL (whoever started it): git_clone() reports to it (pid of the jj
+# process, phase, percent; see _read_progress()), looked up at each report.
+clone_followers: dict[str, Callable[[int, str, Optional[int]], None]] = {}
+
+_BAR_RE = re.compile(r"^\s*(\d+)% \[")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_SKIPPED_BARS = 2  # the short bars jj draws before the objects received have at most 2 values
+
+
+def _read_progress(fd: int, pid: int, progress: Callable, loop: asyncio.AbstractEventLoop) -> bytes:
+    """Reads the terminal jj writes its stderr to until every writer closed it (runs in a thread).
+    jj draws a progress bar only there: ' 42% [███  ]' lines, 0-99 % for the objects received,
+    then (from a high value down) again for the deltas resolved; the bookmark / tag list that
+    follows starts the checkout (no percent). Each bar starts after a cleared line; before the
+    objects received jj draws one or two short ones (the remote's counting / compressing, e.g.
+    0% 76%, then 71% 73%): the first bars of each are skipped. Reports them as
+    progress(pid, phase, percent); returns the other lines (the stderr a pipe would have got)."""
+    lines: list[str] = []
+    rest, phase, last, drawn = "", "receiving", -1, 0
+    try:
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:  # EIO: the process and its children closed the terminal
+                break
+            if not chunk:
+                break
+            *done, rest = re.split(r"[\r\n]", rest + chunk.decode(errors="replace"))
+            for line in done:
+                if "\x1b[2K" in line:  # a bar ends: the next one starts
+                    drawn = 0
+                line = _ANSI_RE.sub("", line)
+                bar = _BAR_RE.match(line)
+                if bar:
+                    drawn += 1
+                    if drawn <= _SKIPPED_BARS:
+                        continue
+                    percent = int(bar.group(1))
+                    if phase == "receiving" and last >= 90 and percent < last:
+                        phase = "resolving"
+                    if percent != last:
+                        last = percent
+                        loop.call_soon_threadsafe(progress, pid, phase, percent)
+                elif line.strip():
+                    if phase != "checkout" and line.startswith(("bookmark:", "tag:")):
+                        phase = "checkout"
+                        loop.call_soon_threadsafe(progress, pid, phase, None)
+                    lines.append(line)
+    finally:
+        os.close(fd)
+    return "\n".join(lines + [rest]).encode()
+
+
+async def _follow_terminal(spawn: asyncio.Task, master: int, tty: int, progress: Callable) -> bytes:
+    """Reports the progress of the process spawn starts (its pid first) and returns its stderr, see
+    _read_progress(). Goes on when the call is cancelled: a terminal nobody reads would keep the
+    process from exiting."""
+    try:
+        proc = await spawn
+    except Exception:  # noqa: BLE001 -- spawning failed: the call itself raises it
+        os.close(master)
+        return b""
+    finally:
+        os.close(tty)  # the child has its own: the terminal ends when the last writer closes it
+    loop = asyncio.get_running_loop()
+    reading = loop.run_in_executor(None, _read_progress, master, proc.pid, progress, loop)
+    progress(proc.pid, "", None)
+    return await reading
+
+
 _releasing: set[asyncio.Task] = set()  # keeps _release_on_exit() tasks alive
 
 
@@ -181,13 +253,15 @@ async def _run(
     ok_codes: tuple[int, ...] = (),
     bytes: bool = False,
     git_dir: Optional[str] = None,
+    progress: Optional[Callable[[int, str, Optional[int]], None]] = None,
 ) -> tuple[str, str]:
     """ok_codes: non-zero exit codes that are an answer, not a failure (returned, not raised,
     so the span isn't an error). at_op: load the repository at that operation (implies
     --ignore-working-copy); no_integrate: an operation the command makes is left out of the
     operation log (jj reports its id on stderr, see off_log_op()). bytes: stdout is returned
     as raw bytes, not decoded. git_dir: run `git args...` on that git folder instead of jj (only
-    env, timeout, ok_codes and bytes apply)."""
+    env, timeout, ok_codes and bytes apply). timeout=math.inf: no timeout. progress: stderr goes to
+    a terminal and the progress jj draws there is reported through it (see _read_progress())."""
     extra_env = env
     # ui.quiet=false: jj's messages (e.g. the id `jj new` reports) can't be silenced by user or repo config.
     argv = ["--no-pager", "--color=never", "--config", "ui.quiet=false"] + (["-R", repo] if repo else [])
@@ -217,25 +291,30 @@ async def _run(
                      (time.monotonic() - waited) * 1000, kind)
     else:
         await slot.acquire()
-    # The spawn is never cancelled: asyncio can wait forever for the pipes of a process whose
-    # start was cancelled (the call would neither end nor free its slot).
-    spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(
-        "git" if git_dir else settings.JJ_BINARY, *argv,
-        cwd=cwd or (repo if repo and os.path.isdir(repo) else None),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        stdin=asyncio.subprocess.DEVNULL,
-        env=env,
-        start_new_session=True,
-    ))
     released = False
     try:
+        master, tty = pty.openpty() if progress else (None, None)
+        # The spawn is never cancelled: asyncio can wait forever for the pipes of a process whose
+        # start was cancelled (the call would neither end nor free its slot).
+        spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(
+            "git" if git_dir else settings.JJ_BINARY, *argv,
+            cwd=cwd or (repo if repo and os.path.isdir(repo) else None),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=tty if progress else asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.DEVNULL,
+            env=env,
+            start_new_session=True,
+        ))
+        reader = asyncio.ensure_future(_follow_terminal(spawn, master, tty, progress)) if progress else None
         proc = await asyncio.shield(spawn)
+        limit = None if timeout == math.inf else (timeout or settings.JJ_TIMEOUT)
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout or settings.JJ_TIMEOUT)
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=limit)
+            if reader:
+                err = await asyncio.shield(reader)
         except asyncio.TimeoutError:
             await _end_group(proc)
-            raise JJError(list(args), -1, f"timed out after {timeout or settings.JJ_TIMEOUT}s", program) from None
+            raise JJError(list(args), -1, f"timed out after {limit}s", program) from None
     except asyncio.CancelledError:
         # Cancelled while its process starts or runs (it is not cut off): the slot frees when it exits.
         task = asyncio.get_running_loop().create_task(_release_on_exit(spawn, slot))
@@ -249,7 +328,8 @@ async def _run(
     stdout = out if bytes else out.decode(errors="replace")
     stderr = err.decode(errors="replace")
     if proc.returncode != 0 and proc.returncode not in ok_codes:
-        logger.debug("jj %s -> %s: %s", mask_url_credentials(" ".join(args)), proc.returncode, mask_url_credentials(stderr.strip()))
+        said = mask_url_credentials(f"{' '.join(args)} -> {proc.returncode}: {stderr.strip()}")
+        logger.debug("jj %s", re.sub(r"(://[^\s'\"?]*)\?[^\s'\"]*", r"\1?***", said))
         raise JJError(list(args), proc.returncode, stderr, program)
     return stdout, stderr
 
@@ -790,11 +870,15 @@ class JJManager:
         """Set a repository-level config value."""
         await self._write("config", "set", "--repo", key, value)
 
-    async def git_clone(self, url: str, folder: str, env: Optional[dict[str, str]] = None,
-                        timeout: Optional[float] = None) -> None:
-        """Import a git repository into a new jj repository in folder (not colocated)."""
-        await run(None, "git", "clone", "--no-colocate", url, folder, timeout=timeout,
-                  cwd=os.path.dirname(folder), env=env, config=self.config)
+    async def git_clone(self, url: str, folder: str, env: Optional[dict[str, str]] = None) -> None:
+        """Import a git repository into a new jj repository in folder (not colocated). No timeout:
+        a big repository takes as long as it takes; its follower (clone_followers) can stop it."""
+        def report(pid: int, phase: str, percent: Optional[int]) -> None:
+            follower = clone_followers.get(url)
+            if follower:
+                follower(pid, phase, percent)
+        await run(None, "git", "clone", "--no-colocate", url, folder, timeout=math.inf,
+                  cwd=os.path.dirname(folder), env=env, config=self.config, progress=report)
 
     async def git_init(self, folder: str) -> None:
         """Make an empty jj repository in folder (not colocated)."""

@@ -182,7 +182,10 @@ Options:
   --lines=<n>          Number of log lines to fetch (200 if left out); task diff / workspace diff:
                        the most lines to print, file list included (400 if left out), with 150
                        characters for each of them in total; a line is cut at 300.
-  --stat               task diff / workspace diff: only the changes and the list of files, no diff.
+  --stat               task diff / workspace diff: only the changes and the list of files with line
+                       counts, no diff. A talker may use only --stat (--lines=<n> still limits the
+                       file list); without it the command is refused: use --stat, or ask the doer
+                       with `mrgr queue add <task> "<question>"`.
   --follow             Follow log output (stream instead of returning).
   --for=<s>            Stop following after <s> seconds (default 60 s with --follow).
   --branch             deploy: ship the project's branch (reviewed work). Without it, deploy
@@ -238,11 +241,13 @@ Team members:
   `<<<<<<<` / `>>>>>>>` as text: the files are named, remove the markers and hand in again); `transfer` hands it to a teammate, `deliver` puts it into the user's
   Review, `withdraw` takes a delivered task back out of it (after the user returned changes,
   `queue add` and `describe|squash|split` work without it; `deliver` again after the rework); `drop` deletes handed-in changes for
-  good, content included; `diff` reads the handed-in changes of any task of the project (you need not
-  hold it) and changes nothing: the files with lines added / removed, then the net diff of all its
-  changes, or of one (`--change`), only of the given files / folders (from the repository root). Before
-  QA or delivery read it: `--stat` first, then path by path. Work not handed in is not in it, landed
-  changes are only named; to reorganise changes instead use `describe` (new message), `squash`
+  good, content included; `diff` shows the handed-in changes of any task of the project (you need not
+  hold it) and changes nothing: for a doer, the files with lines added / removed, then the net diff of
+  all its changes, or of one (`--change`), only of the given files / folders (from the repository
+  root); a talker gets only `--stat`, the file list with line counts (without `--stat` it is refused:
+  use `--stat`, or ask the doer for code with `mrgr queue add <task> "<question>"`). To check a
+  change before QA or delivery read it `--stat` first, then path by path. Work not handed in is not
+  in it, landed changes are only named; to reorganise changes instead use `describe` (new message), `squash`
   (fold a change into an earlier one), `split` (move some files into a new change before it),
   `move` (move changes, all without --change, to the end of another task you hold; a task left
   empty is closed; to split a task: `task new B`, then `task move A --change=… --into=B`);
@@ -324,15 +329,18 @@ Team members:
 
 Workspace diff:
   `workspace diff [--stat] [--lines=<n>] [--] [<paths>...]` shows the user's uncommitted changes in the
-  project workspace: the files changed and not committed, then their diff (read only: nothing can be
-  changed, committed or dropped with it). It shows only saved text: unsaved text in an editor is not
+  project workspace: for a doer, the files changed and not committed, then their diff (read only:
+  nothing can be changed, committed or dropped with it); a talker gets only `--stat`, the file list
+  with line counts (without `--stat` it is refused: use `--stat`, or ask the doer for code with
+  `mrgr queue add <task> "<question>"`). It shows only saved text: unsaved text in an editor is not
   in it. The workspace is shared by all users of the project branch, so it shows the saved uncommitted
   edits of every user on that branch. Ignored files are not shown; a saved file in the project folder
   that is not ignored (e.g. a secret) is shown, as it already reaches members with sync. `--stat`
-  prints only the file list with lines added / removed; `--lines=<n>` limits the lines printed, paths
-  (files or folders from the repository root) show only those; a path the changes do not touch is
-  refused; when nothing changed it prints one line. The diff is cut at 300 characters a line, with
-  150 characters for each line of the limit in total (60,000 with the default 400 lines).
+  prints only the file list with lines added / removed; `--lines=<n>` limits the lines printed (for
+  a talker, the files listed), paths (files or folders from the repository root) show only those; a
+  path the changes do not touch is refused; when nothing changed it prints one line. The diff is cut
+  at 300 characters a line, with 150 characters for each line of the limit in total (60,000 with the
+  default 400 lines).
 
 Scope:
   Every command acts on the project that owns the current agent session.
@@ -404,7 +412,8 @@ Vaults:
 Browser sessions:
   `browser open [<url>]` opens a browser of your own (prints its id; the user sees it in
   Deploy > Browser and can watch it); `browser close <id>` closes it. Members may close only
-  browsers opened by members, and at most 3 member browsers are open per project. Ad hoc browser
+  browsers opened by members; the team setting "Member browsers" (`mrgr team settings`, default 5)
+  caps member browsers open per project, the team's number and the member's own. Ad hoc browser
   checks use mrgr browser sessions; Playwright only attached to a mrgr browser via `browser cdp`,
   never headless.
   `browser open` and `browser navigate` return when the page is loaded, or after about 10 s with

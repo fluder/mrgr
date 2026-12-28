@@ -13,7 +13,7 @@ import shlex
 import shutil
 import signal
 from typing import TYPE_CHECKING, Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import agent.settings as settings
 from agent.log import git as logger
@@ -34,19 +34,58 @@ def ssh_command(key_path: str) -> str:
     return f"ssh -i {shlex.quote(key_path)} -o IdentitiesOnly=yes"
 
 
-def _clone_error(stderr: str) -> str:
-    """The part of a failed clone's output that says why: drops jj's identity warnings and
-    hints, progress lines and ssh's known-hosts notes; the git lines are kept."""
-    noise = ("Warning:", "Hint:", "Until configured", "pushed to remotes", "Fetching into", "jj config set")
-    lines = []
+# Stands for the address of a clone in its error text until the sentence around it is mended.
+_ADDRESS = "\0"
+
+
+def _without_address(line: str, url: str) -> str:
+    """line of a failed clone's output without the address, as typed or as git prints it."""
+    host, path = re.match(r"(?:[\w+.-]+://)?(?:[^/]*@)?(\[[^\]]*\]|[^/:?#]*)(?::\d+)?[:/]*([^?#]*)", url).groups()
+    path = path.strip("/").removesuffix(".git")
+    end = r"(?=[:.,)]*(?:\s|$))"
+
+    def bare(m: re.Match) -> str:
+        # Not in quotes: the address, or a link of the server's message (kept without login and query).
+        if host in m[0] and path in m[0]:
+            return _ADDRESS
+        return re.sub(r"\?.*", "", re.sub(r"://\S*@", "://", m[0]))
+
+    line = re.sub(rf"['\"]?{re.escape(url)}/?['\"]?{end}", _ADDRESS, line)
+    line = re.sub(rf"['\"][\w+.-]+://\S*?{end}", _ADDRESS, line)
+    line = re.sub(rf"[\w+.-]+://\S*?{end}", bare, line)
+    if host:
+        line = re.sub(rf"[^\s'\"]+@{re.escape(host)}{end}", _ADDRESS, line)
+        line = re.sub(rf"(resolve host(?:name)?):? {re.escape(host)}{end}", r"\1", line)
+    if path:
+        for name in {path, unquote(path)}:
+            start = r"(?:['\"]/?|/|)" if "/" in name else r"(?:['\"]/?|/)"  # one bare word may be any word
+            line = re.sub(rf"(?<!\S){start}{re.escape(name)}(?:\.git)?/?['\"]?{end}", _ADDRESS, line)
+    line = re.sub(rf"^(?:unable to access )?{_ADDRESS}:\s*", "", line)
+    line = re.sub(rf"(repository) {_ADDRESS}", r"\1", line)
+    line = re.sub(rf"(?:\s(?:for|at|to|from|of|in)|:)? {_ADDRESS}(?=[:.]|$)", "", line)
+    return "" if line == _ADDRESS else line.replace(_ADDRESS, "the address")
+
+
+def _clone_error(stderr: str, url: str) -> str:
+    """Why a clone of url failed, in whole sentences: its output without the address (it may hold
+    a login or a token), jj's identity warnings and hints, progress lines and ssh's known-hosts notes."""
+    noise = ("Warning:", "warning:", "Hint:", "Until configured", "pushed to remotes", "Fetching into", "jj config set")
+    progress = r"(?:remote:\s*)?(?:Enumerating|Counting|Compressing|Receiving|Resolving|Total)\b.*\d.*"
+    prefixes = r"^(?:(?:git|ssh|error|fatal|remote|remote error|git process failed|external git program failed):\s*)+"
+    sentences: list[str] = []
     for line in stderr.splitlines():
-        line = line.strip()
-        if not line or line.startswith(noise) or "to the list of known hosts" in line:
+        line = re.sub(r"^(?:git:\s*)+", "", line.strip())
+        if line.startswith(noise) or re.fullmatch(progress, line) or "to the list of known hosts" in line:
             continue
-        line = re.sub(r"^(git: )+", "", line)
-        if line not in lines:
-            lines.append(line)
-    return " ".join(lines) or stderr.strip()
+        reason = _without_address(re.sub(prefixes, "", line, flags=re.IGNORECASE), url).strip()
+        if not re.search(r"[^\W\d_]", reason):  # empty, or a line drawn by the server
+            continue
+        if reason == line and reason[0].islower() and sentences and sentences[-1][-1] not in ".!?":
+            sentences[-1] += f" {reason}"  # the line before goes on
+        else:
+            sentences.append(reason[0].upper() + reason[1:])
+    sentences = [s if s[-1] in ".!?" else s.rstrip(":, ") + "." for s in sentences]
+    return " ".join(dict.fromkeys(sentences)) or "Git gave no reason."
 
 
 def display_address(url: str) -> str:
@@ -72,7 +111,7 @@ _CHECK_ERRORS = (
     ("unreachable", ("could not resolve host", "connection refused", "failed to connect", "couldn't connect",
                      "no route to host", "network is unreachable", "connection timed out", "operation timed out",
                      "connection reset")),
-    ("not_found", ("repository not found", "' not found", "could not be found", "does not exist",
+    ("not_found", ("repository not found", "could not find repository", "' not found", "could not be found", "does not exist",
                    "does not appear to be a git repository", "authentication failed", "could not read username",
                    "could not read password", "access denied", "returned error: 401", "returned error: 403")),
 )
@@ -80,14 +119,16 @@ _CHECK_ERRORS = (
 
 def _check_error(url: str, ssh_key_path: Optional[str], reason: str, stderr: str = "") -> RemoteCheckError:
     if stderr:
-        text = stderr.lower()
+        text = stderr.lower().replace("permission denied (os error", "")  # a file here, not the server
         reason = next((r for r, signs in _CHECK_ERRORS if any(s in text for s in signs)), reason)
     host = _host(url)
-    if reason == "key" and ssh_key_path:
+    if reason == "key" and ssh_key_path and 'load key "' in stderr.lower():  # ssh could not load it, so it never sent it
+        message = f"The key “{os.path.basename(ssh_key_path)}” can not be read. Add it again with its whole text."
+    elif reason == "key" and ssh_key_path:
         message = (f"The server refused the key “{os.path.basename(ssh_key_path)}”. Choose another key, "
                    "or add its public key on the server.")
     elif reason == "other":
-        text = _clone_error(stderr.replace(url, display_address(url)))
+        text = _clone_error(stderr, url)
         text = re.sub(r"\?[^\s'\"]+", "?***", mask_url_credentials(text))
         message = f"The repository could not be checked: {text.rstrip('.')}."
     else:
@@ -146,9 +187,10 @@ class GitExchange(IRepositoryExchange):
         os.makedirs(os.path.dirname(root), exist_ok=True)
         env = {"GIT_SSH_COMMAND": ssh_command(ssh_key_path)} if ssh_key_path else None
         try:
-            await JJManager(None).git_clone(url, root, env=env, timeout=settings.CLONE_TIMEOUT)
+            await JJManager(None).git_clone(url, root, env=env)
         except JJError as e:
-            raise RuntimeError(f"clone failed for {display_address(url)!r}: {_clone_error(e.stderr)}") from None
+            error = _check_error(url, ssh_key_path, "other", e.stderr)
+            raise RuntimeError(_clone_error(e.stderr, url) if error.reason == "other" else error.message) from None
 
     async def fetch(self, repo: "JJManagedRepositoryDescriptor", remote: str = "origin") -> None:
         try:
@@ -263,5 +305,5 @@ class EmptyExchange(GitExchange):
             os.makedirs(os.path.dirname(root), exist_ok=True)
             await JJManager(None).git_init(root)
         except (JJError, OSError) as e:
-            reason = _clone_error(e.stderr) if isinstance(e, JJError) else e.strerror or str(e)
+            reason = _clone_error(e.stderr, url) if isinstance(e, JJError) else e.strerror or str(e)
             raise RuntimeError(f"The project could not be created: {reason.rstrip('.')}.") from None

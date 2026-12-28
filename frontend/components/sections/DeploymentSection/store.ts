@@ -1,6 +1,7 @@
 import { reaction, runInAction } from "mobx";
 import { moveItem, movedOrder, sortByOrder } from "@/components/toolkit/Tabs/order";
 import { initComponentStore } from "@/utils/mobx";
+import { isUnknownAgentCall } from "@/app_store/rpc_error";
 import { appStore } from "@/app_store";
 import { v4 as uuidv4 } from "uuid";
 import { DeploymentServiceStore } from "@/app_store/agent/DeploymentService.generated";
@@ -26,6 +27,12 @@ export interface LogTab {
     id: string;
     label: string;
     type: "deploy" | "logs";
+    /** A log read by an agent: the process of its newest read. Other tabs find theirs by name (the label). */
+    processId?: string;
+    /** A followed log: the project it was opened in. */
+    projectId?: string;
+    /** A Logs tab of an agent without follow_logs: one read by logs(), nothing to keep alive. */
+    snapshot?: boolean;
 }
 
 export type SubTab = "services" | "browser" | "android" | "terminal";
@@ -36,6 +43,8 @@ const LANDSCAPE_QUERY = "(min-aspect-ratio: 1)";
 const SERVICES_ASK_MS = 5000;
 // A state older than this is shown with its time.
 const SERVICES_STALE_MS = 60_000;
+// How often the followed logs of the open tabs are kept alive; the agent ends one nobody prolongs.
+const LOG_PROLONG_MS = 20_000;
 
 // Chromium's own new tab page. The address needs "://": the agent puts "http://" before one without it.
 const NEW_TAB_URL = "chrome://newtab/";
@@ -97,30 +106,38 @@ export class DeploymentSectionStore {
     // Not observable: the asking for the services of the shown environment
     _askDisposer: (() => void) | null = null;
     _askTimer: number | undefined = undefined;
+    // Not observable
+    _prolongTimer: number | undefined = undefined;
 
     constructor() {
-        initComponentStore(this, { _seenProcessIds: false, _processTabsDisposer: false, _askDisposer: false, _askTimer: false });
+        initComponentStore(this, { _seenProcessIds: false, _processTabsDisposer: false, _askDisposer: false, _askTimer: false, _prolongTimer: false });
         document.addEventListener("visibilitychange", this.syncPageVisible);
+        this._prolongTimer = window.setInterval(() => this.prolongLogs(), LOG_PROLONG_MS);
         window.matchMedia(TOUCH_MEDIA_QUERY).addEventListener("change", (e) => {
             runInAction(() => { this.isMobile = e.matches; });
         });
         window.matchMedia(LANDSCAPE_QUERY).addEventListener("change", (e) => {
             runInAction(() => { this.isLandscape = e.matches; });
         });
-        // A tab for every running process, whoever started it: the UI (which opens its tab
+        // A tab for every running process but a followed log, whoever started it: the UI (which opens its tab
         // itself before the RPC), an agent via `mrgr deployment ...`, or one already running
         // when the section opens. Each process id is handled once, so a tab the user closed
         // isn't reopened.
         this._processTabsDisposer = reaction(
-            () => this.processes.filter(p => !p.is_finished).map(p => ({ id: p.id, name: p.name })),
+            () => this.processes.filter(p => !p.is_finished).map(p => ({ id: p.id, name: p.name, owner: p.owner })),
             (running) => {
                 for (const p of running) {
                     if (this._seenProcessIds.has(p.id)) continue;
                     this._seenProcessIds.add(p.id);
-                    this._showProcessTab(p.name);
+                    this._showProcessTab(p);
                 }
             },
             { fireImmediately: true }
+        );
+        // The agent keeps only the last reads of a service: the tab of a dropped one would be empty.
+        reaction(
+            () => this.logTabs.filter(t => t.processId && !this.tabProcess(t)).map(t => t.id),
+            (gone) => gone.forEach(id => this.closeLogTab(id))
         );
         // Restore saved env from project, falling back to the first available environment.
         // A stale env (another project's, or one that was removed) is replaced too.
@@ -198,7 +215,23 @@ export class DeploymentSectionStore {
         );
     }
 
-    syncPageVisible() { this.isPageVisible = !document.hidden; }
+    syncPageVisible() {
+        this.isPageVisible = !document.hidden;
+        if (this.isPageVisible) this.prolongLogs();
+    }
+
+    prolongLogs() {
+        const projectId = appStore.project.selectedProjectId ?? undefined;
+        for (const tab of this.logTabs) {
+            if (tab.type !== "logs" || tab.processId || tab.snapshot || tab.projectId !== projectId) continue;
+            const process = this.tabProcess(tab);
+            if (process && !process.is_finished) void process.prolong();
+        }
+    }
+
+    tabProcess(tab: LogTab): DeploymentProcessStore | undefined {
+        return this.processes.find(p => tab.processId ? p.id === tab.processId : p.name === tab.label);
+    }
 
     // The terminal / browser / service this section shows now (null: another section or tab), for the
     // agent context to follow.
@@ -244,7 +277,7 @@ export class DeploymentSectionStore {
     get activeLogProcess() {
         const tab = this.logTabs.find(t => t.id === this.activeLogTabId);
         if (!tab) return null;
-        return this.processes.find(p => p.name === tab.label) ?? null;
+        return this.tabProcess(tab) ?? null;
     }
 
     get deploymentContext() {
@@ -300,8 +333,15 @@ export class DeploymentSectionStore {
         return !!at && this.now - new Date(at).getTime() > SERVICES_STALE_MS;
     }
 
-    get isDeploying(): boolean {
-        return this.processes.some(p => !p.is_finished);
+    get isLogRunning(): boolean {
+        return this.activeLogProcess?.is_finished === false;
+    }
+
+    // A followed log ends by itself when its container is stopped or replaced.
+    get isLogStreamEnded(): boolean {
+        const tab = this.logTabs.find(t => t.id === this.activeLogTabId);
+        // Not for an agent's read: most end as soon as the last lines are out.
+        return tab?.type === "logs" && !tab.processId && !tab.snapshot && this.activeLogProcess?.is_finished === true;
     }
 
     get filteredServices(): DeploymentServiceStore[] {
@@ -471,6 +511,11 @@ export class DeploymentSectionStore {
 
     setActiveTerminalTab(id: string | null) { this.activeTerminalTabId = id; }
 
+    // Agents' reads alone do not open the lower part: they are found there once something else did.
+    get isLogPaneOpen(): boolean {
+        return this.activeLogTabId !== null;
+    }
+
     selectLogTab(id: string) { this.activeLogTabId = id; }
 
     openLogTab(id: string, label: string, type: "deploy" | "logs") {
@@ -521,27 +566,50 @@ export class DeploymentSectionStore {
         this.activeSubTab = "terminal";
     }
 
-    // p.name is "Deploy: svc @ env", "Deploy: svc @ env (worktree abcd1234)" or "Logs: svc @ env": same id scheme
-    // as deployService/showServiceLogs. Focus moves only when no tab is active, so a process an
-    // agent starts doesn't pull the user away from the log they are reading.
-    _showProcessTab(name: string) {
-        const deployMatch = name.match(/^Deploy: (.+)$/);
-        const logsMatch = name.match(/^Logs: (.+)$/);
-        const bootstrapMatch = name.match(/^Bootstrap: (.+)$/);
-        const id = deployMatch ? `deploy-${deployMatch[1]}` : logsMatch ? `logs-${logsMatch[1]}`
-            : bootstrapMatch ? `bootstrap-${bootstrapMatch[1]}` : null;
+    // p.name is "Deploy: svc @ env", "Deploy: svc @ env (worktree abcd1234)", "Bootstrap: env" or "Logs read: svc @ env"
+    // (an agent's read: one tab per agent and service, showing its newest read). "Logs: svc @ env", the follow users
+    // share, gets a tab only from showServiceLogs. Focus moves only when no tab is active, so a process an
+    // agent starts doesn't pull the user away from the log they are reading; a read never takes it.
+    _showProcessTab(p: { id: string; name: string; owner: string | null }) {
+        const deployMatch = p.name.match(/^Deploy: (.+)$/);
+        const bootstrapMatch = p.name.match(/^Bootstrap: (.+)$/);
+        const isRead = p.name.startsWith("Logs read: ");
+        const id = deployMatch ? `deploy-${deployMatch[1]}` : bootstrapMatch ? `bootstrap-${bootstrapMatch[1]}`
+            : isRead ? `logsread-${p.owner ?? ""}-${p.name}` : null;
         if (id === null) return;
-        if (!this.logTabs.some(t => t.id === id)) {
-            this.logTabs.push({ id, label: name, type: deployMatch || bootstrapMatch ? "deploy" : "logs" });
+        const tab = this.logTabs.find(t => t.id === id);
+        if (isRead) {
+            if (tab) tab.processId = p.id;
+            else this.logTabs.push({ id, label: p.owner ? `${p.name} · ${p.owner}` : p.name, type: "logs", processId: p.id });
+            return;
         }
+        if (!tab) this.logTabs.push({ id, label: p.name, type: "deploy" });
         if (this.activeLogTabId === null) this.activeLogTabId = id;
     }
 
     showServiceLogs(service: DeploymentServiceStore) {
         const target = `${service.name} @ ${this.activeEnv}`;
-        this.openLogTab(`logs-${target}`, `Logs: ${target}`, "logs");
+        const id = `logs-${target}`;
+        this.openLogTab(id, `Logs: ${target}`, "logs");
+        const tab = this.logTabs.find(t => t.id === id);
+        if (tab) tab.projectId = appStore.project.selectedProjectId ?? undefined;
         this.logActionCount++;
-        return service.logs();
+        return service.follow_logs(100).then(
+            () => this._setLogSnapshot(id, false),
+            (e) => {
+                // The page can be newer than the agent. One from before follow_logs rejects it: its logs()
+                // reads once, into a process named like the tab.
+                if (!isUnknownAgentCall(e, "follow_logs")) throw e;
+                return this._setLogSnapshot(id, true) ? service.logs() : undefined;
+            },
+        );
+    }
+
+    /** False when the tab was closed meanwhile. */
+    _setLogSnapshot(id: string, snapshot: boolean): boolean {
+        const tab = this.logTabs.find(t => t.id === id);
+        if (tab) tab.snapshot = snapshot;
+        return !!tab;
     }
 
     closeLogTab(id: string) {
@@ -550,13 +618,16 @@ export class DeploymentSectionStore {
         const idx = this.logTabs.findIndex(t => t.id === id);
         this.logTabs = this.logTabs.filter(t => t.id !== id);
         if (this.activeLogTabId === id) {
-            const next = this.logTabs[idx] ?? this.logTabs[idx - 1] ?? null;
+            // Reads left alone do not keep the lower part open.
+            const next = this.logTabs.some(t => !t.processId) ? this.logTabs[idx] ?? this.logTabs[idx - 1] : null;
             this.activeLogTabId = next?.id ?? null;
         }
         if (tab) {
-            const process = this.processes.find(p => p.name === tab.label);
-            // A bootstrap goes on without its tab: only its Stop button ends it.
-            if (process && !process.name.startsWith("Bootstrap: ")) void process.stop();
+            const process = this.tabProcess(tab);
+            // A bootstrap goes on without its tab: only its Stop button ends it. A log is not stopped either:
+            // others may watch the follow (it ends when nobody prolongs it), a read belongs to its agent.
+            // The read of an agent without follow_logs is the user's alone: closing its tab ends it.
+            if ((tab.type === "deploy" || tab.snapshot) && process && !process.name.startsWith("Bootstrap: ")) void process.stop();
         }
     }
 
@@ -651,6 +722,7 @@ export class DeploymentSectionStore {
         this._processTabsDisposer?.();
         this._askDisposer?.();
         window.clearInterval(this._askTimer);
+        window.clearInterval(this._prolongTimer);
         document.removeEventListener("visibilitychange", this.syncPageVisible);
     }
 }

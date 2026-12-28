@@ -8,10 +8,10 @@
     justify-content: center;
 }
 
-/* While the overlay is on, the spinners under it are hidden and keep their place. This relies on the overlay being a
-   direct child of .app, and on every spinner having "spinner" in its class name: name a new one accordingly. All of
+/* While the overlay is on, the spinners under it are hidden and keep their place. This relies on App setting app--loading
+   with the overlay, and on every spinner having "spinner" in its class name: name a new one accordingly. All of
    .app__content lies under the overlay, its modals included. */
-.app:has(> .loading_overlay) .app__content [class*="spinner"] {
+.app.app--loading .app__content [class*="spinner"] {
     visibility: hidden;
 }
 

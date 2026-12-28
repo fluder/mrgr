@@ -614,3 +614,8 @@ class IManagedRepositoryEngine(ABC):
     def read_remote(self, root: str) -> Optional[tuple[Optional[str], Optional[str]]]:
         """(address for display, path of the private key) of the repository at root without opening
         it; None when root holds none or it can't be read. Blocks: call it in a thread."""
+
+    async def has_local_work(self, root: str) -> bool:
+        """Whether the repository at root holds changes that are not on its remote: commits on any
+        branch, or files changed when it was last read. Without opening it; False when root holds
+        none (at the call: one imported meanwhile does not count) or it can't be read."""

@@ -552,22 +552,18 @@
 .deploy_section__log_pane_viewport {
     position: absolute;
     inset: 0;
+    display: flex;
+    flex-direction: column;
     background: var(--color-terminal-bg);
 }
 
-/* List scroller root. Vertical padding comes from the first/last row. */
-.deploy_section__log_pane_content {
-    height: 100%;
-    overflow-x: auto;
-    padding: 0 0.75rem 0 1.5rem;
-    scrollbar-width: thin;
-    box-sizing: border-box;
+/* Over the padding of the shared list and the space between its rows: log lines lie close. */
+.virtual_list__scroller.deploy_section__log_pane_content {
+    padding: 0.5rem 0.75rem 0.5rem 1.5rem;
 }
 
-/* virtua sets layout containment on its rows, which hides their width from the scroller:
-   without this, wide lines cannot be scrolled horizontally. */
-.deploy_section__log_pane_content > div > div {
-    contain: style !important;
+.virtual_list__row.deploy_section__log_row {
+    padding-bottom: 0;
 }
 
 .deploy_section__log_pane_empty {

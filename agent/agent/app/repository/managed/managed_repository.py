@@ -125,6 +125,12 @@ class ManagedRepository:
             return result
         return await asyncio.to_thread(read)
 
+    @staticmethod
+    async def has_local_work(url: str, engine: IManagedRepositoryEngine) -> bool:
+        """Whether the project of url was here before with changes that are not on its remote."""
+        from agent.infra.engines.sandbox import get_local_storage_sandbox_engine
+        return await engine.has_local_work(get_local_storage_sandbox_engine(url, "repo").cwd)
+
     async def list_branches(self) -> list[str]:
         return await self.desc.list_branches()
 

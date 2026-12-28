@@ -52,6 +52,8 @@ export const MilkdownEditor = container((props: {
     compact?: boolean;
     onFiles?: (files: File[]) => void;
     resolveImage?: (src: string) => Promise<string | null>;
+    // The closed keyboard bar lies under the editor, for a host with something floating over it.
+    onVkbBarClosedChange?: (closed: boolean) => void;
 }) => {
     const store = props.store;
     const rootRef = useRef<HTMLDivElement>(null);
@@ -69,6 +71,13 @@ export const MilkdownEditor = container((props: {
         const offset = focusY - el.getBoundingClientRect().top;
         anchorRef.current = { frac: (el.scrollTop + offset) / el.scrollHeight, offset };
     };
+    const vkbBarClosed = IS_TOUCH && store.vkbVisible && store.vkbCollapsed;
+    useLayoutEffect(() => {
+        if (!vkbBarClosed) return;
+        props.onVkbBarClosedChange?.(true);
+        return () => props.onVkbBarClosedChange?.(false);
+    }, [vkbBarClosed]);
+
     useLayoutEffect(() => {
         const el = scrollRef.current;
         const a = anchorRef.current;
@@ -157,7 +166,7 @@ export const MilkdownEditor = container((props: {
 
     return (
         <>
-            <div className={`milkdown_editor ${store.compact ? "milkdown_editor--compact " : ""}${SWIPE_GUARD_CLASS}`}
+            <div className={`milkdown_editor ${store.compact ? "milkdown_editor--compact " : ""}${vkbBarClosed ? "milkdown_editor--vkb_closed " : ""}${SWIPE_GUARD_CLASS}`}
                  onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop}>
                 <MilkdownToolbar store={store} />
                 <div ref={scrollRef} className="milkdown_editor__scroll" style={{ fontSize: store.fontSize }}>

@@ -1,0 +1,18 @@
+/* Signals for useFindWidgetBottom: the change of animation name fires `animationstart` when
+   Monaco's find widget opens or closes (and when an open one is displayed again). The
+   animations change nothing visible. */
+.monaco-editor .find-widget {
+    animation: find-widget-closed 1ms;
+}
+
+.monaco-editor .find-widget.visible {
+    animation-name: find-widget-open;
+}
+
+@keyframes find-widget-closed {
+    from { --find-widget-open: 0; }
+}
+
+@keyframes find-widget-open {
+    from { --find-widget-open: 1; }
+}

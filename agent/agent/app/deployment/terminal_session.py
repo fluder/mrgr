@@ -43,14 +43,14 @@ class TerminalSession(Observable):
     _output_size: int = PrivateAttr(default=0)
 
     def __init__(self, id: str, shell: str, rows: int, cols: int, name: Optional[str], cwd: str | None = None,
-                 cmd: list[str] | None = None, env: dict[str, str] | None = None, type_stty: bool = True,
+                 cmd: list[str] | None = None, env: dict[str, str] | None = None, echo: bool = True,
                  owner: str | None = None, owner_member: str | None = None, env_id: str | None = None):
         super().__init__(id=id, shell=shell, rows=rows, cols=cols, is_alive=True, claude_session_id=None, name=name,
                          owner=owner)
         self._owner_member = owner_member
         self._env_id = env_id
         status_log.track(self, "terminal")
-        self._stream_task = self.create_task(self._setup_and_stream(cwd=cwd, cmd=cmd, env=env, type_stty=type_stty))
+        self._stream_task = self.create_task(self._setup_and_stream(cwd=cwd, cmd=cmd, env=env, echo=echo))
 
     @ui_exposed
     @cli_exposed
@@ -105,10 +105,10 @@ class TerminalSession(Observable):
             self._output_size -= len(self.output_chunks[0])
             del self.output_chunks[0]
 
-    async def _setup_and_stream(self, cwd: str | None, cmd: list[str] | None, env: dict[str, str] | None = None, type_stty: bool = True) -> None:
+    async def _setup_and_stream(self, cwd: str | None, cmd: list[str] | None, env: dict[str, str] | None = None, echo: bool = True) -> None:
         started = False
         try:
-            self._infra_session = InfraTerminalSession(self.id, cwd=cwd, shell=self.shell, cmd=cmd, rows=self.rows, cols=self.cols, env=env, type_stty=type_stty)
+            self._infra_session = InfraTerminalSession(self.id, cwd=cwd, shell=self.shell, cmd=cmd, rows=self.rows, cols=self.cols, env=env, echo=echo)
             await self._infra_session.start()
             started = True
             async for chunk in self._infra_session.output_stream():

@@ -87,6 +87,8 @@ export class StateStore {
     settingsRequest: { tab: "appearance" | "tabs" | "ssh-keys" | "agents" | "language-servers" | "notifications" | "teams"; authHarness?: string; teamId?: string } | null = null;
     // Open the Team settings dialog (replaces Settings); set from the Teams tab and the Project team dialog.
     teamSettingsRequest: { teamId: string } | null = null;
+    // Project a clone found earlier work in, until the user has read that.
+    earlierWorkProjectId: string | null = null;
     // Repo actions from BranchSelect's menu; handled by ReviewSectionStore (owns the banners).
     repoActionRequest: { action: "push" | "pull" | "reset" | "refresh" } | null = null;
     // In-flight repo-level operations; BranchSelect swaps its actions button for a preloader.
@@ -386,6 +388,10 @@ export class StateStore {
 
     requestSettings(tab: "appearance" | "tabs" | "ssh-keys" | "agents" | "language-servers" | "notifications" | "teams") {
         this.settingsRequest = { tab };
+    }
+
+    setEarlierWorkNotice(projectId: string | null) {
+        this.earlierWorkProjectId = projectId;
     }
 
     requestTeamSettings(teamId: string) {

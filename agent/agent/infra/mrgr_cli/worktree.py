@@ -8,7 +8,7 @@ import sys
 from typing import Optional
 
 from .client import CallError, call, rpc, rpc_raw
-from .output import col
+from .output import col, refuse_if
 
 CONTAINER = "container"
 WORKTREE = "worktree"  # this session's own worktree (a team doer's: its task's), bound by the server
@@ -36,6 +36,7 @@ def _print_chain_conflicts(chain: dict, out=sys.stdout) -> None:
 
 def cmd_worktree_list() -> None:
     workspace = rpc(CONTAINER, "workspace")
+    refuse_if(workspace)
     main_path = rpc(CONTAINER, "workspace", call("get_sandbox")).get("cwd") or ""
     print(f"  {'WORKTREE':<36}  {'BRANCH':<16}  PATH")
     print(f"  {'─'*36}  {'─'*16}  {'─'*30}")
@@ -46,6 +47,7 @@ def cmd_worktree_list() -> None:
 
 def cmd_worktree_status() -> None:
     st = rpc(*_own_worktree(), call("refresh"), timeout=None)
+    refuse_if(st)
     changes = st.get("changes", 0)
     behind = st.get("behind", 0)
     conflicts = rpc(*_own_worktree(), call("list_conflict_files"), timeout=None) or []
@@ -87,7 +89,9 @@ def cmd_worktree_status() -> None:
 
 
 def cmd_worktree_conflicts() -> None:
-    resolving = (rpc(*_own_worktree(), call("refresh"), timeout=None) or {}).get("resolving")
+    refreshed = rpc(*_own_worktree(), call("refresh"), timeout=None)
+    refuse_if(refreshed)
+    resolving = (refreshed or {}).get("resolving")
     if resolving:
         print(f"Resolving {resolving}: fix the markers of its files, then `mrgr task resolve --done`\n"
               "(or `mrgr task resolve --abort`).")
@@ -140,6 +144,7 @@ def cmd_worktree_commit(message: str, summary: Optional[str] = None) -> None:
         result = rpc_raw(*_own_worktree(), call("commit", *args), timeout=None)
     except CallError as exc:
         _worktree_failure(exc, f"mrgr worktree commit {message!r}", handing_in=True)
+    refuse_if(result)
     if not isinstance(result, dict):  # older agent
         result = {"files": result or 0}
     files = result.get("files", 0)
@@ -163,6 +168,7 @@ def cmd_worktree_sync() -> None:
         files = rpc_raw(*_own_worktree(), call("sync"), timeout=None)
     except CallError as exc:
         _worktree_failure(exc, 'mrgr worktree commit "<message>"')
+    refuse_if(files)
     if files:
         print(f"Synced: {files} file(s) changed on the branch were brought in. Your own edits are kept\n"
               "(not handed in yet, if any). No need to sync again.")

@@ -194,7 +194,7 @@ RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # ── d (deploy tool, public dtool repo, pinned commit) ────────────────────────
-RUN pip install --no-cache-dir "git+https://github.com/fluder/dtool@b59e6d596547162229dcff33d66506ac99a6cc4f"
+RUN pip install --no-cache-dir "git+https://github.com/fluder/dtool@49dffc70363d7ffd80e60aaa59804d22668b39ce"
 
 # ── shared libraries (baked into the mrgr_lib base image — see _lib/Dockerfile) ─
 COPY --from=mrgr_lib:latest /_lib/common        /opt/mrgr/_lib/common

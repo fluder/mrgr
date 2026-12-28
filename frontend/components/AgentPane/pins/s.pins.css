@@ -79,18 +79,18 @@
 }
 
 /* The waiting line and its list stand under the bar */
-.waiting_host:has(> .pin_bar) {
+.waiting_host.waiting_host--pinned {
     display: flex;
     flex-direction: column;
 }
 
-.waiting_host:has(> .pin_bar) > .agent_pane__timeline_wrap {
+.waiting_host.waiting_host--pinned > .agent_pane__timeline_wrap {
     flex: 1;
     min-height: 0;
     height: auto;
 }
 
-.waiting_host:has(> .pin_bar) > .waiting {
+.waiting_host.waiting_host--pinned > .waiting {
     top: 1.875rem;  /* the bar's height, its border included: its line is the one between them */
     max-height: calc(100% - var(--vkb-overlap, 0px) - 1.875rem);
 }

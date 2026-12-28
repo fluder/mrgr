@@ -66,8 +66,10 @@ class CDPSession:
         except ValueError:
             pass
 
-    async def send_cmd(self, method: str, params: dict | None = None, *, timeout: float = _CMD_TIMEOUT) -> dict:
-        """Send a CDP command and return its result dict. Raises if not connected."""
+    async def send_cmd(self, method: str, params: dict | None = None, *, timeout: float = _CMD_TIMEOUT,
+                       session_id: str | None = None) -> dict:
+        """Send a CDP command (to an attached target: ``session_id``) and return its result dict.
+        Raises if not connected."""
         if self._ws is None:
             raise RuntimeError("not connected")
         self._cmd_id += 1
@@ -75,7 +77,10 @@ class CDPSession:
         fut: asyncio.Future = asyncio.get_event_loop().create_future()
         self._pending[cid] = fut
         try:
-            await self._ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
+            msg = {"id": cid, "method": method, "params": params or {}}
+            if session_id:
+                msg["sessionId"] = session_id
+            await self._ws.send(json.dumps(msg))
             return await asyncio.wait_for(asyncio.shield(fut), timeout)
         finally:
             self._pending.pop(cid, None)

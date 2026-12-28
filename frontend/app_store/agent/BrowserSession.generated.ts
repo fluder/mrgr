@@ -17,7 +17,6 @@ export interface BrowserSessionData {
     current_url: string | null;
     width: number;
     height: number;
-    is_mobile: boolean;
     bitrate: number;
     framerate: number;
     refresh_rate: number;
@@ -46,7 +45,6 @@ export class BrowserSessionStore {
     current_url: string | null;
     width: number;
     height: number;
-    is_mobile: boolean;
     bitrate: number;
     framerate: number;
     refresh_rate: number;
@@ -77,7 +75,6 @@ export class BrowserSessionStore {
         this.current_url = wrapEntity(data.current_url, transport, [...chainPath, "current_url"]) ?? null;
         this.width = wrapEntity(data.width, transport, [...chainPath, "width"]);
         this.height = wrapEntity(data.height, transport, [...chainPath, "height"]);
-        this.is_mobile = wrapEntity(data.is_mobile, transport, [...chainPath, "is_mobile"]);
         this.bitrate = wrapEntity(data.bitrate, transport, [...chainPath, "bitrate"]);
         this.framerate = wrapEntity(data.framerate, transport, [...chainPath, "framerate"]);
         this.refresh_rate = wrapEntity(data.refresh_rate, transport, [...chainPath, "refresh_rate"]);
@@ -103,7 +100,6 @@ export class BrowserSessionStore {
             current_url: observable,
             width: observable,
             height: observable,
-            is_mobile: observable,
             bitrate: observable,
             framerate: observable,
             refresh_rate: observable,

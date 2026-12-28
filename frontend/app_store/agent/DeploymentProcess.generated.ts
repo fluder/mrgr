@@ -17,6 +17,7 @@ export interface DeploymentProcessData {
     output_lines: string[];
     output_base_index: number;
     is_finished: boolean;
+    owner: string | null;
     ok: boolean | null;
 }
 
@@ -27,6 +28,7 @@ export class DeploymentProcessStore {
     output_lines: string[];
     output_base_index: number;
     is_finished: boolean;
+    owner: string | null;
     ok: boolean | null;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -39,6 +41,7 @@ export class DeploymentProcessStore {
         this.output_lines = wrapEntity(data.output_lines, transport, [...chainPath, "output_lines"]);
         this.output_base_index = wrapEntity(data.output_base_index, transport, [...chainPath, "output_base_index"]);
         this.is_finished = wrapEntity(data.is_finished, transport, [...chainPath, "is_finished"]);
+        this.owner = wrapEntity(data.owner, transport, [...chainPath, "owner"]) ?? null;
         this.ok = wrapEntity(data.ok, transport, [...chainPath, "ok"]) ?? null;
         makeObservable(this, {
             id: observable,
@@ -46,6 +49,7 @@ export class DeploymentProcessStore {
             output_lines: observable,
             output_base_index: observable,
             is_finished: observable,
+            owner: observable,
             ok: observable,
         });
     }
@@ -56,6 +60,10 @@ export class DeploymentProcessStore {
 
     async stream_from(source: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "stream_from", [source], {});
+    }
+
+    async prolong(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "prolong", [], {});
     }
 
     async stop(): Promise<any> {

@@ -62,6 +62,10 @@ export class DeploymentServiceStore {
         return callRpc(this._transport, this._chainPath, "restart", [], {});
     }
 
+    async follow_logs(lines?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "follow_logs", [lines], {});
+    }
+
     async logs(lines?: any, follow?: any, for_seconds?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "logs", [lines, follow, for_seconds], {});
     }

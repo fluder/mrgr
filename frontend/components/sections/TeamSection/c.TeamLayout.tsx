@@ -48,7 +48,7 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
                                 {branchSelect}
                                 <ChangeSetsCollapseButton store={review} />
                             </div>
-                            {vaultMode ? vaultBrowser : <div className="review_section__mode_accordion">
+                            {vaultMode ? vaultBrowser : <div className="review_section__mode_accordion review_section__mode_accordion--own_scroll">
                             <Accordion
                                 items={[{
                                     header: t("review_mode_agent"),

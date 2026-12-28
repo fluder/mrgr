@@ -2,6 +2,8 @@
 
 import sys
 
+from agent.shared.refusal import refusal_text
+
 # The line printed once before anything mrgr appends to a command's own output (command reminders,
 # the mid-turn preview of new items): the UI shows what follows the last such line as "mrgr added".
 # The same line inside a command's own output (a message, a comment, a note...) is printed escaped.
@@ -77,6 +79,14 @@ def fail(message: str, code: int = 1):
     sys.stdout.flush()  # with 2>&1 into a file the error stays the last line
     print(f"error: {message}", file=sys.stderr)
     sys.exit(code)
+
+
+def refuse_if(result) -> None:
+    """A server refusal is a normal result: print its plain text and exit 1."""
+    text = refusal_text(result)
+    if text is not None:
+        print(text)
+        sys.exit(1)
 
 
 def col(value: str, width: int) -> str:

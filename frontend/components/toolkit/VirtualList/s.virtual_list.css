@@ -33,6 +33,30 @@
 .virtual_list__scroller::-webkit-scrollbar {
     display: none;
 }
+/* A list that takes the focus (`focusable`) shows no ring for it: it is there for the keys only. */
+.virtual_list__scroller[tabindex]:focus {
+    outline: none;
+}
+/* A list that scrolls sideways. virtua sets layout containment on its rows, which hides their width from the scroller. */
+.virtual_list__scroller--sideways {
+    overflow-x: auto;
+}
+.virtual_list__scroller--sideways > div > div {
+    contain: style !important;
+}
+/* Only the horizontal bar is the browser's: the vertical one stays the drawn thumb. The standard scrollbar properties
+   switch the -webkit- rules off, so they are reset. A browser without those rules shows no bar. */
+@supports selector(::-webkit-scrollbar) {
+    .virtual_list__scroller.virtual_list__scroller--sideways {
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+    }
+    .virtual_list__scroller.virtual_list__scroller--sideways::-webkit-scrollbar {
+        display: block;
+        width: 0;
+        height: 0.6875rem;
+    }
+}
 /* virtua sets `display: block` on its scroller; as a column, the auto margin takes the room the rows leave (none when
    they fill the view). */
 .virtual_list__scroller--end {

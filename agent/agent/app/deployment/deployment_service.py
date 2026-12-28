@@ -139,23 +139,49 @@ class DeploymentService(Observable):
             return await engine.restart([self.name], await self._vault_data(engine), env=self._env_name)
 
     @ui_exposed
+    def follow_logs(self, lines: int = 100) -> str:
+        """Follow the log for the page: joins the follow that runs, else starts one. It ends when nobody
+        calls prolong() of its process any more. Returns the id of the process."""
+        name = self._process_name("Logs")
+        for process in self._process_manager.processes.values():
+            if process.name == name and process.prolong():
+                return process.id
+        process = self._process_manager.begin(name)
+        process.follow(self._log_lines(lines, follow=True))
+        return process.id
+
+    @ui_exposed
     @cli_exposed
-    async def logs(self, lines: int = 100, follow: bool = False, for_seconds: int | None = None) -> None:
-        lines = lines or 100
-        process = self._process_manager.begin(self._process_name("Logs"))
-        vault_data = await self._vault_data()
-        source = self._engine.stream_logs([self.name], vault_data, lines=lines, follow=follow, env=self._env_name)
+    async def logs(self, lines: int = 100, follow: bool = False, for_seconds: int | None = None) -> str:
+        """Read the log apart from what the page follows and from other reads. Returns the id of the process."""
+        process = self._process_manager.begin_read(self._process_name("Logs read"), _caller_session_id.get())
+        source = self._log_lines(lines or 100, follow)
         if follow and for_seconds is not None:
             async def _bounded():
                 try:
-                    async with asyncio.timeout(for_seconds):
+                    async with asyncio.timeout(for_seconds) as limit:
                         async for line in source:
                             yield line
                 except asyncio.TimeoutError:
-                    pass
+                    if not limit.expired():
+                        raise
             process.stream_from(_bounded())
         else:
             process.stream_from(source)
+        return process.id
+
+    async def _log_lines(self, lines: int, follow: bool):
+        # The vault is opened in here: the process can be stopped meanwhile and ends when it fails.
+        vault_data = await self._vault_data()
+        async for line in self._engine.stream_logs([self.name], vault_data, lines=lines, follow=follow, env=self._env_name):
+            yield line
+
+    def end_logs(self) -> None:
+        """The service or its environment was removed."""
+        names = (self._process_name("Logs"), self._process_name("Logs read"))
+        for process in self._process_manager.processes.values():
+            if process.name in names:
+                process.stop()
 
     def _process_name(self, action: str) -> str:
         """Names the environment: a new process stops the running one of the same name."""

@@ -67,12 +67,12 @@ def _call_failed(exc: CallError, who: str, env_name: str | None) -> None:
     fail(f"{who}: {exc}")
 
 
-def _follow_process(name: str, *, service: str = "", env_name: str | None = None,
+def _follow_process(name: str, *, process_id: str | None = None, service: str = "", env_name: str | None = None,
                     idle_timeout: float | None = None, first_line_timeout: float | None = None,
                     time_limit: float | None = None, verbose: bool = True) -> str | None:
-    """Print a DeploymentProcess's output until it finishes (or waits first_line_timeout for a
-    first line, goes quiet for idle_timeout after output, or time_limit seconds elapse). Returns
-    None on success or when the wait ends, 'stopped' when it was stopped, else the failure cause.
+    """Print the output of a DeploymentProcess (by process_id, else by name) until it finishes (or waits
+    first_line_timeout for a first line, goes quiet for idle_timeout after output, or time_limit seconds
+    elapse). Returns None on success or when the wait ends, 'stopped' when it was stopped, else the failure cause.
 
     verbose=False: quiet mode — emit one '.' per _DOT_INTERVAL while running; on failure
     (last line starts with 'Error:') print the last 100 output lines instead.
@@ -82,7 +82,7 @@ def _follow_process(name: str, *, service: str = "", env_name: str | None = None
         processes = rpc_raw(PROCESSES)
     except CallError as exc:
         _call_failed(exc, who, env_name)
-    process = next((p for p in processes.values() if p["name"] == name), None)
+    process = next((p for p in processes.values() if (p["id"] == process_id if process_id else p["name"] == name)), None)
     if process is None:
         fail(f"process {name!r} did not start")
     printed = 0  # absolute index of the next line to print
@@ -233,7 +233,7 @@ def cmd_deployment_stream(action: str, env_name: str, services: list[str], *, ve
     failed, stopped = [], []
     for service in _service_names(env, services):
         try:
-            rpc_raw(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
+            process_id = rpc_raw(DEPLOYMENT, "envs", env_id, "services", _service_step(env, service), call(action, **kwargs))
         except CallError as exc:
             if action == "deploy" and exc.code in ("TimeoutError", "RpcError"):
                 _call_failed(exc, service, env_name)
@@ -241,9 +241,9 @@ def cmd_deployment_stream(action: str, env_name: str, services: list[str], *, ve
         name = f"{'Deploy' if action == 'deploy' else 'Logs'}: {service} @ {env_name}"
         print(f"── {name}", file=sys.stderr)
         if action == "logs" and kwargs.get("follow"):  # stream for --for seconds
-            outcome = _follow_process(name, service=service, time_limit=kwargs.get("for_seconds"))
+            outcome = _follow_process(name, process_id=process_id, service=service, time_limit=kwargs.get("for_seconds"))
         elif action == "logs":  # the last lines (the process ends by itself)
-            outcome = _follow_process(name, service=service, idle_timeout=_LOGS_IDLE,
+            outcome = _follow_process(name, process_id=process_id, service=service, idle_timeout=_LOGS_IDLE,
                                       first_line_timeout=_LOGS_FIRST_LINE)
         else:
             outcome = _follow_process(name, service=service, env_name=env_name, verbose=verbose)

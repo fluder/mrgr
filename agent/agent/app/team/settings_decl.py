@@ -61,6 +61,11 @@ SETTINGS: list[Setting] = [
           "A session idle longer than this starts fresh at its next work (0 = never).", 55, "min"),
     _team("interrupt_wait_seconds", "General", "Interrupt wait",
           "How long a running tool call may delay an interrupt.", 600, "s"),
+    _team("member_browsers", "General", "Member browsers",
+          "How many browsers members may have open at once in one project, all members together. "
+          "A number set for one member limits that member; the team number still counts. "
+          "Browsers the user opened do not count; lowering it closes nothing. Changes apply at once.",
+          5, "browsers", min=1),
     # -- team, Sessions: Talker --
     _team("tail_items", "Talker", "Seed tail size",
           "Recent conversation items in a fresh session's seed.", 20, "items", needs_restart=True),

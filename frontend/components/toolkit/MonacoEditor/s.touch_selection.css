@@ -41,6 +41,6 @@
 }
 
 /* The editor is usually not focused during a touch selection: keep the selection as clear as a focused one. */
-.monaco_editor_wrapper:has(> .monaco_touch_handle) .monaco-editor .selected-text {
+.monaco_editor_wrapper.monaco_editor_wrapper--touch_selection .monaco-editor .selected-text {
     background-color: var(--vscode-editor-selectionBackground) !important;
 }

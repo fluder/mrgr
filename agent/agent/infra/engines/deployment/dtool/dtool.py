@@ -343,6 +343,7 @@ class DToolDeploymentEngine(IDeploymentEngine):
             cwd=self._list_dir(env),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
             limit=64 * 1024 * 1024,  # raise readline limit to prevent LimitOverrunError on long lines
         )
         try:
@@ -352,13 +353,15 @@ class DToolDeploymentEngine(IDeploymentEngine):
                     line = line[:4096] + f"...[truncated {len(line) - 4096} bytes]"
                 yield line
         finally:
-            if proc.returncode is None:
-                proc.terminate()
+            if proc.returncode is None:  # end d with all it started: in dev mode the log command is its child
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGTERM)
                 try:
-                    await asyncio.wait_for(proc.wait(), timeout=3.0)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(proc.wait(), timeout=3.0)
+                finally:  # also when this is cancelled again
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(proc.pid, signal.SIGKILL)
 
     def _work_dir(self, env: str | None) -> str:
         """Private copy of the project that d runs in for env (holds the rendered vault files too).

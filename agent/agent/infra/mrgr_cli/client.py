@@ -12,7 +12,7 @@ import atexit
 import os
 import sys
 
-from .output import fail, print_added
+from .output import fail, print_added, refuse_if
 
 # Chain roots: `project` (the owning Project) or `container` (its opened container); see agent/api/handlers/cli.py.
 DEPLOYMENT = "project.deployment"
@@ -118,7 +118,9 @@ def rpc_raw(*steps, timeout: float | None = 30.0):
 
     Steps are dotted attribute paths / list item ids (str) or `call(...)` steps.
     Raises CallError (code + fields) for errors reported by mrgr-agent."""
-    return _get_client().request(_chain(steps), timeout)
+    result = _get_client().request(_chain(steps), timeout)
+    refuse_if(result)
+    return result
 
 
 def run_async(main) -> object:

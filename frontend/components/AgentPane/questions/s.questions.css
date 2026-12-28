@@ -155,10 +155,10 @@
 }
 
 /* Under the line: the sticky prompt banner, and the top of the first message */
-.waiting_host:has(.waiting) .agent_pane__prompt_banner--top {
+.waiting_host.waiting_host--waiting .agent_pane__prompt_banner--top {
     top: 1.875rem;
 }
 
-.waiting_host:has(.waiting) .agent_pane__item[data-item-index="0"] {
+.waiting_host.waiting_host--waiting .agent_pane__item[data-item-index="0"] {
     padding-top: 2.1875rem;
 }

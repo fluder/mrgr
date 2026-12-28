@@ -11,7 +11,7 @@ from common import Observable
 from pydantic import Field, PrivateAttr
 
 import agent.settings as settings
-from agent.infra.browser.session import BrowserSessionManager
+from agent.infra.browser.session import DEFAULT_SIZE, BrowserSessionManager, browser_size
 from agent.infra.logging import status_log
 from agent.shared.exposure import ui_exposed, cli_exposed
 
@@ -58,7 +58,6 @@ class BrowserSession(Observable):
     current_url: Optional[str]
     width: int
     height: int
-    is_mobile: bool
     bitrate: int
     framerate: int
     refresh_rate: int = 60  # display refresh (Hz): what the page's requestAnimationFrame runs at
@@ -106,14 +105,15 @@ class BrowserSession(Observable):
         name: Optional[str] = None,
         owner: Optional[str] = None,
         owner_session_id: Optional[str] = None,
+        width: int = DEFAULT_SIZE[0],
+        height: int = DEFAULT_SIZE[1],
     ):
         super().__init__(
             id=id,
             cwd=cwd,
             current_url=None,
-            width=1280,
-            height=720,
-            is_mobile=False,
+            width=width,
+            height=height,
             bitrate=2000,
             framerate=30,
             is_alive=True,
@@ -141,11 +141,14 @@ class BrowserSession(Observable):
 
     @classmethod
     async def open(cls, url: str, session_id: Optional[str] = None, name: Optional[str] = None,
-                   owner: Optional[str] = None, owner_session_id: Optional[str] = None) -> "BrowserSession":
-        """Start a streamed Chromium at `url`; the owner must `_close()` it."""
+                   owner: Optional[str] = None, owner_session_id: Optional[str] = None,
+                   width: Optional[int] = None, height: Optional[int] = None) -> "BrowserSession":
+        """Start a streamed Chromium at `url`, in the default size unless one is given; the owner must
+        `_close()` it."""
         session_id = session_id or str(uuid.uuid4())
         manager = _browser_manager()
-        await manager.create(session_id)
+        width, height = browser_size(width, height)
+        await manager.create(session_id, width, height)
         return cls(
             id=session_id,
             manager=manager,
@@ -155,6 +158,8 @@ class BrowserSession(Observable):
             name=name,
             owner=owner,
             owner_session_id=owner_session_id,
+            width=width,
+            height=height,
         )
 
     @ui_exposed
@@ -275,6 +280,7 @@ class BrowserSession(Observable):
 
     @ui_exposed
     def resize(self, width: int, height: int) -> None:
+        width, height = browser_size(width, height)
         self.width = width
         self.height = height
         self.create_task(self._manager.resize(self.id, width, height))

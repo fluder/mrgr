@@ -1,4 +1,5 @@
 import React from "react";
+import { computed } from "mobx";
 import { observer } from "mobx-react-lite";
 import { appStore } from "@/app_store";
 import { mapMemory, VirtualListHandle } from "@/components/toolkit/VirtualList";
@@ -75,6 +76,8 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     const fileDrop = useFileDrop(view === "chat" && member.on ? draft : null);
     const [error, setError] = React.useState<string | null>(null);
     const stripRef = React.useRef<HTMLDivElement>(null);
+    // Makes room under the waiting line. Computed: the view renders again only when the line comes or goes.
+    const hasWaiting = React.useMemo(() => computed(() => store.questions.openQuestions(store.team!, member).length > 0), [store, member]).get();
     const chatListRef = React.useRef<VirtualListHandle>(null);
     const inputAreaRef = React.useRef<HTMLDivElement>(null);
     const [cursorRequest, setCursorRequest] = React.useState<{ pos: number } | null>(null);
@@ -140,7 +143,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
 
     return (
         <>
-            <div className="agent_pane__timeline_strip_outer waiting_host" data-testid={`member-view-${member.name}`} ref={stripRef}
+            <div className={"agent_pane__timeline_strip_outer waiting_host" + (view === "chat" && hasWaiting ? " waiting_host--waiting" : "") + (view === "chat" && member.pins?.length ? " waiting_host--pinned" : "")} data-testid={`member-view-${member.name}`} ref={stripRef}
                  onAnimationEnd={e => { if (e.animationName === "pin_mark") store.pins.mark(null); }}>
                 {view === "chat" && <MemberPins store={store} member={member} />}
                 <div className="agent_pane__timeline_wrap">

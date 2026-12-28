@@ -106,6 +106,7 @@ export const MonacoEditor = container((props: {
     const overlayRef = useRef<HTMLDivElement>(null);
     const vkbSpacerRef = useRef<HTMLDivElement>(null);
     const isScrollbarDragRef = useRef(false);
+    const [touchSelecting, setTouchSelecting] = useState(false);
     const viewStateKeyRef = useRef<string | undefined>(store.viewStateKey);
     const scrollSyncKeyRef = useRef<string | undefined>(store.scrollSyncKey);
 
@@ -147,7 +148,7 @@ export const MonacoEditor = container((props: {
 
     return (
         <>
-            <div ref={wrapperRef} className={`monaco_editor_wrapper ${SWIPE_GUARD_CLASS}${IS_TOUCH ? ' monaco_editor_wrapper--touch' : ''}`} style={store.hidden ? { opacity: 0, pointerEvents: 'none' } : undefined}>
+            <div ref={wrapperRef} className={`monaco_editor_wrapper ${SWIPE_GUARD_CLASS}${IS_TOUCH ? ' monaco_editor_wrapper--touch' : ''}${touchSelecting ? ' monaco_editor_wrapper--touch_selection' : ''}${store.vkbBarClosed ? ' monaco_editor_wrapper--vkb_closed' : ''}`} style={store.hidden ? { opacity: 0, pointerEvents: 'none' } : undefined}>
                 {props.modifiers && props.modifiers.length > 0 && (
                     <div className="monaco_editor__modifiers">
                         {props.modifiers.map((mod, i) => (
@@ -163,7 +164,7 @@ export const MonacoEditor = container((props: {
                 {nativeScroll ? <FollowScroller adapter={scrollAdapter}>{editorHost}</FollowScroller> : editorHost}
                 {IS_TOUCH && <div ref={overlayRef} className="monaco_input_overlay" data-suppress-tap-click onContextMenu={e => e.preventDefault()} />}
                 {IS_TOUCH && <div ref={vkbSpacerRef} />}
-                {IS_TOUCH && <TouchSelection store={store} wrapperRef={wrapperRef} overlayRef={overlayRef} isScrollbarDragRef={isScrollbarDragRef} />}
+                {IS_TOUCH && <TouchSelection store={store} wrapperRef={wrapperRef} overlayRef={overlayRef} isScrollbarDragRef={isScrollbarDragRef} onShownChange={setTouchSelecting} />}
                 {conflictCount > 0 && (
                     <div className="monaco_conflict_nav">
                         <button className="monaco_conflict_nav__btn" onClick={conflictPrev} title="Previous conflict">↑</button>

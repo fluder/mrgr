@@ -116,6 +116,41 @@
     margin-top: -0.625rem;
 }
 
+/* Reserved height: a progress bar or an error appearing does not move anything. */
+.dashboard_section__clone_status {
+    height: 6rem;
+    overflow-y: auto;
+}
+
+.dashboard_section__progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.dashboard_section__progress_head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.dashboard_section__progress_label {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+}
+
+.dashboard_section__abort_btn {
+    width: auto;
+    flex-shrink: 0;
+}
+
+.dashboard_section__error_detail {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+
 .dashboard_section__error {
     font-size: 0.8125rem;
     color: var(--color-on-accent);
@@ -283,6 +318,32 @@
 .dashboard_section__clone_input {
     flex: 1;
     min-width: 0;
+}
+
+/* A placeholder too long for a phone ends with an ellipsis: in the input, and in the overlay shown with the virtual keyboard */
+.dashboard_section__clone_input,
+.dashboard_section__clone_input::placeholder {
+    text-overflow: ellipsis;
+}
+
+.dashboard_section__clone_input + .text_input__cursor_overlay .cursor_display__placeholder {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The clone error fills the fixed place under the form and scrolls inside itself, so its scrollbar does not narrow it.
+   A shade on the bottom edge says that the text goes on: the second layer covers it once the end is in view. */
+.dashboard_section__clone_status > .dashboard_section__error {
+    box-sizing: border-box;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    background:
+        linear-gradient(var(--color-danger), var(--color-danger)) bottom / 100% 0.75rem no-repeat local,
+        linear-gradient(transparent, rgba(0, 0, 0, 0.45)) bottom / 100% 0.75rem no-repeat scroll,
+        var(--color-danger);
 }
 
 .dashboard_section__clone_btn {

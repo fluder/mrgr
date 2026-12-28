@@ -92,6 +92,7 @@ class Harness(Observable):
     _terminal_auth: dict[str, dict] = PrivateAttr(default_factory=dict)  # method id -> terminal spec
     _auth_task: asyncio.Task | None = PrivateAttr(default=None)  # agent-driven `authenticate` call
     _opener_token: str | None = PrivateAttr(default=None)
+    _auth_size: tuple[int | None, int | None] = PrivateAttr(default=(None, None))  # of `auth_browser`
     _browser_lock: asyncio.Lock = PrivateAttr(default_factory=asyncio.Lock)
     _auth_jail_id: str | None = PrivateAttr(default=None)  # jailed login terminal (OAuth callback host)
     _auth_engine: object = PrivateAttr(default=None)       # agent-driven login: its engine (and jail)
@@ -127,10 +128,12 @@ class Harness(Observable):
         self._probe_task = self.create_task(self._run_probe(), name=f"harness-probe:{self.info.id}")
 
     @ui_exposed
-    async def authenticate(self, method_id: Optional[str] = None) -> None:
+    async def authenticate(self, method_id: Optional[str] = None, width: Optional[int] = None,
+                           height: Optional[int] = None) -> None:
         """Start a login flow in the background; it ends by re-probing.
 
-        A terminal method opens `auth_terminal`; any flow that opens a URL gets `auth_browser`.
+        A terminal method opens `auth_terminal`; any flow that opens a URL gets `auth_browser`,
+        `width` x `height` large if given (the room the client shows it in).
         Env-var methods are set via set_env instead.
         """
         method = next((m for m in self.auth_methods if m.id == (method_id or self.default_auth_method)), None)
@@ -139,6 +142,7 @@ class Harness(Observable):
             if env_vars:
                 raise RuntimeError(f"This agent authenticates via environment variables ({', '.join(env_vars)}); set them in its settings.")
             raise RuntimeError("This agent offers no login method that can run here.")
+        self._auth_size = (width, height)
         if method.type == "terminal":
             self.auth_method = method.id
             spec = self._terminal_auth[method.id]
@@ -341,7 +345,6 @@ class Harness(Observable):
         self.auth_terminal = TerminalSession(
             id=str(uuid.uuid4()), shell=shell, rows=24, cols=100,
             name=f"{self.info.name or self.info.id} login", cwd=_probe_cwd(), cmd=cmd, env=env,
-            type_stty=False,
         )
         self.status, self.status_message = "authenticating", None
         self.create_task(self._reprobe_after(self.auth_terminal), name=f"harness-auth:{self.info.id}")
@@ -355,7 +358,8 @@ class Harness(Observable):
                 await self.auth_browser.navigate(url)
                 return
             await self._close_auth_browser()
-            self.auth_browser = await BrowserSession.open(url, name=f"{self.info.name or self.info.id} login")
+            self.auth_browser = await BrowserSession.open(
+                url, name=f"{self.info.name or self.info.id} login", width=self._auth_size[0], height=self._auth_size[1])
             await self._attach_auth_browser()
 
     async def _reprobe_after(self, terminal: TerminalSession) -> None:

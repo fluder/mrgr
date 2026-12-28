@@ -2,6 +2,7 @@ import { reaction, observable } from "mobx";
 import * as monaco from 'monaco-editor';
 import { initComponentStore, noop } from "@/utils/mobx";
 import { pauseEditorRecording } from "@/recorder/events";
+import { isTouchDevice } from "@/utils/device";
 
 export interface LineDecoration {
     startLine: number;
@@ -76,6 +77,11 @@ export class MonacoEditorStore {
     vkbVisible: boolean = false;
     vkbCollapsed: boolean = true;
     _vkbHistoryPushed: boolean = false;
+
+    // The closed keyboard bar lies under the editor: it and what floats over it keep clear of the bar.
+    get vkbBarClosed(): boolean {
+        return isTouchDevice() && !this.hidden && this.vkbVisible && this.vkbCollapsed;
+    }
 
     // Editor instance lifecycle — null until the component calls attachEditorInstance.
     // observable.ref: MobX tracks reference changes but never observes Monaco internals.

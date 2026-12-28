@@ -91,8 +91,8 @@ export class HarnessStore {
         return callRpc(this._transport, this._chainPath, "check", [], {});
     }
 
-    async authenticate(method_id?: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "authenticate", [method_id], {});
+    async authenticate(method_id?: any, width?: any, height?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "authenticate", [method_id, width, height], {});
     }
 
     async close_auth(): Promise<any> {

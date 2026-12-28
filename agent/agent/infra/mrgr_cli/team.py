@@ -9,7 +9,7 @@ import shutil
 import sys
 
 from .client import call, rpc, rpc_raw
-from .output import fail, print_added
+from .output import fail, print_added, refuse_if
 from .output import col
 
 TEAM = "team"
@@ -425,6 +425,7 @@ def cmd_task(action: str, args: dict) -> None:
             print(line + _fit(tags + (t.get("title") or ""), len(line)))
         return
     if action == "diff":
+        refuse_if(result)
         _print_diff(result, bool(args.get("--stat")))
         return
     if action == "dropped":

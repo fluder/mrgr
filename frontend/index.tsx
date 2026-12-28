@@ -12,6 +12,7 @@ import { appStore } from "@/app_store";
 import { InputProvider } from "@/components/toolkit/InputProvider";
 import { UnsavedGuardDialog } from "@/components/toolkit/UnsavedGuard";
 import { LoginExpiredDialog } from "@/components/LoginExpiredDialog";
+import { EarlierWorkDialog } from "@/components/sections/DashboardSection/c.EarlierWorkDialog";
 import { ReplayDebug } from "@/components/ReplayDebug";
 import { defaultBindings } from "@/utils/input_manager/defaultBindings";
 
@@ -45,7 +46,7 @@ function render() {
                     Something went wrong. <button onClick={() => window.location.reload()}>Reload</button>
                 </div>
             )}>
-                <InputProvider defaultBindings={defaultBindings}><App /><UnsavedGuardDialog /><LoginExpiredDialog /><RecorderMark /><ReplayDebug />{(window as any).config?.show_fps === true && <FpsCounter />}</InputProvider>
+                <InputProvider defaultBindings={defaultBindings}><App /><UnsavedGuardDialog /><LoginExpiredDialog /><EarlierWorkDialog /><RecorderMark /><ReplayDebug />{(window as any).config?.show_fps === true && <FpsCounter />}</InputProvider>
             </ErrorBoundary>,
             element,
         );

@@ -53,3 +53,13 @@ const errorRegistry: Record<string, RpcErrorCtor> = {};
 export function registerRpcError(code: string, ctor: RpcErrorCtor): void {
     errorRegistry[code] = ctor;
 }
+
+/** True when an agent older than the page rejected the call of `method` as such: it has no such method, or
+ * the method does not take these arguments. Matches the words of the agent's rpc handler and of Python. */
+export function isUnknownAgentCall(error: unknown, method: string): boolean {
+    if (!(error instanceof RpcError)) return false;
+    if (error.code === "ValueError") return new RegExp(`^'?\\w+'? has no attribute '?${method}'?$`).test(error.message);
+    if (error.code !== "TypeError") return false;
+    return new RegExp(`^(\\w+\\.)*${method}\\(\\) (takes .*positional arguments? but \\d+ (was|were) given`
+        + `|got an unexpected keyword argument |missing \\d+ required (positional|keyword-only) arguments?)`).test(error.message);
+}

@@ -28,6 +28,8 @@ class ManagedRepositorySession(Observable, IRepository, IProjectContainer):
     branches: list[str] = Field(default_factory=list)
     remote_url: Optional[str] = None  # address of the remote for display (login hidden); None = no remote
     active_key: Optional[str] = None
+    # Selecting it opened a project that was here before, with commits or changes not on its remote.
+    earlier_work: bool = False
     engine: str = "jj"
 
     _repo: ManagedRepository = PrivateAttr()

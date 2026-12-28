@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect } from "react";
+import { IObservableValue, observable } from "mobx";
 import { observer } from "mobx-react-lite";
 import { VirtualListHandle } from "@/components/toolkit/VirtualList";
 import { appStore } from "@/app_store";
@@ -14,6 +15,23 @@ const PROMPT_BANNERS: ChatBannerOptions<PromptEventStore> = {
     isTarget: item => item.type === "user" && !item.composed && !!item.content,
     text: item => item.content,
 };
+
+// Its own observer: the bottom banner coming or going re-renders this element only, not the list in it.
+const TimelineWrap = observer(function TimelineWrap(props: {
+    bannerBelow: IObservableValue<PromptEventStore | null> | null;  // null: no banners are shown
+    tabId: string;
+    wrapRef: React.Ref<HTMLDivElement>;
+    order: number;
+    children: React.ReactNode;
+}) {
+    const below = !!props.bannerBelow?.get();
+    return (
+        <div className={"agent_pane__timeline_wrap" + (below ? " agent_pane__timeline_wrap--banner_below" : "")} data-tab-id={props.tabId}
+             ref={props.wrapRef} style={{ order: props.order }}>
+            {props.children}
+        </div>
+    );
+});
 
 // One session tab of the strip: its timeline and, for the tab in use, the banners and the waiting messages.
 export const SessionTimeline = observer(function SessionTimeline(props: {
@@ -36,6 +54,7 @@ export const SessionTimeline = observer(function SessionTimeline(props: {
     // A capped history drops its oldest rows: the saved row index moves with them.
     useEffect(() => { if (loaded) store.followScrollPlace(tab.id); }, [loaded, live.length, live[0]?.event_id]);
     const wrap = useAskWhenEmpty(history, loaded && !items.length, isActive);
+    const [bannerBelow] = React.useState(() => observable.box<PromptEventStore | null>(null, { deep: false }));
     const listRef = useCallback((list: VirtualListHandle<PromptEventStore> | null) => props.onList(tab.id, list), [tab.id, props.onList]);
     const renderItem = (item: PromptEventStore, index: number) => (
         <TimelineItem
@@ -49,7 +68,7 @@ export const SessionTimeline = observer(function SessionTimeline(props: {
         />
     );
     return (
-        <div className="agent_pane__timeline_wrap" data-tab-id={tab.id} ref={wrap} style={{ order: props.position }}>
+        <TimelineWrap bannerBelow={isActive && loaded && items.length > 0 ? bannerBelow : null} tabId={tab.id} wrapRef={wrap} order={props.position}>
             <div className="agent_pane__timeline_list">  {/* the banners lie over the list, not over the lines below it */}
                 {loaded && items.length > 0 ? (  // the list reads its saved place when it mounts: not before the history is loaded
                     <ChatList<PromptEventStore>
@@ -60,12 +79,13 @@ export const SessionTimeline = observer(function SessionTimeline(props: {
                         testId="agent-timeline"
                         active={isActive}
                         banners={isActive ? PROMPT_BANNERS : undefined}
+                        bannerBelow={bannerBelow}
                         onTrim={forgetItemOpen}
                         memory={{ read: () => store.readScrollPlace(tab.id), write: memo => store.writeScrollPlace(tab.id, memo) }}
                     />
                 ) : <div className="virtual_list__host" />}
             </div>
             {isActive && <WaitingMessages session={tab.session} />}
-        </div>
+        </TimelineWrap>
     );
 });

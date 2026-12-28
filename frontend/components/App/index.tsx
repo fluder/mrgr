@@ -112,6 +112,7 @@ export const App = container((props: {
     // An open project stays mounted under the agent screen, so nothing typed in it is lost.
     const agentScreen = isAgentAway && <div className="app__agent_setup"><AgentSetup /></div>;
     const loading = !isAgentAway && (appStore.project.isSelectingProject || !appStore.agent.isConnected) && <LoadingOverlay />;
+    const appClass = loading ? "app app--loading" : "app";
 
     const activityBar = (
         <ActivityBar
@@ -125,7 +126,7 @@ export const App = container((props: {
 
     if (!hasProject) {
         return (
-            <div className="app">
+            <div className={appStore.project.isSelectingProject && !isAgentAway ? "app app--loading" : "app"}>
                 {activityBar}
                 <main className="app__content">
                     {isAgentAway ? <AgentSetup /> : <DashboardSection />}
@@ -161,7 +162,7 @@ export const App = container((props: {
 
     if (store.isMobile) {
         return (
-            <div className="app">
+            <div className={appClass}>
                 {activityBar}
                 <main className="app__content" {...swipeHandlers}>
                     {sections}
@@ -177,7 +178,7 @@ export const App = container((props: {
     }
 
     return (
-        <div className="app" data-agent-open={store.isAgentOpen}>
+        <div className={appClass} data-agent-open={store.isAgentOpen}>
             {activityBar}
             <main className="app__content">
                 <Split

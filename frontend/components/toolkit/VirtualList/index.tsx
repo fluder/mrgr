@@ -50,7 +50,7 @@ function useFollowLastItem(listId: string | undefined, lastKey: string | undefin
 // list is unmounted or hidden, so an index would point at another row) and the px offset into it (row sizes are
 // estimates until measured, so a plain scroll offset does not come back to the same row).
 export type ListAnchor = { key: string; inset: number };
-export type ListMemo = { stuck: boolean; anchor: ListAnchor | null };
+export type ListMemo = { stuck: boolean; anchor: ListAnchor | null; side?: number };  // side: scrolled sideways by
 // The owner's storage of one list's place: read once at mount, written while the list is used.
 export type ListMemory = { read: () => ListMemo | undefined; write: (memo: ListMemo) => void };
 // The storage of an owner that keeps the places of its lists in a map.
@@ -127,6 +127,13 @@ export type VirtualListProps<T> = {
     loadingStart?: boolean;
     classNames?: ListClassNames;
     active?: boolean;  // false for a list beside the one in use: the find key is not meant for it
+    // Rows may be wider than the view: the list scrolls sideways too, with a horizontal bar of the browser.
+    sideways?: boolean;
+    // Names how the rows are laid out (e.g. wrapped or not): with another value they are measured anew, at the same place.
+    layoutKey?: string;
+    // A click on the list gives it the focus, so that keys pressed then (PageUp) are known to the list and stop the
+    // following, not only scroll it until the next row pins it back.
+    focusable?: boolean;
 };
 
 // A list follows its end until the user scrolls up: that stops it at the input itself (wheel, finger, key), so that no
@@ -160,7 +167,21 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     const trimmedAtBottom = trim.has("list") && atBottom.current;
     const shift = (trim.has("list") && !atBottom.current) || trim.prepended.has("list");
     const vlistKey = React.useRef(0);
-    if (trimmedAtBottom) vlistKey.current++;
+    // Another layout changes every row's height: virtua's sizes are of no use, so the list starts over too. A list that
+    // was scrolled up comes back to the top of its anchor row (the offset into that row was of the old layout).
+    const layout = React.useRef(props.layoutKey);
+    const relaid = layout.current !== props.layoutKey;
+    const side = React.useRef(memo?.side ?? 0);  // how far the list is scrolled sideways: a fresh or remounted one goes there
+    const refocus = React.useRef(false);  // the list that a fresh one replaces had the focus
+    if (trimmedAtBottom || relaid) {
+        layout.current = props.layoutKey;
+        vlistKey.current++;
+        // read in render: the old scroller still stands
+        refocus.current = !!props.focusable && document.activeElement === hostRef.current?.querySelector(".virtual_list__scroller");
+        if (relaid) side.current = 0;
+        if (relaid) lastOffset.current = -1;  // nothing is known of the fresh list's place yet
+        if (relaid && anchor.current) anchor.current = { key: anchor.current.key, inset: 0 };
+    }
     const listRows = trim.held.has("list") && !trimmedAtBottom ? rows.slice(0, rows.length - trim.held.get("list")!) : rows;  // rows appended in the trimming render wait one render
     const { isFolded } = props;
     const shownRows = isFolded && rows.reduce<number[]>((shown, row, i) => { if (!isFolded(row)) shown.push(i); return shown; }, []);
@@ -219,7 +240,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     const acted = React.useRef(false);  // the user (or the owner for them) moved the list since it was mounted
     const userSinceBottom = React.useRef(false);  // ... since our last pin to the end
     const finding = React.useRef(false);  // the find key was pressed: unlike the mark above, our pins do not clear this
-    const leaving = React.useRef(false);  // stopped following at an input whose scroll has not arrived yet
+    const leaving = React.useRef<false | "input" | "call">(false);  // stopped following (at an input or by the owner) and the scroll of it has not arrived yet
     const lastHeight = React.useRef(0);  // content height at the last scroll
     const touch = React.useRef({ x: 0, y: 0, moves: false });
     const scrollerOf = () => hostRef.current?.querySelector<HTMLElement>(".virtual_list__scroller");
@@ -229,7 +250,9 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     const laidOut = () => !!hostRef.current?.clientWidth;
     // Nothing is written before the user acted: a restore that lands elsewhere while rows are unmeasured must not
     // overwrite the saved place.
-    const remember = () => { if (acted.current && laidOut()) memory?.write({ stuck: atBottom.current, anchor: anchor.current }); };
+    const remember = () => {
+        if (acted.current && laidOut()) memory?.write({ stuck: atBottom.current, anchor: anchor.current, ...(side.current ? { side: side.current } : null) });
+    };
     const gesture = React.useRef(0);  // counts the user's gestures, for the owner asked for earlier rows
     const lastWheel = React.useRef(-Infinity);
     const userActed = () => {
@@ -246,7 +269,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     const leaveBottom = () => {
         if (!atBottom.current || !scrollerOf()?.scrollTop) return;  // a list with nothing above has nowhere to go
         atBottom.current = false;
-        leaving.current = true;
+        leaving.current = "input";
         noteAnchor();  // the button comes with the scroll: drawn before it, under the pointer, it would take the wheel
         remember();
     };
@@ -277,7 +300,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         const { offset = 0, smooth = false } = options;
         acted.current = true;
         restoring.current = false;
-        leaving.current = true;  // until its scroll arrives, being at the end does not count
+        leaving.current = "call";  // until its scroll arrives, being at the end does not count
         atBottom.current = false;
         setStuck(false);
         anchor.current = { key, inset: Math.max(0, offset) };
@@ -380,7 +403,6 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         if (h.scrollOffset === lastOffset.current) return;  // growth under a still scrollTop is not leaving the bottom
         const before = lastOffset.current;
         lastOffset.current = h.scrollOffset;
-        leaving.current = false;
         noteAnchor();
         // The DOM is the truth: virtua's viewport size lags the scroll event after a viewport resize.
         // A following list reads the DOM: its content can shrink a lot at once (folded lines), leaving the cached height stale.
@@ -390,6 +412,10 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         const height = el ? el.scrollHeight : d.sh, shrunk = height < lastHeight.current;
         lastHeight.current = height;
         const up = h.scrollOffset < before;
+        // The scroll of an earlier pin can arrive after the input that stopped the following, before the input has
+        // moved the list: still at the end, but not the user coming back to it.
+        if (leaving.current === "input" && at && !up) return;
+        leaving.current = false;
         if (!at && atBottom.current && !up && selecting()) return;  // rows not pinned yet are not the user leaving
         // A following list that is off its end without the user having left it: our own follow landing short on a row
         // whose size was still estimated (a downward move; also the first event of a fresh list, before = -1), or the
@@ -401,6 +427,20 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         remember();
         checkStart(up && !shrunk && userSinceBottom.current, h.scrollOffset);
     };
+    // A list is as wide as its mounted rows, and a fresh one mounts only some of them: the browser would cut the place
+    // short. So while scrolled sideways the content is at least as wide as that place needs.
+    const holdSide = (el: HTMLElement) => {
+        const content = el.firstElementChild as HTMLElement | null;
+        if (content) content.style.minWidth = side.current ? `${side.current + el.clientWidth}px` : "";
+    };
+    // virtua tells of vertical moves only. Scroll events do not bubble: taken on their way down.
+    const onSideScroll = (e: React.UIEvent) => {
+        const el = scrollerOf();
+        if (!el || e.target !== el || !laidOut() || el.scrollLeft === side.current) return;
+        side.current = el.scrollLeft;
+        holdSide(el);
+        remember();
+    };
     const onWheel = (e: React.WheelEvent) => {
         if (e.timeStamp - lastWheel.current > WHEEL_GAP_MS) gesture.current++;
         lastWheel.current = e.timeStamp;
@@ -408,7 +448,8 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         finding.current = false;
         const el = scrollerOf();
         if (e.deltaY > 0) leaving.current = false;
-        else if (e.deltaY < 0 && !e.ctrlKey && movesList(e.target, el)) { leaveBottom(); checkStart(true); }  // at the top no scroll follows
+        // In a list that scrolls sideways a wheel that goes mostly sideways (or with shift) is not a move up.
+        else if (e.deltaY < 0 && !e.ctrlKey && !(props.sideways && (e.shiftKey || Math.abs(e.deltaX) >= -e.deltaY)) && movesList(e.target, el)) { leaveBottom(); checkStart(true); }  // at the top no scroll follows
         // The button lies over the list but outside its scroller, so the browser does not scroll the list for a wheel on it.
         if (el && !e.ctrlKey && (e.target as Element).closest(".virtual_list__scroll_btn")) el.scrollTop += e.deltaY * (e.deltaMode === 1 ? LINE_PX : 1);
     };
@@ -435,7 +476,8 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         if (!e.repeat) gesture.current++;
         userActed();
         const typing = (e.target as Element).closest("input, textarea, select");
-        if (UP_KEYS.includes(e.key) && !typing && movesList(e.target, scrollerOf())) { leaveBottom(); checkStart(true); }
+        const tabKey = e.key === "PageUp" && (e.ctrlKey || e.altKey || e.metaKey);  // the browser's, e.g. a switch of its tabs
+        if (UP_KEYS.includes(e.key) && !tabKey && !typing && movesList(e.target, scrollerOf())) { leaveBottom(); checkStart(true); }
     };
     // A held mouse button may be selecting text, which scrolls the list at its edges without any other input.
     const onPointerDown = (e: React.PointerEvent) => {
@@ -487,6 +529,14 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         mo.observe(inner, { subtree: true, attributes: true, attributeFilter: ["style"] });
         return () => mo.disconnect();
     }, [vlistKey.current]);
+    React.useLayoutEffect(() => {
+        const el = scrollerOf();
+        if (el && props.sideways && side.current) {
+            holdSide(el);
+            el.scrollLeft = side.current;
+        }
+        if (el && refocus.current) el.focus({ preventScroll: true });
+    }, [vlistKey.current]);
     React.useEffect(() => {
         if (atBottom.current) followEnd();
         else if (anchor.current) { restoring.current = true; restoreAnchor(); }
@@ -526,16 +576,23 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         return () => ro.disconnect();
     }, []);
 
+    const scrollerClass = [
+        "virtual_list__scroller", props.alignEnd && "virtual_list__scroller--end",
+        props.sideways && "virtual_list__scroller--sideways",
+    ].filter(Boolean).join(" ");
+
     return (
         <div className={withClass("virtual_list__host", classNames?.host)} data-testid={testId} ref={hostRef} data-following={stuck || undefined}
+             onScrollCapture={props.sideways ? onSideScroll : undefined}
              onWheel={onWheel} onPointerDown={onPointerDown} onKeyDown={onKeyDown}
              onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
             <KeepPlaceContext.Provider value={keepPlace}>
             <VList
                 key={vlistKey.current}
                 ref={listRef}
-                className={withClass(props.alignEnd ? "virtual_list__scroller virtual_list__scroller--end" : "virtual_list__scroller", classNames?.scroller)}
+                className={withClass(scrollerClass, classNames?.scroller)}
                 data={listRows}
+                tabIndex={props.focusable ? -1 : undefined}
                 shift={shift}
                 bufferSize={OVERSCAN_PX}
                 keepMounted={kept}

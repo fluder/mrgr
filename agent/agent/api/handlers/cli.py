@@ -150,6 +150,11 @@ async def _untraced_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any
     return await _handle_cli_rpc_call(req, conn)
 
 
+def _diff_refusal(command: str, stat: str) -> str:
+    return (f"`mrgr {command}` without `--stat` is refused for a talker: use `mrgr {stat} --stat` for the file "
+            f"list with line counts, or `mrgr queue add <task> \"<question>\"` to ask the doer for the code.")
+
+
 async def _handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
     if not req.chain:
         raise ValueError("empty chain")
@@ -167,14 +172,23 @@ async def _handle_cli_rpc_call(req: RpcCallSchema, conn: CliConnection) -> Any:
         raise PermissionError("use the `vault` root: `mrgr vault …`")
     if head.method == "workspace" and (len(rest) != 1 or rest[0].method != "diff"):
         raise PermissionError("`mrgr workspace` only has `diff` (read-only): list and print the user's uncommitted edits")
-    if head.method not in ("team", "workspace"):
-        # Terminal, browser, deployment and the worktree are a doer's; a talker has
-        # only the `team` root (messages, tasks, queue, KB, notes, reminders) and `workspace diff`.
-        from agent.app.team.cli_facade import TALKER, refuse, session_side
-        if session_side(_project_of(conn.agent_session_id), conn.agent_session_id) == TALKER:
-            raise refuse(TALKER, {"container": "mrgr worktree", "worktree": "mrgr worktree", "session_deployment": "mrgr deployment",
-                                  "vault": "mrgr vault"}.get(
-                head.method, "mrgr terminal / browser / deployment"))
+    from agent.app.team.cli_facade import TALKER, refuse, session_side
+    from agent.shared.refusal import refusal
+    side = session_side(_project_of(conn.agent_session_id), conn.agent_session_id)
+    if side == TALKER:
+        step = rest[0] if rest else None
+        action = (step.args[0] if step and step.args else step.kwargs.get("action")) if step else None
+        task_diff = head.method == "team" and step is not None and step.method == "task" and action == "diff"
+        ws_diff = head.method == "workspace" and step is not None and step.method == "diff"
+        if (task_diff or ws_diff) and not (step.kwargs.get("stat") or False):
+            return refusal(_diff_refusal("task diff", "task diff <task>") if task_diff
+                           else _diff_refusal("workspace diff", "workspace diff"))
+        if head.method not in ("team", "workspace"):
+            # Terminal, browser, deployment and the worktree are a doer's; a talker has
+            # only the `team` root (messages, tasks, queue, KB, notes, reminders) and `workspace diff`.
+            return refusal(str(refuse(TALKER, {"container": "mrgr worktree", "worktree": "mrgr worktree",
+                                               "session_deployment": "mrgr deployment", "vault": "mrgr vault"}.get(
+                head.method, "mrgr terminal / browser / deployment"))))
     _caller_session_id.set(conn.agent_session_id)
     root = await _root(conn, head.method)
     await _auto_attach_browser(conn, root, req.chain)

@@ -34,10 +34,12 @@ class Worker:
         cols: int = 220,
         output_fd: int | None = None,
         log_path: str | None = None,
+        echo: bool = True,
     ) -> None:
         self.args = args
         self.cwd = cwd
         self.env = env
+        self._echo = echo
 
         # If output_fd is a real TTY, match its dimensions.
         if output_fd is not None and os.isatty(output_fd):
@@ -112,12 +114,13 @@ class Worker:
         except OSError:
             pass
 
-        try:
-            attrs = termios.tcgetattr(slave_fd)
-            attrs[3] &= ~termios.ECHO
-            termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
-        except termios.error:
-            pass
+        if not self._echo:
+            try:
+                attrs = termios.tcgetattr(slave_fd)
+                attrs[3] &= ~termios.ECHO
+                termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
+            except termios.error:
+                pass
 
         env = self.env if self.env is not None else {**os.environ, "TERM": "xterm-256color"}
 

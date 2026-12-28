@@ -5,8 +5,10 @@ import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { SelectInput, SelectInputOption } from "@/components/toolkit/SelectInput";
 import { appStore } from "@/app_store";
+import { isTouchDevice } from "@/utils/device";
+import { isUnknownAgentCall } from "@/app_store/rpc_error";
 import { AgentEnvEditor } from "./AgentEnvEditor";
-import { AgentAuthModal } from "./AgentAuthModal";
+import { AgentAuthModal, loginPictureSize } from "./AgentAuthModal";
 import type { HarnessStore } from "@/app_store/agent/Harness.generated";
 import { t } from "@/i18n";
 
@@ -134,6 +136,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
     const [error, setError] = React.useState<string | null>(null);
     // Harness whose login terminal is shown.
     const [authId, setAuthId] = React.useState<string | null>(null);
+    const authBodyRef = React.useRef<HTMLDivElement>(null);
     const [expandedId, setExpandedId] = React.useState<string | null>(null);
     // Variables to add to the expanded env editor (from an env-var auth method); `n` re-triggers.
     const [envPrefill, setEnvPrefill] = React.useState<{ id: string; vars: string[]; n: number } | null>(null);
@@ -178,8 +181,21 @@ export const AgentsSettings = observer(function AgentsSettings() {
         // Starting again would abort the running login, maybe one another page is showing.
         if (loginRunning(harness)) return;
         try {
+            let size: { width: number; height: number } | undefined;
+            if (isTouchDevice()) {
+                // Two frames: the dialog is on screen and can be measured. Sent only now, a later
+                // resize would restart the browser and lose the login.
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                if (authBodyRef.current) size = loginPictureSize(authBodyRef.current);
+            }
             // Returns once the flow started; the modal follows it until the user closes it.
-            await harness.authenticate(methodId ?? null);
+            try {
+                await harness.authenticate(methodId ?? null, size?.width, size?.height);
+            } catch (e) {
+                // An older agent takes no size and rejects the call before anything starts.
+                if (!size || !isUnknownAgentCall(e, "authenticate")) throw e;
+                await harness.authenticate(methodId ?? null);
+            }
         } catch (e) {
             setAuthId(null);
             throw e;
@@ -315,7 +331,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
 
             {error && <div className="activity_bar__settings_section activity_bar__agents_error">{error}</div>}
 
-            {authHarness && <AgentAuthModal harness={authHarness} onClose={closeAuth} />}
+            {authHarness && <AgentAuthModal harness={authHarness} onClose={closeAuth} bodyRef={authBodyRef} />}
 
             {confirmReset && (
                 <ConfirmDialog focusStart="cancel"

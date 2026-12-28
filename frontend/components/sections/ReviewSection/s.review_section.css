@@ -727,7 +727,7 @@
    of the rows' right padding, which keeps their right edge near the header's. Touch scrollbars overlay the rows. */
 @media (pointer: fine) {
     /* Not around the Team's changes: they scroll in their own box, which reserves the room itself. */
-    .review_section__mode_accordion .accordion__section.active > .accordion__content:not(:has(> .team_section__changes)) {
+    .review_section__mode_accordion:not(.review_section__mode_accordion--own_scroll) .accordion__section.active > .accordion__content {
         scrollbar-gutter: stable;
     }
 

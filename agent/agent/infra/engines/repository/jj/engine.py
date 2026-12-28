@@ -12,7 +12,7 @@ from agent.log import git as logger
 from agent.shared.interfaces.managed_repository_engine import IManagedRepositoryEngine, IRepositoryExchange
 
 from ..empty_project import is_empty_project_url
-from .cli import JJManager
+from .cli import JJError, JJManager
 from .exchange import EmptyExchange, GitExchange, display_address
 from agent.infra.logging import status_log
 
@@ -53,6 +53,17 @@ class JJManagedRepositoryEngine(IManagedRepositoryEngine):
             return None
         return (display_address(url) if url else None), key_path
 
+    async def has_local_work(self, root: str) -> bool:
+        if not os.path.isdir(os.path.join(root, ".jj")):
+            return False
+        try:
+            # Changed files are a commit too (jj's working copies); the empty ones are the engine's own.
+            # A release can be on the remote as a tag only, on none of its branches.
+            return bool(await JJManager(root).commits("((remote_bookmarks() | remote_tags())..) ~ empty()", limit=1))
+        except (JJError, OSError) as e:
+            logger.warning("jj: could not look for local work in %s: %s", root, type(e).__name__)
+            return False
+
     async def _open(self, root: str, url: str, ssh_key_path: Optional[str]) -> JJManagedRepositoryDescriptor:
         imported = not os.path.isdir(os.path.join(root, ".jj"))
         if imported:
@@ -79,7 +90,7 @@ class JJManagedRepositoryEngine(IManagedRepositoryEngine):
     def _exchange(self, url: str) -> IRepositoryExchange:
         exchange = next((ex for ex in self.exchanges if ex.accepts(url)), None)
         if exchange is None:
-            raise ValueError(f"no exchange engine can import {url!r}")
+            raise ValueError("This address can not be cloned. Use https://host/owner/repo.git or git@host:owner/repo.git.")
         return exchange
 
     async def _import(self, url: str, root: str, ssh_key_path: Optional[str]) -> None:

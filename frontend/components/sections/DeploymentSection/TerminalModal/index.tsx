@@ -34,7 +34,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
     const contentRef = useRef<HTMLDivElement>(null);
     useKeyboardOverlap(contentRef);  // keeps the @ button above the on-screen keyboard
     const sendInputRef = useRef<((data: string) => void) | null>(null);
-    const fitAddonRef = useRef<FitAddon | null>(null);
+    const fitRef = useRef<(() => void) | null>(null);
     const [vkbVisible, setVkbVisible] = useState(false);
 
     const sendCtrlC = useCallback(() => {
@@ -70,7 +70,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
         if (vkbSpacerRef.current) {
             vkbSpacerRef.current.style.height = `${height}px`;
         }
-        requestAnimationFrame(() => fitAddonRef.current?.fit());
+        requestAnimationFrame(() => fitRef.current?.());
     }, []);
 
     useEffect(() => {
@@ -103,14 +103,54 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             cursorBlink: true,
         });
         const fitAddon = new FitAddon();
-        fitAddonRef.current = fitAddon;
         term.loadAddon(fitAddon);
         term.open(xtermRef.current);
-        fitAddon.fit();
+        const cont = xtermRef.current;
+        const sessionStore = session ?? appStore.agent.session.project?.deployment?.terminal_sessions[sessionId];
+        const sendSize = () => sessionStore?.resize(String(term.cols), String(term.rows));
+        // False until the first fit at a real width; nothing is sent or written before that.
+        let sized = false;
+
+        // output_chunks is a trimmed tail, so its length stops growing; output_seq counts every chunk
+        // ever emitted, and the newest (seq - seen) entries are the ones not yet written.
+        let seenSeq = 0;
+
+        const writeNew = () => {
+            if (!sessionStore || !sized) return;
+            const chunks = sessionStore.output_chunks;
+            if (sessionStore.output_seq < seenSeq) seenSeq = 0; // counter reset (agent restarted)
+            const fresh = Math.min(sessionStore.output_seq - seenSeq, chunks.length);
+            seenSeq = sessionStore.output_seq;
+            for (let i = chunks.length - fresh; i < chunks.length; i++) {
+                const encoded = chunks[i];
+                if (!encoded) continue;
+                try {
+                    const binary = atob(encoded);
+                    const bytes = new Uint8Array(binary.length);
+                    for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
+                    term.write(bytes);
+                } catch {
+                    // ignore decode errors
+                }
+            }
+        };
+
+        // A split that is not measured yet gives the terminal no width, and FitAddon then answers with
+        // its minimum of 2 columns. A shell told that size redraws its prompt and erases earlier lines.
+        const fit = () => {
+            const cols = fitAddon.proposeDimensions()?.cols;
+            if (!cont.clientWidth || !cols || cols <= 2) return;
+            fitAddon.fit();
+            if (sized) return; // later size changes are reported by onResize
+            sized = true;
+            sendSize();
+            writeNew(); // replay what's buffered
+        };
+        fitRef.current = fit;
         // A UI scale change resets the size (a pinch zoom is relative to it) and refits.
         const stopScaleReaction = reaction(() => appStore.settings.fontFactor, () => {
             term.options.fontSize = appStore.settings.scaleFont(13);
-            fitAddon.fit();
+            fit();
         });
         if (termRef) termRef.current = term;
         // The terminal is only created while it is the visible one, so focus it right away
@@ -120,7 +160,6 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
         let nativeKbdObserver: MutationObserver | undefined;
         let touchCleanup: (() => void) | undefined;
         if (IS_TOUCH) {
-            const cont = xtermRef.current!;
             const suppressNativeKeyboard = () => {
                 cont.querySelectorAll<HTMLTextAreaElement>('textarea').forEach(ta => {
                     ta.setAttribute('inputmode', 'none');
@@ -179,7 +218,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
                     const newSize = Math.max(8, Math.min(32, Math.round(pinchStartFontSize * dist / pinchStartDist)));
                     if (newSize !== term.options.fontSize) {
                         term.options.fontSize = newSize;
-                        fitAddon.fit();
+                        fit();
                     }
                     return;
                 }
@@ -257,11 +296,9 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
         }
 
         const ro = new ResizeObserver(() => {
-            if (!disposed) fitAddon.fit();
+            if (!disposed) fit();
         });
-        ro.observe(xtermRef.current);
-
-        const sessionStore = session ?? appStore.agent.session.project?.deployment?.terminal_sessions[sessionId];
+        ro.observe(cont);
 
         const sendInput = (data: string) => {
             sessionStore?.send_keys(data);
@@ -270,39 +307,12 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
 
         const inputDispose = term.onData(sendInput);
 
-        const resizeDispose = term.onResize(({ rows, cols }) => {
-            sessionStore?.resize(String(cols), String(rows));
+        const resizeDispose = term.onResize(() => {
+            if (sized) sendSize();
         });
-        // The initial fit() ran before this listener existed, so its size change was never reported:
-        // send the fitted size explicitly on open.
-        sessionStore?.resize(String(term.cols), String(term.rows));
+        fit();
 
-        // output_chunks is a trimmed tail, so its length stops growing; output_seq counts every chunk
-        // ever emitted, and the newest (seq - seen) entries are the ones not yet written.
-        let seenSeq = 0;
-
-        const writeNew = () => {
-            if (!sessionStore) return;
-            const chunks = sessionStore.output_chunks;
-            if (sessionStore.output_seq < seenSeq) seenSeq = 0; // counter reset (agent restarted)
-            const fresh = Math.min(sessionStore.output_seq - seenSeq, chunks.length);
-            seenSeq = sessionStore.output_seq;
-            for (let i = chunks.length - fresh; i < chunks.length; i++) {
-                const encoded = chunks[i];
-                if (!encoded) continue;
-                try {
-                    const binary = atob(encoded);
-                    const bytes = new Uint8Array(binary.length);
-                    for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-                    term.write(bytes);
-                } catch {
-                    // ignore decode errors
-                }
-            }
-        };
-
-        // Replay what's buffered, then follow new output.
-        writeNew();
+        // Follow new output.
         const disposeChunkReaction = sessionStore
             ? reaction(() => sessionStore.output_seq, writeNew)
             : null;
@@ -316,7 +326,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             inputDispose.dispose();
             resizeDispose.dispose();
             disposeChunkReaction?.();
-            fitAddonRef.current = null;
+            fitRef.current = null;
             sendInputRef.current = null;
             if (termRef?.current === term) termRef.current = null;
             term.dispose();

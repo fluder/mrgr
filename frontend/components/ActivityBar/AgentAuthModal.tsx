@@ -11,6 +11,16 @@ import { t } from "@/i18n";
 const PREVIEW_LEN = 12;
 const AUTO_CLOSE_MS = 3000;
 
+// Room of the login browser's picture in this dialog: its body less the browser's toolbar, which is
+// put in for the measurement because the browser has not started yet.
+export function loginPictureSize(body: HTMLElement): { width: number; height: number } {
+    const toolbar = body.appendChild(document.createElement("div"));
+    toolbar.className = "proxy_modal__toolbar";
+    const size = { width: body.clientWidth, height: body.clientHeight - toolbar.offsetHeight };
+    toolbar.remove();
+    return size;
+}
+
 // Whole buffer as plain text; soft-wrapped rows are joined so long login URLs stay intact.
 function bufferText(term: Terminal): string {
     const buf = term.buffer.active;
@@ -65,8 +75,8 @@ function SwapLabel({ first, labels }: { first: boolean; labels: [string, string]
 // streamed browser (`auth_browser`) showing the page the login tried to open.
 // Portaled with its own input component so Escape reaches the terminal (TUIs use it) instead of
 // closing the settings modal; no click-outside close either, since that would kill the login.
-export const AgentAuthModal = observer(function AgentAuthModal(props: { harness: HarnessStore; onClose: () => void }) {
-    const { harness, onClose } = props;
+export const AgentAuthModal = observer(function AgentAuthModal(props: { harness: HarnessStore; onClose: () => void; bodyRef: React.Ref<HTMLDivElement> }) {
+    const { harness, onClose, bodyRef } = props;
     const terminal = harness.auth_terminal;
     const browser = harness.auth_browser;
     const running = terminal ? terminal.is_alive : harness.status === "authenticating";
@@ -202,7 +212,7 @@ export const AgentAuthModal = observer(function AgentAuthModal(props: { harness:
                         {status}
                     </span>
                 </div>
-                <div className="agent_auth_modal__body">
+                <div ref={bodyRef} className="agent_auth_modal__body">
                     {terminal || browser ? body : <div className="agent_auth_modal__placeholder">{body}</div>}
                 </div>
                 {/* Every button keeps its slot through all states: one that doesn't apply is only hidden. */}

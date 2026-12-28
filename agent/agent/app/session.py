@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from typing import Any, Optional
@@ -10,11 +11,12 @@ from .project_catalog import catalog
 from .repository.managed.managed_repository import ManagedRepository
 from agent.infra.engines.repository.jj.engine import JJManagedRepositoryEngine
 from agent.infra.engines.repository.detect import detect_repo_url
-from agent.infra.engines.repository.empty_project import empty_project_url
+from agent.infra.engines.repository.empty_project import empty_project_url, is_empty_project_url
 from . import ssh_keys_catalog as ssh_keys_module
 from .ssh_keys_catalog import SSHKeysCatalog
 from .harness import HarnessCatalog, harness_catalog
 from .language_server import LanguageServerCatalog, language_server_catalog
+from .clone_catalog import CloneCatalog, clone_catalog
 from . import jail_settings as jail_settings_module
 from .jail_settings import JailSettings
 from .team import catalog as team_catalog_module
@@ -39,6 +41,8 @@ class Session(ObservableRoot):
     language_servers: LanguageServerCatalog
     jail: JailSettings
     teams: TeamCatalog
+    # Clones of managed repositories (shared, so a reloaded page finds its running clone).
+    clones: CloneCatalog
 
     def __init__(self, **data):
         data["root_sandbox"] = Sandbox(engine=get_local_sandbox_engine(), kind="root")
@@ -50,6 +54,7 @@ class Session(ObservableRoot):
         data["language_servers"] = language_server_catalog
         data["jail"] = jail_settings_module.jail_settings  # restored at startup (cli.py)
         data["teams"] = team_catalog_module.team_catalog  # restored at startup (cli.py)
+        data["clones"] = clone_catalog
         super().__init__(**data)
         status_log.track(self, "session")
 
@@ -85,14 +90,26 @@ class Session(ObservableRoot):
 
     @ui_exposed
     async def select_managed_project(self, repo_url: str, ssh_key: Optional[str] = None,
-                                     create: bool = False) -> IProjectContainer:
+                                     create: bool = False, clone: bool = False) -> IProjectContainer:
         """Open (importing on first use) the managed repository for repo_url: a git URL
         or the absolute path of a local repository. ssh_key: name of a key in the SSH keys
         catalog to import with (it stays the repository's key for fetch/push).
         create: make the empty project of an address from new_project_url(); one that is
-        already there is opened as it is. Without it a missing empty project raises."""
-        project = await catalog.for_managed_repo(path=None, repo_url=repo_url, create=create)
-        container = await project.get_container(ssh_key=ssh_key)
+        already there is opened as it is. Without it a missing empty project raises.
+        A clone shows in clones (progress, cancel) and goes on when this call is gone.
+        clone: from the Clone form; the container's earlier_work says if the project was here before, with local work."""
+        async def open_project() -> tuple[Project, IProjectContainer]:
+            # Looked up as it is before this open, and next to it: the open does not wait longer for it.
+            # A project started empty is only opened, never cloned.
+            earlier_work = (asyncio.create_task(ManagedRepository.has_local_work(repo_url, JJManagedRepositoryEngine()))
+                            if clone and not is_empty_project_url(repo_url) else None)
+            # Registering the project starts its background jobs, which may start the clone too.
+            project = await catalog.for_managed_repo(path=None, repo_url=repo_url, create=create)
+            container = await project.get_container(ssh_key=ssh_key)
+            if earlier_work:
+                container.earlier_work = await earlier_work
+            return project, container
+        project, container = await clone_catalog.run(repo_url, open_project())
         self.container = None
         self.project = None
         self.container = container

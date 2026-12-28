@@ -3,7 +3,7 @@
 import re
 
 from .client import call, rpc
-from .output import fail
+from .output import fail, refuse_if
 
 
 def cmd_workspace_diff(paths: list, stat: bool = False, lines: str | None = None) -> None:
@@ -13,6 +13,7 @@ def cmd_workspace_diff(paths: list, stat: bool = False, lines: str | None = None
             fail("--lines: a whole number above 0")
         kw["lines"] = int(lines)
     result = rpc("workspace", call("diff", **kw))
+    refuse_if(result)
     if result.get("none"):
         print("No uncommitted changes.")
         return

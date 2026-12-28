@@ -24,8 +24,8 @@
 }
 
 /* The editors end above the closed bar, so it never hides their last line. */
-.monaco_editor_wrapper:has(~ .vkb--collapsed),
-.milkdown_editor:has(~ .vkb--collapsed) {
+.monaco_editor_wrapper.monaco_editor_wrapper--vkb_closed,
+.milkdown_editor.milkdown_editor--vkb_closed {
     box-sizing: border-box;
     padding-bottom: 2rem;
 }
@@ -37,9 +37,8 @@
     z-index: 13; /* above the touch input overlay of the editor, else a tap goes into the text */
 }
 
-/* The keyboard is inside the pane or next to it. */
-:has(> * .vkb--collapsed) > .vkb_float_btn,
-:has(~ .vkb--collapsed) > .vkb_float_btn {
+/* The closed bar of an editor's keyboard is under the button. */
+.vkb_float_btn.vkb_float_btn--above_bar {
     bottom: 2.75rem;
 }
 

@@ -138,3 +138,7 @@ export type { TeamData } from "./Team.generated";
 export { TeamStore } from "./Team.generated";
 export type { TeamMemberData } from "./TeamMember.generated";
 export { TeamMemberStore } from "./TeamMember.generated";
+export type { CloneCatalogData } from "./CloneCatalog.generated";
+export { CloneCatalogStore } from "./CloneCatalog.generated";
+export type { CloneJobData } from "./CloneJob.generated";
+export { CloneJobStore } from "./CloneJob.generated";

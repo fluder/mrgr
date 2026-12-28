@@ -1,1 +1,1 @@
-deploy @ git+https://github.com/fluder/dtool@b59e6d596547162229dcff33d66506ac99a6cc4f
+deploy @ git+https://github.com/fluder/dtool@49dffc70363d7ffd80e60aaa59804d22668b39ce

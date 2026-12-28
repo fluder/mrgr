@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { VList, VListHandle } from "virtua";
+import { VirtualList, ListMemo, mapMemory } from "@/components/toolkit/VirtualList";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { appStore } from "@/app_store";
@@ -29,19 +29,17 @@ const SUB_TABS: Array<{ key: SubTab; label: string }> = [
     { key: "terminal", label: "Terminal" },
 ];
 
-// Log pane is virtualized (virtua) so only on-screen lines mount —
-// otherwise server-side scrollback rotation splices the array and React
-// re-patches every row's innerHTML on each new line. The first and last rows
-// carry the top/bottom breathing room the old padding used to.
-const LOG_SPACER_PX = 8;
-// Render this many px of extra rows above/below the viewport so scrolling
-// reveals nearby lines instantly instead of flashing blank, without mounting
-// the whole scrollback.
-const LOG_OVERSCAN_PX = 800;
-// Within this distance of the end counts as "at the bottom" (> the spacer).
-const LOG_BOTTOM_EPS_PX = 16;
-// Sentinel row appended while deploying to render the blinking cursor.
-const CURSOR_ROW = Symbol("cursor");
+// A row of the log list: a line, or (null) the blinking cursor of a running deploy. The key of a line is its place in
+// the whole output, which stays when old lines are cut from the front.
+type LogRow = { key: string; line: string | null };
+
+const LogLine = React.memo(function LogLine(props: { text: string }) {
+    return <div className="deploy_section__log_line" dangerouslySetInnerHTML={{ __html: ansiToHtml(props.text) }} />;
+});
+
+const renderLogRow = (row: LogRow) => row.line === null
+    ? <div className="deploy_section__log_line deploy_section__log_line--cursor">▋</div>
+    : <LogLine text={row.line} />;
 
 function ServiceIcon({ name }: { name: string }) {
     const lower = name.toLowerCase();
@@ -304,15 +302,7 @@ export const DeploymentSection = container((props: {
     const [stopBootstrapName, setStopBootstrapName] = useState<string | null>(null);
     const [deployEnvModalActiveId, setDeployEnvModalActiveId] = useState<string | null>(null);
     const newTerminalBtnRef = useRef<HTMLButtonElement>(null);
-    const listRef = useRef<VListHandle>(null);
-    // Whether we auto-follow new output. The backend caps output_lines at 1000 then just
-    // rotates, so once saturated the count is constant: we re-pin manually on every change.
-    // Detach only on genuine user scroll-up intent (wheel/touch); reattach when a scroll
-    // event lands at the bottom. Scroll events that did not move scrollTop (content growth)
-    // are ignored, and so is a hidden pane (the browser resets scrollTop to 0 there).
-    const followRef = useRef(true);
-    const lastTouchYRef = useRef(0);
-    const lastLogOffsetRef = useRef(-1);
+    const logMemos = useRef(new Map<string, ListMemo>());  // the place in each log tab
 
     const project = appStore.agent.session.project;
 
@@ -320,15 +310,15 @@ export const DeploymentSection = container((props: {
     const setActiveTab = (tab: SubTab) => store.setActiveSubTab(tab);
 
     useEffect(() => {
-        if (store.logTabs.length > 0) {
+        if (store.isLogPaneOpen) {
             setActiveTab("services");
             if (store.isMobile) setMobileAccordionIndex(1);
         }
     }, [store.logActionCount]);
 
     useEffect(() => {
-        if (store.logTabs.length === 0) setMobileAccordionIndex(0);
-    }, [store.logTabs.length]);
+        if (!store.isLogPaneOpen) setMobileAccordionIndex(0);
+    }, [store.isLogPaneOpen]);
 
 
     useInputEvent('pinch', (e) => {
@@ -430,9 +420,9 @@ export const DeploymentSection = container((props: {
                         className="deploy_section__log_pane_tab_close"
                         onClick={e => {
                             e.stopPropagation();
-                            const running = store.processes.some(p => p.name === tab.label && !p.is_finished);
-                            // Closing a running bootstrap loses nothing, so there is nothing to ask.
-                            if (running && tab.label.startsWith("Bootstrap: ")) store.closeLogTab(tab.id);
+                            const running = store.tabProcess(tab)?.is_finished === false;
+                            // Closing a running log or bootstrap loses nothing, so there is nothing to ask.
+                            if (running && ((tab.type === "logs" && !tab.snapshot) || tab.label.startsWith("Bootstrap: "))) store.closeLogTab(tab.id);
                             else setCloseConfirmLogTabId(tab.id);
                         }}
                     >
@@ -444,48 +434,17 @@ export const DeploymentSection = container((props: {
     );
 
     const bootstrapResult = store.bootstrapResult;
-    // The end of a bootstrap is said in a last row of its log.
-    const logData = bootstrapResult !== null
-        ? [...store.deployLogs, t(bootstrapResult ? "deploy_bootstrap_done"
-            : store.bootstrapStopped ? "deploy_bootstrap_stopped" : "deploy_bootstrap_failed")]
-        : store.isDeploying ? [...store.deployLogs, CURSOR_ROW] : store.deployLogs;
-
-    // Re-pin to the latest line whenever content changes while the user is at the
-    // bottom. deployLogBaseIndex is in the deps because during rotation the count
-    // stays flat and only the base index moves -- the signal native follow misses.
-    useEffect(() => {
-        if (followRef.current) {
-            listRef.current?.scrollToIndex(logData.length - 1, { align: "end" });
-        }
-    }, [logData.length, store.deployLogBaseIndex]);
-
-    // Mount scrolled to the latest line (restored scrollback starts at the bottom, like a terminal),
-    // and again when the log tab changes or the list appears. virtua ignores scroll commands until it
-    // has measured, hence the retry.
-    const logDataLenRef = useRef(0);
-    logDataLenRef.current = logData.length;
-    const logEmpty = logData.length === 0;
-    useEffect(() => {
-        if (logEmpty) return;
-        followRef.current = true;
-        lastLogOffsetRef.current = -1;
-        let tries = 0;
-        let raf = 0;
-        const go = () => {
-            const h = listRef.current;
-            if (!h) return;
-            h.scrollToIndex(Math.max(0, logData.length - 1), { align: "end" });
-            if (++tries < 5 && h.scrollOffset + h.viewportSize < h.scrollSize - LOG_BOTTOM_EPS_PX) raf = requestAnimationFrame(go);
-        };
-        go();
-        // Rows re-measured (word wrap, font size, late layout) change the content height: keep following.
-        const inner = logContentRef.current?.querySelector(".deploy_section__log_pane_content > div");
-        const ro = new ResizeObserver(() => {
-            if (followRef.current) listRef.current?.scrollToIndex(Math.max(0, logDataLenRef.current - 1), { align: "end" });
-        });
-        if (inner) ro.observe(inner);
-        return () => { cancelAnimationFrame(raf); ro.disconnect(); };
-    }, [logEmpty, store.activeLogTabId]);
+    const logBase = store.deployLogBaseIndex;
+    const logRows: LogRow[] = store.deployLogs.map((line, i) => ({ key: String(logBase + i), line }));
+    // The end of a bootstrap or of a followed log is said in a last row.
+    if (bootstrapResult !== null) logRows.push({ key: "done", line: t(bootstrapResult ? "deploy_bootstrap_done"
+        : store.bootstrapStopped ? "deploy_bootstrap_stopped" : "deploy_bootstrap_failed") });
+    else if (store.isLogStreamEnded) logRows.push({ key: "ended", line: t("deploy_logs_ended") });
+    else if (store.isLogRunning) logRows.push({ key: "cursor", line: null });
+    const logTabId = store.activeLogTabId ?? "";
+    const logEmpty = logRows.length === 0;
+    // An emptied log starts anew: no place to come back to.
+    if (logEmpty) logMemos.current.delete(logTabId);
 
     const logOutput = (
         <div className="deploy_section__log_pane_body">
@@ -504,49 +463,25 @@ export const DeploymentSection = container((props: {
                     onClick={() => store.setWordWrap(!store.wordWrap)}
                 >↵</button>
             </div>
-            <div
-                className="deploy_section__log_pane_viewport rr-block"
-                ref={logContentRef}
-                // Detach auto-follow only on real user scroll-up intent. wheel: deltaY<0.
-                // touch: finger moving down (clientY increasing) drags content down = scroll up.
-                onWheel={e => { if (e.deltaY < 0) followRef.current = false; }}
-                onTouchStart={e => { lastTouchYRef.current = e.touches[0].clientY; }}
-                onTouchMove={e => {
-                    const y = e.touches[0].clientY;
-                    if (y > lastTouchYRef.current) followRef.current = false;
-                    lastTouchYRef.current = y;
-                }}
-            >
+            <div className="deploy_section__log_pane_viewport rr-block" ref={logContentRef} style={{ fontSize: store.logFontSize }}>
                 {logEmpty ? (
                     <div className="deploy_section__log_pane_empty">No output yet.</div>
                 ) : (
-                    <VList
-                        ref={listRef}
-                        className={"deploy_section__log_pane_content" + (store.wordWrap ? " deploy_section__log_pane_content--wrap" : "")}
-                        style={{ fontSize: store.logFontSize }}
-                        data={logData}
-                        bufferSize={LOG_OVERSCAN_PX}
-                        onScroll={() => {
-                            const h = listRef.current;
-                            if (!h || !logContentRef.current?.clientWidth) return;
-                            if (h.scrollOffset === lastLogOffsetRef.current) return;
-                            lastLogOffsetRef.current = h.scrollOffset;
-                            // Reattach only on the trustworthy direction: genuinely reaching the bottom.
-                            if (h.scrollOffset + h.viewportSize >= h.scrollSize - LOG_BOTTOM_EPS_PX) followRef.current = true;
+                    <VirtualList
+                        key={logTabId}
+                        testId="deploy-log"
+                        items={logRows}
+                        itemKey={row => row.key}
+                        renderItem={renderLogRow}
+                        memory={mapMemory(logMemos.current, logTabId)}
+                        sideways={!store.wordWrap}
+                        focusable
+                        layoutKey={store.wordWrap ? "wrap" : "nowrap"}
+                        classNames={{
+                            scroller: "deploy_section__log_pane_content" + (store.wordWrap ? " deploy_section__log_pane_content--wrap" : ""),
+                            row: "deploy_section__log_row",
                         }}
-                    >
-                        {(line, i) => {
-                            // Absolute line index as key: stable across scrollback eviction.
-                            const style = { paddingTop: i === 0 ? LOG_SPACER_PX : 0, paddingBottom: i === logData.length - 1 ? LOG_SPACER_PX : 0 };
-                            return (
-                                <div key={store.deployLogBaseIndex + i} style={style}>
-                                    {line === CURSOR_ROW
-                                        ? <div className="deploy_section__log_line deploy_section__log_line--cursor">▋</div>
-                                        : <div className="deploy_section__log_line" dangerouslySetInnerHTML={{ __html: ansiToHtml(line as string) }} />}
-                                </div>
-                            );
-                        }}
-                    </VList>
+                    />
                 )}
             </div>
         </div>
@@ -611,7 +546,7 @@ export const DeploymentSection = container((props: {
                 ),
             },
         ];
-        if (store.logTabs.length > 0) {
+        if (store.isLogPaneOpen) {
             accordionItems.push({
                 header: "Logs",
                 content: mobileLogPane,
@@ -627,7 +562,7 @@ export const DeploymentSection = container((props: {
                                 />
             </div>
         );
-    } else if (!store.isMobile && store.logTabs.length > 0) {
+    } else if (!store.isMobile && store.isLogPaneOpen) {
         servicesBody = (
             <ServicesLogsSplit sizesRef={splitSizesRef} servicesPane={serviceGrid} logsPane={logPane} />
         );
@@ -864,7 +799,7 @@ export const DeploymentSection = container((props: {
             {closeConfirmLogTabId !== null && (() => {
                 const tab = store.logTabs.find(t => t.id === closeConfirmLogTabId);
                 const process = tab
-                    ? store.processes.find(p => p.name === tab.label)
+                    ? store.tabProcess(tab)
                     : null;
                 const running = process ? !process.is_finished : false;
                 return (

@@ -53,8 +53,9 @@ export const TouchSelection = observer(function TouchSelection(props: {
     wrapperRef: MutableRefObject<HTMLDivElement | null>;
     overlayRef: MutableRefObject<HTMLDivElement | null>;
     isScrollbarDragRef: MutableRefObject<boolean>;
+    onShownChange: (shown: boolean) => void;   // the handles are there
 }) {
-    const { store, wrapperRef, overlayRef, isScrollbarDragRef } = props;
+    const { store, wrapperRef, overlayRef, isScrollbarDragRef, onShownChange } = props;
     const [active, setActive] = React.useState(false);
     const [dragging, setDragging] = React.useState(false);   // finger down: no pill
     const [refused, setRefused] = React.useState(false);     // the browser did not give the clipboard
@@ -276,6 +277,13 @@ export const TouchSelection = observer(function TouchSelection(props: {
         pill.style.left = `${viewLeft + Math.max(MARGIN_PX, Math.min(x - viewLeft - width / 2, viewWidth - width - MARGIN_PX))}px`;
         pill.style.top = `${Math.max(top + MARGIN_PX, y)}px`;
     });
+
+    const shown = !!(ed && selection && layout && !hidden);
+    React.useLayoutEffect(() => {
+        if (!shown) return;
+        onShownChange(true);
+        return () => onShownChange(false);
+    }, [shown]);
 
     if (!ed || !selection || !layout || hidden) return null;
     const empty = selection.isEmpty();

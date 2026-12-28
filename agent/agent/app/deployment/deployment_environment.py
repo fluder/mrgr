@@ -399,6 +399,8 @@ class DeploymentEnvironment(Observable):
                     svc._env_name = env_name
                 svc.status = status
                 services.append(svc)
+            for name in existing.keys() - {svc.name for svc in services}:
+                existing[name].end_logs()
             self.services = services
             self.services_at = started_at
             self.short_error = None

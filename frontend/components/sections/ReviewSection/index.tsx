@@ -1054,7 +1054,7 @@ export const ReviewSection = container((props: {
             </div>
             {!vaultMode && store.activeTabPath && (
                 <button
-                    className={"vkb_float_btn review_section__context_btn" + (appStore.state.isContextFile(store.activeTabPath) ? " review_section__context_btn--active" : "")}
+                    className={"vkb_float_btn review_section__context_btn" + (store.monacoEditorStore.vkbBarClosed ? " vkb_float_btn--above_bar" : "") + (appStore.state.isContextFile(store.activeTabPath) ? " review_section__context_btn--active" : "")}
                     onClick={() => appStore.state.toggleContextFile(store.activeTabPath!)}
                     title={appStore.state.isContextFile(store.activeTabPath) ? "Remove from agent context" : "Add to agent context"}
                 >@</button>

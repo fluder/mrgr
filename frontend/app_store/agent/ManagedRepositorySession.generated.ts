@@ -21,6 +21,7 @@ export interface ManagedRepositorySessionData {
     active_key: string | null;
     url: string;
     remote_url: string | null;
+    earlier_work: boolean;
     engine: string;
 }
 
@@ -33,6 +34,7 @@ export class ManagedRepositorySessionStore {
     active_key: string | null;
     url: string;
     remote_url: string | null;
+    earlier_work: boolean;
     engine: string;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -47,6 +49,7 @@ export class ManagedRepositorySessionStore {
         this.active_key = wrapEntity(data.active_key, transport, [...chainPath, "active_key"]) ?? null;
         this.url = wrapEntity(data.url, transport, [...chainPath, "url"]);
         this.remote_url = wrapEntity(data.remote_url, transport, [...chainPath, "remote_url"]) ?? null;
+        this.earlier_work = wrapEntity(data.earlier_work, transport, [...chainPath, "earlier_work"]);
         this.engine = wrapEntity(data.engine, transport, [...chainPath, "engine"]);
         makeObservable(this, {
             sandbox: observable,
@@ -56,6 +59,7 @@ export class ManagedRepositorySessionStore {
             active_key: observable,
             url: observable,
             remote_url: observable,
+            earlier_work: observable,
             engine: observable,
         });
     }

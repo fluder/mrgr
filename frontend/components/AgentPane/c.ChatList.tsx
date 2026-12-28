@@ -50,10 +50,11 @@ const Banners = observer(function Banners(props: { targets: Targets<any>; text: 
 type ChatListProps<T> = Omit<VirtualListProps<T>, "classNames" | "items" | "startRoom" | "alignEnd" | "loadingStart" | "onNearStart"> & {
     history: ChatHistory<any>;
     banners?: ChatBannerOptions<T>;
+    bannerBelow?: IObservableValue<T | null>;  // holds the bottom banner's row, for an owner that makes room for it
 };
 
 function ChatListView<T>(props: ChatListProps<T>, ref: React.ForwardedRef<VirtualListHandle<T>>) {
-    const { banners, history, onViewChange, ...listProps } = props;
+    const { banners, bannerBelow, history, onViewChange, ...listProps } = props;
     const list = React.useRef<VirtualListHandle<T> | null>(null);
     const setList = React.useCallback((handle: VirtualListHandle<T> | null) => {
         // Without a list the chat stays as it was left: at its end or not.
@@ -67,7 +68,7 @@ function ChatListView<T>(props: ChatListProps<T>, ref: React.ForwardedRef<Virtua
     }, [ref, history]);
     const [targets] = React.useState<Targets<T>>(() => ({
         top: observable.box<T | null>(null, { deep: false }),
-        bottom: observable.box<T | null>(null, { deep: false }),
+        bottom: bannerBelow ?? observable.box<T | null>(null, { deep: false }),
     }));
     const viewChanged = () => {
         onViewChange?.();

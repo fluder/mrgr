@@ -5,6 +5,7 @@ import { DashboardSectionStore, DashboardMode } from "./store";
 import { SelectInput } from "@/components/toolkit/SelectInput";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { FileBrowser } from "@/components/FileBrowser";
+import { ProgressBar } from "@/components/toolkit/ProgressBar";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
 import { projectSubtitle, removeMessage } from "@/utils/project_subtitle";
@@ -17,6 +18,12 @@ export const DashboardSection = container((props: {
 }) => {
     const store = props.store;
 
+    // Pick it then, so the page stays on New once that clone is aborted or has failed.
+    const unpickedNew = store.isNewUnpicked;
+    React.useEffect(() => {
+        if (unpickedNew) store.setMode("new");
+    }, [store, unpickedNew]);
+
     const connected = appStore.agent.isConnected;
     useEffect(() => {
         if (connected) void appStore.managedRemotes.load();
@@ -26,8 +33,11 @@ export const DashboardSection = container((props: {
         <div className="dashboard_section">
             <div className="dashboard_section__inner">
                 <div className="dashboard_section__title">{t("dashboard_title")}</div>
-                {store.error && (
-                    <div className="dashboard_section__error" onClick={() => { if (window.getSelection()?.isCollapsed ?? true) store.dismissError(); }}>{store.error}</div>
+                {store.error && store.mode !== "new" && (
+                    <div className="dashboard_section__error" onClick={() => { if (window.getSelection()?.isCollapsed ?? true) store.dismissError(); }}>
+                        <div>{store.error}</div>
+                        {store.errorDetail && <div className="dashboard_section__error_detail">{store.errorDetail}</div>}
+                    </div>
                 )}
                 <div className="dashboard_section__modes">
                     {([
@@ -86,6 +96,7 @@ export const DashboardSection = container((props: {
                         onEnter={store.cloneRepository}
                         disabled={store.isBusy}
                     />
+                    <div className="dashboard_section__hint">{t("dashboard_clone_hint")}</div>
                     <div className="dashboard_section__clone">
                         <span className="dashboard_section__clone_label">{t("dashboard_clone_key")}</span>
                         <SelectInput
@@ -100,10 +111,34 @@ export const DashboardSection = container((props: {
                             disabled={!store.canClone}
                             onClick={store.cloneRepository}
                         >
-                            {store.cloning ? t("dashboard_cloning") : t("dashboard_clone_btn")}
+                            {store.cloneRunning ? t("dashboard_cloning") : t("dashboard_clone_btn")}
                         </button>
                     </div>
-                    <div className="dashboard_section__hint">{t("dashboard_clone_hint")}</div>
+                    <div className="dashboard_section__clone_status">
+                        {store.cloneRunning ? (
+                            <div className="dashboard_section__progress">
+                                <div className="dashboard_section__progress_head">
+                                    <span className="dashboard_section__progress_label">
+                                        {store.cloneStatusText}
+                                        {store.cloneFraction !== null && ` ${Math.round(store.cloneFraction * 100)}%`}
+                                    </span>
+                                    <button
+                                        className="dashboard_section__open_project_btn dashboard_section__open_project_btn--secondary dashboard_section__abort_btn"
+                                        disabled={!store.job}
+                                        onClick={store.cancelClone}
+                                    >
+                                        {t("dashboard_clone_abort")}
+                                    </button>
+                                </div>
+                                <ProgressBar fraction={store.cloneFraction} />
+                            </div>
+                        ) : store.error && (
+                            <div className="dashboard_section__error" onClick={() => { if (window.getSelection()?.isCollapsed ?? true) store.dismissError(); }}>
+                                <div>{store.error}</div>
+                                {store.errorDetail && <div className="dashboard_section__error_detail">{store.errorDetail}</div>}
+                            </div>
+                        )}
+                    </div>
 
                     <div className="dashboard_section__subtitle">{t("dashboard_new_empty_title")}</div>
                     <TextInput
@@ -126,7 +161,7 @@ export const DashboardSection = container((props: {
                             disabled={!store.canCreate}
                             onClick={store.createEmptyProject}
                         >
-                            {store.creating ? t("dashboard_cloning") : t("dashboard_new_empty_btn")}
+                            {store.creating ? t("dashboard_new_empty_opening") : t("dashboard_new_empty_btn")}
                         </button>
                     </div>
                     <div className="dashboard_section__hint">{t("dashboard_new_empty_hint")}</div>

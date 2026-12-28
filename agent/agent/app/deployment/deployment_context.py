@@ -26,9 +26,6 @@ from agent.shared.exposure import ui_exposed, cli_exposed
 
 logger = logging.getLogger(__name__)
 
-# Browsers members open themselves (`mrgr browser open`) per project, so they can't pile up.
-MAX_MEMBER_BROWSERS = 3
-
 
 class DeploymentContext(Observable):
     envs: dict[str, DeploymentEnvironment] = Field(default_factory=dict)
@@ -54,6 +51,11 @@ class DeploymentContext(Observable):
     # The id of the team member an agent session belongs to, None for any other session. Raises when
     # the session was closed or the member removed from the team.
     _session_member: Callable[[str], str | None] = PrivateAttr(default=None)
+    # The team setting "member_browsers" in effect for a member (None = the team's value), read per open.
+    _browser_limit: Callable[[str | None], int] | None = PrivateAttr(default=None)
+    # Held while an open reserves a browser slot, until the browser is in browser_sessions or failed.
+    _browser_lock: asyncio.Lock = PrivateAttr(default_factory=asyncio.Lock)
+    _browser_reservations: list[tuple[tuple, str]] = PrivateAttr(default_factory=list)
 
     def __init__(
         self,
@@ -63,6 +65,7 @@ class DeploymentContext(Observable):
         notify_deploy_finish=None,
         session_label: Callable[[str], str] | None = None,
         session_member: Callable[[str], str | None] | None = None,
+        browser_limit: Callable[[str | None], int] | None = None,
     ):
         super().__init__(processes=DeploymentProcessManager())
         self._path = path
@@ -71,7 +74,9 @@ class DeploymentContext(Observable):
         self._location = location
         self._finish_notifier = notify_deploy_finish
         self._session_label = session_label or (lambda sid: f"session {sid[:8]}")
+        self.processes._session_label = self._session_label
         self._session_member = session_member or (lambda sid: None)
+        self._browser_limit = browser_limit
         self._storage = Sandbox(engine=get_local_storage_sandbox_engine(location, "deployment_env_configs"), kind="storage")
 
     @ui_exposed
@@ -124,6 +129,8 @@ class DeploymentContext(Observable):
         env = self.envs.get(env_id)
         if env is not None:
             env._end_agent_ssh(f"environment {env.name!r} was removed")
+            for service in env.services:
+                service.end_logs()
             env._settings_version += 1  # a bootstrap that is still being checked must not start any more
         self.envs = {k: v for k, v in self.envs.items() if k != env_id}
         if env is not None and env._storage_session is not None:
@@ -216,6 +223,7 @@ class DeploymentContext(Observable):
         cwd: str | None = None
         display_name = service_name or "bash"
         shell = "/bin/bash"
+        echo = True
 
         if agent_session_id:
             # A shell inside that agent's jail (same processes, files, localhost), for inspection.
@@ -238,10 +246,12 @@ class DeploymentContext(Observable):
             cmd = attach_info["cmd"]
             cwd = attach_info.get("cwd")
             shell = " ".join(cmd)
+            # The container's own terminal echoes; ours would show text typed while connecting once more.
+            echo = False
 
         terminal_session = TerminalSession(
             id=session_id, shell=shell, rows=24, cols=220,
-            name=display_name, cwd=cwd, cmd=cmd,
+            name=display_name, cwd=cwd, cmd=cmd, echo=echo,
         )
         self.terminal_sessions[session_id] = terminal_session
         return terminal_session
@@ -256,31 +266,93 @@ class DeploymentContext(Observable):
         env, info = await self._ssh_command(env_id, server)
         name = f"SSH: {env.name} / {info['server']}"
         session = TerminalSession(id=str(uuid.uuid4()), shell=name, rows=24, cols=220, name=name,
-                                  cwd=info["cwd"], cmd=info["cmd"], type_stty=False, env_id=env.id,
+                                  cwd=info["cwd"], cmd=info["cmd"], env_id=env.id,
                                   owner=self._session_label(caller) if caller else None,
                                   owner_member=self._session_member(caller) if caller else None)
         self.terminal_sessions[session.id] = session
         return session
 
+    def _browser_limit_for(self, member_id: Optional[str]) -> int:
+        if self._browser_limit is not None:
+            return int(self._browser_limit(member_id))
+        from agent.app.team import settings_decl
+        return int(settings_decl.setting("member_browsers").default)
+
+    def _browser_member_key(self, session_id: str) -> tuple:
+        """A member's id for a session of theirs; a session without a member (or gone: closed,
+        member removed) is its own identity, its session id."""
+        try:
+            member_id = self._session_member(session_id)
+        except Exception:
+            member_id = None
+        return ("member", member_id) if member_id else ("session", session_id)
+
+    def _describe_browsers(self, open_items: list, reservations: list) -> str:
+        """Who has browsers open, grouped by owner label: `Alice (2): id1, id2; Bob (1): id3`."""
+        groups: dict[str, list[str]] = {}
+        for s, _ in open_items:
+            label = s.owner or f"session {s.owner_session_id[:8]}"
+            groups.setdefault(label, []).append(s.id)
+        for _, label in reservations:
+            groups.setdefault(label, []).append("starting")
+        return "; ".join(f"{label} ({len(ids)}): {', '.join(ids)}" for label, ids in groups.items())
+
+    def _raise_browser_limit(self, kind: str, limit: int, open_items: list, reservations: list,
+                             owner: str) -> None:
+        who = self._describe_browsers(open_items, reservations)
+        count = len(open_items) + len(reservations)
+        close = "; close one with `mrgr browser close <id>`"
+        if kind == "team":
+            raise ValueError(
+                f"team browser limit reached: at most {limit} member browsers may be open in this project "
+                f"({count} open: {who}). Change the team limit in Team settings > Sessions > General{close}")
+        raise ValueError(
+            f"member browser limit reached for {owner}: at most {limit} browsers may be open for this "
+            f"member in this project ({count} open: {who}). Change the member limit in Team settings > "
+            f"Sessions > General with that member selected{close}")
+
     @ui_exposed
     @cli_exposed
     async def create_browser_session(self, url: str, session_id: Optional[str] = None) -> BrowserSession:
-        """From the UI: the user's browser. From the CLI (`mrgr browser open`): owned by the calling
-        agent session (taken from the CLI connection, never from the request), at most
-        MAX_MEMBER_BROWSERS per project (a soft limit: two concurrent opens may both pass)."""
+        """From the UI: the user's browser (no limit). From the CLI (`mrgr browser open`): owned by
+        the calling agent session (taken from the CLI connection, never from the request); refused
+        while the team is at the "member_browsers" team limit or the member is at their own limit.
+        A slot is reserved under a lock before the browser starts, so concurrent opens can't exceed."""
         from agent.app.deployment.deploy_caller import _caller_session_id
         caller = _caller_session_id.get()
         owner = None
+        reservation = None
         if caller:
-            open_ones = [s for s in self.browser_sessions.values() if s.owner_session_id]
-            if len(open_ones) >= MAX_MEMBER_BROWSERS:
-                listed = ", ".join(f"{s.id} ({s.owner})" for s in open_ones)
-                raise ValueError(f"members already have {len(open_ones)} browsers open (max {MAX_MEMBER_BROWSERS}): "
-                                 f"{listed}; close one with `mrgr browser close <id>`")
             owner = self._session_label(caller)
-        deadline = time.monotonic() + PAGE_LOAD_TIMEOUT
-        session = await BrowserSession.open(url, session_id, owner=owner, owner_session_id=caller)
-        self.browser_sessions[session.id] = session
+            key = self._browser_member_key(caller)
+            member_id = key[1] if key[0] == "member" else None
+            async with self._browser_lock:
+                open_items = [(s, self._browser_member_key(s.owner_session_id))
+                              for s in self.browser_sessions.values() if s.owner_session_id]
+                team_limit = self._browser_limit_for(None)
+                if len(open_items) + len(self._browser_reservations) >= team_limit:
+                    self._raise_browser_limit("team", team_limit, open_items,
+                                              self._browser_reservations, owner)
+                mine = [(s, k) for s, k in open_items if k == key]
+                mine_res = [(k, label) for k, label in self._browser_reservations if k == key]
+                member_limit = self._browser_limit_for(member_id)
+                if len(mine) + len(mine_res) >= member_limit:
+                    self._raise_browser_limit("member", member_limit, mine, mine_res, owner)
+                reservation = (key, owner)
+                self._browser_reservations.append(reservation)
+        try:
+            deadline = time.monotonic() + PAGE_LOAD_TIMEOUT
+            session = await BrowserSession.open(url, session_id, owner=owner, owner_session_id=caller)
+        except BaseException:
+            if reservation is not None:
+                async with self._browser_lock:
+                    if reservation in self._browser_reservations:
+                        self._browser_reservations.remove(reservation)
+            raise
+        async with self._browser_lock:
+            self.browser_sessions[session.id] = session
+            if reservation is not None and reservation in self._browser_reservations:
+                self._browser_reservations.remove(reservation)
         if caller:
             try:
                 session.opened_while_loading = not await session.wait_loaded(url, deadline)

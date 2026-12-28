@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import uuid
 from typing import TYPE_CHECKING, Optional
 from pydantic import Field, PrivateAttr
@@ -23,6 +24,7 @@ from .team.project_messages import path_parts
 from .team.project_team import ProjectTeam
 from agent.infra.engines.repository.detect import detect_repo_engine
 from agent.infra.engines.repository.jj.engine import JJManagedRepositoryEngine
+from agent.infra.engines.repository.jj.exchange import display_address
 from agent.infra.logging import status_log
 
 from agent.log import error_origin, log_error_type, rpc as logger
@@ -60,6 +62,7 @@ class Project(Observable):
                 notify_deploy_finish=self._on_deploy_finish,
                 session_label=self._session_label,
                 session_member=self._session_member,
+                browser_limit=self._browser_limit,
             ),
         )
         self._storage = Sandbox(engine=get_local_storage_sandbox_engine(location, "agent_sessions"), kind="storage")
@@ -335,6 +338,8 @@ class Project(Observable):
         Returns the sessions forgotten (none before the sessions are restored)."""
         if not self.managed_repo_url or not self._sessions_restored:
             return []
+        if not os.path.isdir(os.path.join(get_local_storage_sandbox_engine(self.managed_repo_url, "repo").cwd, ".jj")):
+            return []  # not cloned yet: opening it here would clone it without the key chosen for it
         container = await self.get_container()
         if not isinstance(container, ManagedRepositorySession):
             return []
@@ -344,6 +349,13 @@ class Project(Observable):
         """A team member's name for its agent session, else a short session id."""
         member = self.team.member_of_session(session_id) if self.team is not None else None
         return (member.name or member.member_id) if member is not None else f"session {session_id[:8]}"
+
+    def _browser_limit(self, member_id: str | None = None) -> int:
+        """The team setting "member_browsers" in effect for this member (live, read per browser open)."""
+        if self.team is not None:
+            return int(self.team._setting("member_browsers", member_id))
+        from .team import settings_decl
+        return int(settings_decl.setting("member_browsers").default)
 
     def _session_member(self, session_id: str) -> str | None:
         """The id of the team member whose agent session it is, None when it is of none. Raises when the
@@ -408,7 +420,7 @@ class Project(Observable):
             try:
                 await self.gc_worktrees()
             except Exception:
-                logger.warning("worktree gc of %s failed", self.location, exc_info=True)
+                logger.warning("worktree gc of %s failed", display_address(self.location or ""), exc_info=True)
         self._gc_task = self.create_task(run(), name="gc-worktrees")
 
     async def _restore_histories(self, root: str, sessions: list[tuple[AgentSession, dict]]) -> None:
