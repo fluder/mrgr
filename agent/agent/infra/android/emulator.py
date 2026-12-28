@@ -29,6 +29,7 @@ import xml.etree.ElementTree as ET
 from typing import Callable, Optional
 
 import agent.settings as settings
+from agent.infra.cpu import is_arm64
 from agent.infra.xsession.session import XSession, XSessionManager
 from agent.log import browser as logger
 
@@ -314,6 +315,9 @@ class Emulator:
         """Display, SDK (first time), emulator, boot. Ends in state ready or failed."""
         self._status = status
         try:
+            if is_arm64():
+                raise RuntimeError("The Android emulator is not available on ARM machines: "
+                                   "Google has no emulator for Linux arm64.")
             self._set(status, "starting", "starting the display", step="display")
             side = max(self.width, self.height)  # room for both orientations
             # A square screen fits the device window 1:1 in both orientations (the emulator scales

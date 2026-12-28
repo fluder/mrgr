@@ -3,11 +3,38 @@ name: Build and push images
 on:
   push:
     tags: ['v*']
+  # By hand: builds and checks the agent image for both processors, and publishes nothing
+  # unless "publish" is ticked. That works only on a version tag.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the images, also as latest (only on a version tag v*)
+        type: boolean
+        default: false
+
+env:
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
 
 jobs:
-  images:
+  # Before any build: publishing moves "latest", so it needs a version tag.
+  allowed:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Publish only from a version tag
+        run: |
+          case "${PUBLISH} ${GITHUB_REF}" in
+            "true refs/tags/v"*) echo "publishing ${GITHUB_REF_NAME}" ;;
+            true*) echo "::error::Publishing works only on a version tag (v*), not on ${GITHUB_REF_NAME}. Nothing was built or published."; exit 1 ;;
+            *) echo "trial run: nothing is published" ;;
+          esac
+
+  images:
+    needs: allowed
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -40,11 +67,190 @@ jobs:
           docker push "${PREFIX}-lib:${TAG}"
           docker push "${PREFIX}-lib:latest"
 
-      # ── mrgr-agent (requires mrgr_lib:latest built above) ───────────────────
+  # The agent image, built natively for each processor. No tag is set here.
+  agent:
+    needs: allowed
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: agent (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # A trial run does not log in, so it can't push anything.
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build mrgr-agent
+        id: build
         run: |
-          PREFIX="${{ steps.meta.outputs.prefix }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-          docker build -t "${PREFIX}-agent:${TAG}" -t "${PREFIX}-agent:latest" -f agent/Dockerfile agent
-          docker push "${PREFIX}-agent:${TAG}"
-          docker push "${PREFIX}-agent:latest"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/mrgr-agent"
+          # Own builder: the default one can neither push by digest nor write the folder for mrgr-lib.
+          docker buildx create --name agent --driver docker-container
+          # The agent takes the Python files of mrgr-lib. Built here, for this processor, never pushed.
+          docker buildx build --builder agent --provenance=false \
+            --output type=oci,dest=/tmp/mrgr-lib,tar=false --metadata-file /tmp/mrgr-lib.json _lib
+          LIB="$(jq -er '."containerimage.digest"' /tmp/mrgr-lib.json)"
+          if [ "$PUBLISH" = true ]; then
+            # Pushed by digest, without a tag: nobody gets the image before the checks below.
+            OUTPUT="type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true"
+          else
+            # Trial: the image goes only into the docker of this machine.
+            OUTPUT="type=docker,name=mrgr-agent:trial"
+          fi
+          docker buildx build --builder agent --provenance=false \
+            --build-context "mrgr_lib:latest=oci-layout:///tmp/mrgr-lib@${LIB}" \
+            --output "$OUTPUT" --metadata-file /tmp/agent-image.json \
+            -f agent/Dockerfile agent
+          if [ "$PUBLISH" = true ]; then
+            DIGEST="$(jq -er '."containerimage.digest"' /tmp/agent-image.json)"
+            mkdir -p /tmp/digest && echo "$DIGEST" > "/tmp/digest/${ARCH}"
+            echo "image=${IMAGE}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=mrgr-agent:trial" >> "$GITHUB_OUTPUT"
+          fi
+          docker buildx rm agent   # frees the disk for the check
+
+      # The two checks stop a release on arm64. On amd64 they only report (red step, green job).
+      - name: Check the programs in the image
+        continue-on-error: ${{ matrix.arch == 'amd64' }}
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          docker run --rm -i -e ARCH --entrypoint bash "$IMAGE" -s <<'EOF'
+          set -euo pipefail
+          check() {
+            test "$(dpkg --print-architecture)" = "$ARCH"
+            uname -m
+            bwrap --version
+            fence --version
+            git --version
+            jj --version
+            echo "node $(node --version), npm $(npm --version)"
+            docker --version
+            echo "pi $(pi --version 2>&1)"
+            ffmpeg -version > /tmp/ffmpeg.txt
+            sed -n 1p /tmp/ffmpeg.txt
+            chromium --version
+            echo '<p id="r"></p><script>document.getElementById("r").textContent = 6 * 7</script>' > /tmp/page.html
+            page="$(timeout 90 chromium --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+              --dump-dom file:///tmp/page.html 2> /tmp/chromium.txt)" || { tail -20 /tmp/chromium.txt; exit 1; }
+            case "$page" in *'>42<'*) echo "chromium shows a page" ;; *) echo "chromium: wrong page: $page"; exit 1 ;; esac
+          }
+          check < /dev/null   # no program may read the rest of this script
+          EOF
+
+      # Without a token: the agent can't sign in here, so only the start of the container counts.
+      - name: Check the start and the sandbox
+        continue-on-error: ${{ matrix.arch == 'amd64' }}
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          docker run -d --name agent --privileged "$IMAGE"
+          for _ in $(seq 60); do
+            docker top agent 2>/dev/null | grep supervisord > /dev/null && break
+            sleep 2
+          done
+          sleep 10
+          docker top agent | grep supervisord || { docker logs --tail 50 agent; exit 1; }
+          docker exec agent /opt/venv/bin/python3 -c 'import platform; print(platform.machine())'
+
+          # What depends on the kernel of this machine is reported and does not stop the release.
+          report() { echo "::warning title=${ARCH}: $1::$(tail -3 /tmp/out | tr '\n' ' ')"; }
+          if docker exec -u mrgr -w /tmp agent timeout 60 fence -- echo sandbox-started > /tmp/out 2>&1 \
+              && grep sandbox-started /tmp/out; then
+            echo "fence starts a sandbox"
+          else
+            report "fence did not start a sandbox on this machine"
+          fi
+
+          if docker exec agent sh -c 'nsjail -Mo --disable_clone_newuser --disable_clone_newns \
+              --disable_clone_newpid --disable_clone_newipc --disable_clone_newuts \
+              --disable_clone_newcgroup --disable_clone_newnet --seccomp_string \
+              "$(/opt/venv/bin/python3 -I -c "from agent.infra.jail.policy import SECCOMP_POLICY as p; print(p)")" \
+              -- /bin/true' > /tmp/out 2>&1; then
+            echo "nsjail accepts the syscall list"
+          elif grep -i 'undefined identifier' /tmp/out; then
+            exit 1   # the list names a call this processor does not have
+          else
+            report "nsjail did not run on this machine"
+          fi
+
+          # ARM only: the Android emulator must refuse before it downloads anything.
+          if [ "$ARCH" = arm64 ]; then
+            docker exec -i -u mrgr agent /opt/venv/bin/python3 -I - <<'EOF'
+          import asyncio, os
+          from types import SimpleNamespace
+          from agent.infra.android import emulator
+          e = emulator.Emulator(SimpleNamespace(_forget=lambda e: None), "check", 5554)
+          asyncio.run(e.start(lambda *a, **k: None))
+          print(e.state, e.status_message)
+          assert "not available on ARM" in (e.status_message or "")
+          assert not os.path.exists(emulator.SDK_ROOT)
+          EOF
+          fi
+
+      - name: Hand on the digest
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digest/${{ matrix.arch }}
+          if-no-files-found: error
+          overwrite: true
+
+  # Only when both builds are good and checked: the tags, on exactly these two digests.
+  agent-tags:
+    needs: agent
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: /tmp/digest
+          merge-multiple: true
+
+      - name: Set version and latest
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/mrgr-agent"
+          AMD64="$(grep -xE 'sha256:[0-9a-f]{64}' /tmp/digest/amd64)"
+          ARM64="$(grep -xE 'sha256:[0-9a-f]{64}' /tmp/digest/arm64)"
+          tags() {
+            docker buildx imagetools create "$@" -t "${IMAGE}:${GITHUB_REF_NAME}" -t "${IMAGE}:latest" \
+              "${IMAGE}@${AMD64}" "${IMAGE}@${ARM64}"
+          }
+          # First without setting anything: both processors must be in the index.
+          tags --dry-run > /tmp/index.json
+          jq -e '[.manifests[].platform.architecture] | contains(["amd64"]) and contains(["arm64"])' /tmp/index.json
+          tags

@@ -17,6 +17,8 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from agent.infra.cpu import is_arm64
+
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _MAX_ARGS = 256
@@ -28,13 +30,16 @@ _MAX_ENV = 256
 SECCOMP_POLICY = (
     "ERRNO(1) { kexec_load, kexec_file_load, init_module, finit_module, delete_module, "
     "bpf, perf_event_open, userfaultfd, keyctl, add_key, request_key, "
-    # kafel's table predates the new mount API: x86_64 numbers for open_tree, move_mount,
-    # fsopen, fsconfig, fsmount, fspick, mount_setattr. (`umount` is kafel's name for umount2.)
+    # kafel's table predates the new mount API: the numbers (the same on x86_64 and arm64) of
+    # open_tree, move_mount, fsopen, fsconfig, fsmount, fspick, mount_setattr.
+    # (`umount` is kafel's name for umount2.)
     "mount, umount, pivot_root, SYSCALL[428], SYSCALL[429], SYSCALL[430], SYSCALL[431], SYSCALL[432], "
     "SYSCALL[433], SYSCALL[442], "
     "swapon, swapoff, reboot, settimeofday, clock_settime, adjtimex, acct, "
     "open_by_handle_at, name_to_handle_at, quotactl, lookup_dcookie, vhangup, "
-    "iopl, ioperm, syslog, setns } DEFAULT ALLOW"
+    # x86 port access: arm64 has no such syscalls, and a policy that names them doesn't compile there.
+    + ("" if is_arm64() else "iopl, ioperm, ")
+    + "syslog, setns } DEFAULT ALLOW"
 )
 
 

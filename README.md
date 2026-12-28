@@ -4,11 +4,11 @@
 
 Make a team of agents that build and maintain your codebase. Message them in the app or from Telegram, the way you would message colleagues. They plan the work, write the code, test it and report back. Nothing reaches your branch until you have reviewed it.
 
+![Pizza demo film](docs/assets/pizza-film.gif)
+
 **How it runs.** The app at [mrgr.io](https://mrgr.io) (or self hosted) is where you talk to the team and review their work. It is a web app (PWA) that installs from the browser on iPhone, Android and desktop, with push notifications. The work itself happens on your own machine, in a runner container that you start with Docker.
 
 **Set it up by talking.** Tell the team your rules and preferences. Give each member a role and agree how work moves between them: who plans, who builds, who tests, what needs your approval and how they report to you. They will hand tasks to each other on a shared task board, where you see who is doing what, and sort out questions among themselves, like a real team. Give them routines as well, and work arrives without you: tests every night, a look at the servers every week, a check for new CVEs.
-
-![Pizza demo film](docs/assets/pizza-film.gif)
 
 **What the team works with**
 

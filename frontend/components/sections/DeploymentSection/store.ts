@@ -88,7 +88,8 @@ export class DeploymentSectionStore {
     /** Process stopped from this page: the agent reports a stopped one only as not ok. */
     stoppedProcessId: string | null = null;
     wordWrap: boolean = false;
-    logActionCount: number = 0;
+    // The open part of the phone layout: 0 services, 1 logs.
+    mobileAccordionIndex: number = 0;
     _localLogFontSize: number | null = null;
     activeSubTab: SubTab = "services";
     // A refresh requested from the UI is in flight.
@@ -450,7 +451,7 @@ export class DeploymentSectionStore {
 
     showBootstrapLog(name: string) {
         this.openLogTab(`bootstrap-${name}`, `Bootstrap: ${name}`, "deploy");
-        this.logActionCount++;
+        this._showLogPane();
     }
 
     async startBootstrap() {
@@ -473,7 +474,7 @@ export class DeploymentSectionStore {
     deployService(service: DeploymentServiceStore) {
         const target = `${service.name} @ ${this.activeEnv}`;
         this.openLogTab(`deploy-${target}`, `Deploy: ${target}`, "deploy");
-        this.logActionCount++;
+        this._showLogPane();
         return service.deploy();
     }
 
@@ -517,6 +518,15 @@ export class DeploymentSectionStore {
     }
 
     selectLogTab(id: string) { this.activeLogTabId = id; }
+
+    setMobileAccordionIndex(index: number) { this.mobileAccordionIndex = index; }
+
+    // A log the user asks for is brought into view. Done here and not by an effect of the view: the view
+    // is built anew when the window crosses the phone width, and the shown tab has to stay then.
+    _showLogPane() {
+        this.activeSubTab = "services";
+        if (this.isMobile) this.mobileAccordionIndex = 1;
+    }
 
     openLogTab(id: string, label: string, type: "deploy" | "logs") {
         if (!this.logTabs.some(t => t.id === id)) {
@@ -593,7 +603,7 @@ export class DeploymentSectionStore {
         this.openLogTab(id, `Logs: ${target}`, "logs");
         const tab = this.logTabs.find(t => t.id === id);
         if (tab) tab.projectId = appStore.project.selectedProjectId ?? undefined;
-        this.logActionCount++;
+        this._showLogPane();
         return service.follow_logs(100).then(
             () => this._setLogSnapshot(id, false),
             (e) => {

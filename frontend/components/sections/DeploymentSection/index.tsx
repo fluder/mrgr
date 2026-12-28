@@ -293,7 +293,6 @@ export const DeploymentSection = container((props: {
     const pinchInitialFontSizeRef = useRef(store.logFontSize);
     // Last sizes of the services/logs split; the split keeps its own state so a drag does not re-render this section.
     const splitSizesRef = useRef<number[]>([Infinity, 200]);
-    const [mobileAccordionIndex, setMobileAccordionIndex] = useState(0);
     const [errorExpanded, setErrorExpanded] = useState(false);
     const [showNewTerminalModal, setShowNewTerminalModal] = useState(false);
     const [closeConfirmSessionId, setCloseConfirmSessionId] = useState<string | null>(null);
@@ -310,14 +309,7 @@ export const DeploymentSection = container((props: {
     const setActiveTab = (tab: SubTab) => store.setActiveSubTab(tab);
 
     useEffect(() => {
-        if (store.isLogPaneOpen) {
-            setActiveTab("services");
-            if (store.isMobile) setMobileAccordionIndex(1);
-        }
-    }, [store.logActionCount]);
-
-    useEffect(() => {
-        if (!store.isLogPaneOpen) setMobileAccordionIndex(0);
+        if (!store.isLogPaneOpen) store.setMobileAccordionIndex(0);
     }, [store.isLogPaneOpen]);
 
 
@@ -556,8 +548,8 @@ export const DeploymentSection = container((props: {
             <div className="deploy_section__services_scroll deploy_section__services_scroll--accordion">
                 <Accordion
                                     items={accordionItems}
-                                    openIndex={mobileAccordionIndex}
-                                    onOpenChange={setMobileAccordionIndex}
+                                    openIndex={store.mobileAccordionIndex}
+                                    onOpenChange={store.setMobileAccordionIndex}
                                     collapsedAtBottom={appStore.settings.accordionCollapsedBottom}
                                 />
             </div>
