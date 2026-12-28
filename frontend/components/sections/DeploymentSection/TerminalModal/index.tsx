@@ -14,6 +14,10 @@ import "./s.terminal_modal.css";
 
 const IS_TOUCH = isTouchDevice();
 
+// What xterm sends through onData by itself, answering a query in the output: cursor position,
+// device attributes and status, mode, window size, focus, and OSC/DCS reports.
+const TERMINAL_REPLY = /^\x1b(?:\[[?>]?[\d;]*(?:[Rcnt]|\$y)$|\[[IO]$|[\]P][\s\S]*\x1b\\$)/;
+
 interface Props {
     sessionId: string;
     isNew: boolean;
@@ -145,6 +149,8 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             sized = true;
             sendSize();
             writeNew(); // replay what's buffered
+            // write() is asynchronous and ordered: this runs after the replay, before later output.
+            term.write("", () => { replaying = false; });
         };
         fitRef.current = fit;
         // A UI scale change resets the size (a pinch zoom is relative to it) and refits.
@@ -305,7 +311,13 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
         };
         sendInputRef.current = sendInput;
 
-        const inputDispose = term.onData(sendInput);
+        // True until the kept output is parsed: its queries were asked (and answered) long ago,
+        // so a new answer would reach the shell as typed text.
+        let replaying = true;
+        const inputDispose = term.onData(data => {
+            if (replaying && TERMINAL_REPLY.test(data)) return;
+            sendInput(data);
+        });
 
         const resizeDispose = term.onResize(() => {
             if (sized) sendSize();

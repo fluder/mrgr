@@ -108,3 +108,88 @@ In DinD mode, the inner Docker's data (images, containers and the volumes of you
 To keep it across upgrades, add a named volume to the `docker run` command from the start: `-v mrgr_docker:/var/lib/docker`.
 
 ACP adapters in `/home/mrgr/.npm` are re-used from the volume; they do not need to be re-downloaded.
+
+## Build the image yourself
+
+You can build the agent image from the source and run it without the image from the GitHub registry. The build still downloads its parts from the internet: the Python base image, system packages, npm and Python packages, and a few tools from GitHub.
+
+### What you need
+
+- **Docker** with BuildKit, which is the default since Docker 23.0, and **git**.
+- **Disk:** about 10 GB free (an estimate). The finished image takes about 2.9 GB. In our test on amd64, the two images and the build cache took about 4 GB together.
+- **Time and memory:** about 5 minutes on a machine with 4 CPUs, 16 GB of memory and a fast connection. With 1.5 CPUs and 4 GB of memory it took about 16 minutes. We have not tested less memory than that.
+
+### Build
+
+```bash
+git clone https://github.com/fluder/mrgr.git
+cd mrgr
+docker build -t mrgr_lib:latest _lib
+docker build -t mrgr-agent -f agent/Dockerfile agent
+```
+
+Run the two builds in this order. The first one makes a small helper image, and the second one copies files from it. Keep the name `mrgr_lib:latest`: the second build looks for exactly this name.
+
+This builds the newest state, the `main` branch. To build a fixed version, check out its tag before the two builds. `git tag` lists all versions.
+
+```bash
+git checkout v0.1.11
+```
+
+### Start
+
+This is the usual start command, only the image in the last line is different:
+
+```bash
+docker run -d --name mrgr-agent --restart unless-stopped \
+  --privileged \
+  -e MRGR_API_URL=https://mrgr.io \
+  -e MRGR_TOKEN=<your-token> \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v mrgr_home:/home/mrgr \
+  -v mrgr_workspace:/workspace \
+  -v mrgr_data:/mrgr \
+  mrgr-agent
+```
+
+Docker finds `mrgr-agent` on your machine and does not download it. If a container with the name `mrgr-agent` already runs, remove it first, as described under [Update](#update). With Docker Compose, set `image: mrgr-agent` in `docker-compose.hybrid.yml`.
+
+### Update
+
+In the `mrgr` folder, get the newest state and build both images again:
+
+```bash
+git checkout main
+git pull
+docker build -t mrgr_lib:latest _lib
+docker build -t mrgr-agent -f agent/Dockerfile agent
+```
+
+Then remove the old container and run the [start command](#start) again:
+
+```bash
+docker rm -f mrgr-agent
+```
+
+Everything in the volumes `mrgr_home`, `mrgr_workspace` and `mrgr_data` stays: your settings and logins, the project code, the repositories and the sessions. If you run without the Docker socket (DinD), first read [Upgrading](#upgrading): the data of the inner Docker does not stay.
+
+Docker reuses the steps that did not change, so system packages such as Chromium can stay old. To load them again, add `--no-cache` to the second build. Do not add `--pull` there: Docker would look for `mrgr_lib` in a registry, where it does not exist.
+
+### Processor: amd64 and arm64
+
+Docker builds for the processor of the machine it runs on, so build on the machine where the agent will run. On arm64 the image builds, but it is not yet proven that the agent works there, for example on a Mac. The Android emulator is not available on arm64.
+
+### If `mrgr_lib` is not found
+
+The second build needs the builder that comes with Docker, because it sees the images on your machine. A builder with the driver `docker-container` does not see them, and the build stops with an error about `mrgr_lib:latest`. List your builders; the selected one has a `*`:
+
+```bash
+docker buildx ls
+```
+
+If the driver of the selected one is not `docker`, go back to the default builder and run both builds again:
+
+```bash
+unset BUILDX_BUILDER
+docker buildx use default
+```

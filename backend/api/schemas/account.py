@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,6 +47,10 @@ class AccountSettingsSchema(BaseModel):
     ui_team_list_width: int = 220
     # User themes (see CustomTheme); a custom id may be stored in theme_desktop / theme_mobile.
     custom_themes: list[CustomTheme] = Field(default_factory=list, max_length=30)
+
+
+class AgentStateSchema(BaseModel):
+    state: Literal["connected", "offline", "never"]
 
 
 class AccountSchema(BaseModel):

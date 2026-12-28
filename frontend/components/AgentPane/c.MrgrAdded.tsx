@@ -1,8 +1,10 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
+import { appStore } from "@/app_store";
 import { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
 import { CopyButton } from "@/components/toolkit/CopyButton";
 import { t } from "@/i18n";
+import { KeepPlaceContext } from "@/components/toolkit/VirtualList";
 import { useItemOpen } from "./c.ItemOpen";
 import { UserText } from "./c.UserText";
 
@@ -30,13 +32,15 @@ export function durationLabel(ms: number): string {
     return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
 }
 
+const toggleArrow = (open: boolean) => (open ? "▾" : "▸");
+
 // `▸ mrgr added · ~N tokens`, expands to what was added.
 export function MrgrAdded(props: { text: string; chars: number; openKey: string }) {
     const [open, toggleOpen] = useItemOpen(props.openKey);
     return (
         <div className="agent_pane__tool_output">
             <div className="agent_pane__tool_output_toggle" onClick={toggleOpen}>
-                {open ? "▾" : "▸"} {t("agent_pane_mrgr_added").replace("{tokens}", tokenEstimate(props.chars))}
+                {toggleArrow(open)} {t("agent_pane_mrgr_added").replace("{tokens}", tokenEstimate(props.chars))}
             </div>
             <CopyButton className="copy_button--corner copy_button--autohide" text={props.text} />
             {open && <pre className="agent_pane__tool_output_pre">{props.text}</pre>}
@@ -60,16 +64,54 @@ export const UserMrgrAdded = observer(function UserMrgrAdded({ item }: { item: P
     return <MrgrAdded text={item.sent} chars={Math.max(0, item.sent.length - visible)} openKey={item.event_id + ":sent"} />;
 });
 
+// The title mrgr gives a doer item's prompt carries only the start of its instruction.
+const ITEM_TITLE = /^(Item ([0-9a-f]+):) (.*)$/;
+
+// The head of a composed block. A doer item's block opens to the whole instruction (from the team's queue) when the
+// title does not carry all of it; without it (another title, an item no longer listed) the title is all there is.
+const ComposedBlock = observer(function ComposedBlock({ item, title, children }: { item: PromptEventStore; title: string; children: React.ReactNode }) {
+    const [open, toggleOpen] = useItemOpen(item.event_id + ":item");
+    const keepPlace = React.useContext(KeepPlaceContext);
+    const match = item.incoming.length ? null : ITEM_TITLE.exec(title);
+    const found = match ? appStore.agent.session.project?.team?.queue?.find(i => i.id === match[2]) : undefined;
+    const instruction = found?.instruction?.trim();
+    const openable = !!match && !!instruction && instruction !== match[3];
+    const expanded = openable && open;
+    const toggle = () => {
+        if (window.getSelection()?.toString()) return;  // marking text is no click
+        if (!open) keepPlace();
+        toggleOpen();
+    };
+    const onKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        toggle();
+    };
+    const heading = <span className="agent_pane__mrgr_title">{expanded ? match![1] : title}</span>;
+    return (
+        <div className={`agent_pane__item_content agent_pane__mrgr${openable ? " agent_pane__mrgr--openable" : ""}`}
+             {...(openable ? { role: "button", tabIndex: 0, "aria-expanded": expanded, onClick: toggle, onKeyDown } : null)}>
+            <div className="agent_pane__mrgr_head">
+                {openable && <span className="agent_pane__mrgr_arrow" aria-hidden>{toggleArrow(expanded)}</span>}
+                <span className="agent_pane__tool_widget_label">mrgr</span>
+                {openable ? (
+                    <div className="agent_pane__mrgr_text">
+                        {heading}
+                        {expanded && <pre className="agent_pane__item_pre agent_pane__mrgr_full">{instruction}</pre>}
+                    </div>
+                ) : heading}
+            </div>
+            {children}
+        </div>
+    );
+});
+
 // A prompt composed by mrgr (inbox, reflection, reminders): own widget, never plain user text.
 export const ComposedPrompt = observer(function ComposedPrompt({ item, isExpanded, toggle }: { item: PromptEventStore; isExpanded: boolean; toggle: () => void }) {
     const n = item.incoming.length;
     const title = n > 0 ? t(n === 1 ? "agent_pane_mrgr_inbox_one" : "agent_pane_mrgr_inbox_many").replace("{count}", String(n)) : item.content;
     return (
-        <div className="agent_pane__item_content agent_pane__mrgr">
-            <div className="agent_pane__mrgr_head">
-                <span className="agent_pane__tool_widget_label">mrgr</span>
-                <span className="agent_pane__mrgr_title">{title}</span>
-            </div>
+        <ComposedBlock item={item} title={title}>
             {item.incoming.map((m, i) => (
                 <div key={i} className="agent_pane__mrgr_item">
                     <div className="agent_pane__mrgr_meta">
@@ -78,6 +120,6 @@ export const ComposedPrompt = observer(function ComposedPrompt({ item, isExpande
                     <UserText text={m.text} isExpanded={isExpanded} toggle={toggle} />
                 </div>
             ))}
-        </div>
+        </ComposedBlock>
     );
 });

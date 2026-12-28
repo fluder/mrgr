@@ -4,12 +4,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from api.deps import account_required_dep
 from api.exceptions import InvalidFieldsException, UnauthorizedException
-from api.schemas.account import RegisterRequestSchema, SignInRequestSchema, AuthResponseSchema, StreamKeySchema
+from api.schemas.account import RegisterRequestSchema, SignInRequestSchema, AuthResponseSchema, StreamKeySchema, AgentStateSchema
 from api_interface.schemas.auth import TokenIdentitySchema
 from app.entities import Account
 from app.exceptions import Forbidden, InvalidFields
 from app.services import AccountsService, LoginService
 from deps import accounts_service_dep, login_service_dep
+from infra.connection_manager import ws_connection_manager
 
 router = APIRouter()
 
@@ -80,3 +81,12 @@ async def stream_key_endpoint(account: Account = Depends(account_required_dep)) 
     if key is None:
         raise HTTPException(status_code=503, detail="Stream keys are not configured")
     return StreamKeySchema(account_id=account.id, key=key)
+
+
+@router.get("/account/agent/", tags=["account"], response_model=AgentStateSchema)
+async def agent_state_endpoint(account: Account = Depends(account_required_dep)):
+    """Whether the account has an agent. The client WebSocket says the same when it closes, but
+    not every browser passes the close code and reason on."""
+    if ws_connection_manager.get_agent(account.id) is not None:
+        return AgentStateSchema(state="connected")
+    return AgentStateSchema(state="offline" if account.agent_ever_connected else "never")

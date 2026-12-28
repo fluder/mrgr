@@ -1166,6 +1166,35 @@
     color: var(--color-text);
 }
 
+.agent_pane__mrgr--openable {
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .agent_pane__mrgr--openable:hover {
+        background-color: color-mix(in srgb, var(--color-warning) 16%, var(--color-bg));
+    }
+}
+
+/* As on the "mrgr added" line; the margin narrows the head's gap to about a space. */
+.agent_pane__mrgr_arrow {
+    flex-shrink: 0;
+    margin-right: -0.1875rem;
+    line-height: 1;
+    color: var(--color-text-muted);
+    user-select: none;
+}
+
+/* The title and, open, the whole text under it: indented to where the title starts. */
+.agent_pane__mrgr_text {
+    min-width: 0;
+}
+
+.agent_pane__mrgr_full {
+    margin-top: 0.25rem;
+    color: var(--color-text);
+}
+
 .agent_pane__mrgr_meta {
     font-size: 0.6875rem;
     color: var(--color-text-muted);

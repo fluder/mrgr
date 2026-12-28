@@ -32,11 +32,88 @@ if [ -n "${MRGR_EXTRA_CA:-}" ]; then
     fi
 fi
 
+# True if the group id $1 already belongs to another group than $2.
+gid_taken() {
+    local owner
+    owner=$(getent group "$1" | cut -d: -f1)
+    [ -n "$owner" ] && [ "$owner" != "$2" ]
+}
+
+# The mounted Docker socket belongs to a group id the image uses for another group (Docker Desktop
+# may give 0). mrgr must not join that group, so socat, run by supervisord as root, serves a socket
+# of the docker group at the usual path. The mounted one moves to a root-only folder of this
+# container; its owner, group and mode stay as they are, it is the host's.
+DOCKER_HOST_SOCK=/run/mrgr-docker/host.sock
+DOCKER_FORWARD_CONF=/etc/supervisor/conf.d/mrgr-docker-forward.conf
+no_docker() { echo "WARNING: Docker is not available in this agent: $1"; }
+forward_docker_socket() {
+    local sock=/run/docker.sock host=$DOCKER_HOST_SOCK dir
+    dir=$(dirname "$host")
+    command -v socat >/dev/null || { no_docker "socat is missing"; return; }
+    getent group docker >/dev/null || { no_docker "the group docker is missing"; return; }
+    mountpoint -q "$sock" || { no_docker "$sock is not a mount of its own"; return; }
+    { mkdir -p "$dir" && chmod 700 "$dir" && touch "$host"; } || { no_docker "cannot make $dir"; return; }
+    mount --bind "$sock" "$host" \
+        || { no_docker "cannot move its socket, the container needs --privileged"; return; }
+    if ! [ -S "$host" ] || ! umount "$sock"; then
+        umount "$host" || true
+        no_docker "cannot move its socket, the container needs --privileged"
+        return
+    fi
+    # Still a mount, or the host's own file below it (/run of the host is mounted): hands off.
+    if mountpoint -q "$sock" || [ "$sock" -ef "$host" ]; then
+        umount "$host" || true
+        no_docker "$sock is mounted more than once"
+        return
+    fi
+    # -t: after one side has closed, wait up to an hour of silence for the rest of the answer
+    # (docker exec -i … < file). startsecs=0: supervisord never gives up restarting.
+    if ! rm -f "$sock" || ! cat > "$DOCKER_FORWARD_CONF" <<EOF
+[program:mrgr-docker-forward]
+command=/bin/sh -c 'echo "docker socket forwarder: starting"; socat -t 3600 UNIX-LISTEN:$sock,fork,unlink-early,group=docker,mode=660 UNIX-CONNECT:$host; echo "docker socket forwarder: ended with status \$?, starting again"; sleep 2'
+user=root
+autostart=true
+autorestart=true
+startsecs=0
+stopasgroup=true
+killasgroup=true
+priority=5
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
+EOF
+    then
+        rm -f "$DOCKER_FORWARD_CONF"
+        { touch "$sock" && mount --bind "$host" "$sock"; } || true
+        umount "$host" || true
+        no_docker "cannot set up the socket forwarder"
+        return
+    fi
+    # The forwarder stays either way: it serves the socket again once Docker answers.
+    if curl -sf -m 3 --noproxy '*' --unix-socket "$host" http://localhost/_ping >/dev/null; then
+        echo "docker socket of the host is in use through a forwarder"
+    else
+        no_docker "the Docker of the host does not answer. It works here once it answers again; if it stays away after Docker runs again, restart this container"
+    fi
+}
+
+# A restart of the container makes its mounts anew but keeps the files of the forwarder: remove them,
+# its old socket is not a mounted one. While the moved socket is a mount, the forwarder is in use.
+if [ -e "$DOCKER_FORWARD_CONF" ] && ! mountpoint -q "$DOCKER_HOST_SOCK"; then
+    mountpoint -q /run/docker.sock || rm -f /run/docker.sock
+    rm -f "$DOCKER_FORWARD_CONF"
+fi
+
 # ── docker daemon (DinD mode) ─────────────────────────────────────────────────
 # If no host Docker socket is mounted, start dockerd inside the container.
 # Requires --privileged (or equivalent capabilities) on the outer container.
 # To use the host daemon instead, mount: -v /var/run/docker.sock:/var/run/docker.sock
-if [ ! -S /var/run/docker.sock ]; then
+if mountpoint -q "$DOCKER_HOST_SOCK"; then
+    echo "docker socket forwarder is already set up"
+elif [ -e /var/run/docker.sock ] && [ ! -S /var/run/docker.sock ]; then
+    # Docker makes a folder for a mount whose source is missing on the host. It is the host's: leave it.
+    no_docker "the host has no Docker socket at the path mounted to /var/run/docker.sock. In Docker Desktop turn on \"Allow the default Docker socket to be used\" in the settings, then remove this container and create it again with the same command"
+elif [ ! -S /var/run/docker.sock ]; then
     echo "no host docker socket — starting dockerd (DinD mode)"
     dockerd --host=unix:///var/run/docker.sock \
             --log-level=error \
@@ -52,8 +129,13 @@ else
     SOCK_GID=$(stat -c '%g' /var/run/docker.sock)
     DOCKER_GID=$(getent group docker | cut -d: -f3)
     if [ "$SOCK_GID" != "$DOCKER_GID" ]; then
-        echo "syncing docker group GID $DOCKER_GID → $SOCK_GID (host socket)"
-        groupmod -g "$SOCK_GID" docker
+        if gid_taken "$SOCK_GID" docker; then
+            echo "GID $SOCK_GID of the host docker socket is taken in the image"
+            forward_docker_socket || true
+        else
+            echo "syncing docker group GID $DOCKER_GID → $SOCK_GID (host socket)"
+            groupmod -g "$SOCK_GID" docker || no_docker "cannot change the GID of the group docker"
+        fi
     fi
 fi
 
@@ -63,8 +145,13 @@ if [ -e /dev/kvm ]; then
     KVM_GID=$(stat -c '%g' /dev/kvm)
     KVM_CUR=$(getent group kvm | cut -d: -f3)
     if [ "$KVM_GID" != "$KVM_CUR" ]; then
-        echo "syncing kvm group GID $KVM_CUR → $KVM_GID (host /dev/kvm)"
-        groupmod -g "$KVM_GID" kvm
+        if gid_taken "$KVM_GID" kvm; then
+            echo "WARNING: the Android emulator cannot use /dev/kvm: its GID $KVM_GID is taken in the image"
+        else
+            echo "syncing kvm group GID $KVM_CUR → $KVM_GID (host /dev/kvm)"
+            groupmod -g "$KVM_GID" kvm \
+                || echo "WARNING: the Android emulator cannot use /dev/kvm: cannot change the GID of the group kvm"
+        fi
     fi
 fi
 
@@ -75,8 +162,16 @@ CURRENT_UID=$(id -u mrgr)
 CURRENT_GID=$(id -g mrgr)
 
 if [ "$PGID" != "$CURRENT_GID" ]; then
-    echo "remapping mrgr GID $CURRENT_GID → $PGID"
-    groupmod -g "$PGID" mrgr
+    if gid_taken "$PGID" mrgr; then
+        echo "WARNING: PGID $PGID is taken in the image — mrgr keeps GID $CURRENT_GID"
+        PGID=$CURRENT_GID
+    else
+        echo "remapping mrgr GID $CURRENT_GID → $PGID"
+        groupmod -g "$PGID" mrgr || {
+            echo "WARNING: could not change the GID of mrgr to $PGID — it keeps $CURRENT_GID"
+            PGID=$CURRENT_GID
+        }
+    fi
 fi
 
 if [ "$PUID" != "$CURRENT_UID" ]; then

@@ -72,6 +72,19 @@ A Docker Compose version is in [docker-compose.hybrid.yml](docker-compose.hybrid
 
 More details, including volumes, resource sizing and upgrading: [Running the agent container](docs/agent-container.md).
 
+### Build the image yourself
+
+You can build the agent image from the source instead of using the one from the GitHub registry:
+
+```bash
+git clone https://github.com/fluder/mrgr.git
+cd mrgr
+docker build -t mrgr_lib:latest _lib
+docker build -t mrgr-agent -f agent/Dockerfile agent
+```
+
+Then use the start command from step 2 with `mrgr-agent` as the last line, instead of `ghcr.io/fluder/mrgr-agent:latest`. The full command, what the build needs and how to update: [Build the image yourself](docs/agent-container.md#build-the-image-yourself).
+
 ## Documentation
 
 - [Getting started](docs/getting-started.md)

@@ -1,7 +1,7 @@
 import { makeAutoObservable, reaction, runInAction } from "mobx";
 import sleep from "sleep-promise";
 import { createDebugLogger, createLogger } from "@/utils/log";
-import { consumeWS, WsHandle } from "@/utils/api";
+import { ApiServerError, consumeWS, performApiRequest, WsHandle } from "@/utils/api";
 import { Router } from "@/api/router";
 import { SessionStore, ProjectStore, ProjectTeamStore } from "@/app_store/agent";
 import type { SessionData } from "@/app_store/agent";
@@ -86,7 +86,8 @@ const VISIBLE_PONG_TIMEOUT_MS = 5_000;
 const INITIAL_STATE_TIMEOUT_MS = 15_000;
 const _utf8 = new TextEncoder();
 // The backend closes the socket with this code and one of these reasons when there is no agent.
-// Any other close (network, backend restart) says nothing about the agent.
+// Any other close (network, backend restart) says nothing about the agent, and a browser may
+// report this one as such (no code or reason), so then the backend is asked over HTTP.
 const NO_AGENT_CLOSE_CODE = 1013;
 const NO_AGENT_REASONS: Record<string, AgentState> = {
     "Agent never connected": "never",
@@ -165,6 +166,8 @@ export class AgentStore {
     private _connectGen: any = null;
     private _producerGens: any[] = [];
     private _token: string | null = null;
+    // Set by a 404 from /account/agent/: this backend cannot be asked.
+    private _noAgentStateEndpoint: boolean = false;
     private _apiUrl: string = "";
     private _visibilityListenerAttached: boolean = false;
     private _lastSessionSnapshot: object | null = null;
@@ -204,6 +207,7 @@ export class AgentStore {
             _connectGen: false,
             _producerGens: false,
             _token: false,
+            _noAgentStateEndpoint: false,
             _apiUrl: false,
             _watchPayload: false,
             _gitWatchPayload: false,
@@ -221,6 +225,7 @@ export class AgentStore {
         this._connectGen?.cancel();
         this._token = token;
         this._apiUrl = apiUrl;
+        this._noAgentStateEndpoint = false;
         this.agentState = "unknown";
         this._connectGen = this._connectLoop();
         if (!this._visibilityListenerAttached) {
@@ -378,9 +383,26 @@ export class AgentStore {
     }
 
     private _socketClosed(code: number, reason: string) {
-        if (code !== NO_AGENT_CLOSE_CODE) return;
-        const state = NO_AGENT_REASONS[reason];
+        const state = code === NO_AGENT_CLOSE_CODE ? NO_AGENT_REASONS[reason] : undefined;
         if (state) this.agentState = state;
+        else if (!this.isConnected) void this._askAgentState();
+    }
+
+    private async _askAgentState() {
+        if (this._noAgentStateEndpoint) return;
+        const token = this._token;
+        let state: AgentState;
+        try {
+            ({ state } = await performApiRequest(`${this._apiUrl}/api/account/agent/`, "GET", undefined,
+                { Authorization: `Bearer ${token}` }));
+        } catch (err) {
+            LOG("agent state request failed:", err);
+            if (err instanceof ApiServerError && err.code === 404) this._noAgentStateEndpoint = true;
+            return;
+        }
+        // "connected" is left to the socket: it turns so when the agent answers there.
+        if (this._token !== token || this.isConnected || state === "connected") return;
+        runInAction(() => { this.agentState = state; });
     }
 
     private _flushRpcQueue() {
