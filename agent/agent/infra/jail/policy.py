@@ -37,10 +37,13 @@ SECCOMP_POLICY = (
     "SYSCALL[433], SYSCALL[442], "
     "swapon, swapoff, reboot, settimeofday, clock_settime, adjtimex, acct, "
     "open_by_handle_at, name_to_handle_at, quotactl, lookup_dcookie, vhangup, "
-    # x86 port access: arm64 has no such syscalls, and a policy that names them doesn't compile there.
-    + ("" if is_arm64() else "iopl, ioperm, ")
-    + "syslog, setns } DEFAULT ALLOW"
+    "iopl, ioperm, syslog, setns } DEFAULT ALLOW"
 )
+if is_arm64():
+    # A name missing in kafel's arm64 table stops the whole policy from compiling: kexec_file_load and
+    # umount2 exist there and go by their arm64 numbers, x86 port access (iopl, ioperm) doesn't exist.
+    SECCOMP_POLICY = (SECCOMP_POLICY.replace("kexec_file_load", "SYSCALL[294]")
+                      .replace("umount", "SYSCALL[39]").replace("iopl, ioperm, ", ""))
 
 
 class PolicyError(ValueError):

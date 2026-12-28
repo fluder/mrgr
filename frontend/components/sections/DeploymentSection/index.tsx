@@ -3,7 +3,7 @@ import { VirtualList, ListMemo, mapMemory } from "@/components/toolkit/VirtualLi
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { appStore } from "@/app_store";
-import { DeploymentSectionStore, DeploymentService, BrowserSession, TerminalSession, SubTab, agentSessionLabel, shownAddress } from "./store";
+import { DeploymentSectionStore, DeploymentService, BrowserSession, TerminalSession, SubTab, agentSessionLabel, shownAddress, LOG_SELECTION_ROWS } from "./store";
 import { useInputEvent } from "@/components/toolkit/InputProvider";
 import { BrowserStreamModal } from "./BrowserStreamModal";
 import { AndroidPanel } from "./c.AndroidPanel";
@@ -31,7 +31,7 @@ const SUB_TABS: Array<{ key: SubTab; label: string }> = [
 
 // A row of the log list: a line, or (null) the blinking cursor of a running deploy. The key of a line is its place in
 // the whole output, which stays when old lines are cut from the front.
-type LogRow = { key: string; line: string | null };
+type LogRow = { key: string; line: string | null; paused?: boolean };
 
 const LogLine = React.memo(function LogLine(props: { text: string }) {
     return <div className="deploy_section__log_line" dangerouslySetInnerHTML={{ __html: ansiToHtml(props.text) }} />;
@@ -39,6 +39,8 @@ const LogLine = React.memo(function LogLine(props: { text: string }) {
 
 const renderLogRow = (row: LogRow) => row.line === null
     ? <div className="deploy_section__log_line deploy_section__log_line--cursor">▋</div>
+    : row.paused
+    ? <div className="deploy_section__log_line deploy_section__log_line--paused">{row.line}</div>
     : <LogLine text={row.line} />;
 
 function ServiceIcon({ name }: { name: string }) {
@@ -305,6 +307,44 @@ export const DeploymentSection = container((props: {
 
     const project = appStore.agent.session.project;
 
+    // Reports to the store when the mouse is pressed on the log and released, and whether text of it is selected.
+    // The press counts before any selection: lines that move under the pointer can not be selected.
+    useEffect(() => {
+        let pressed = false;
+        const update = () => {
+            const selection = document.getSelection();
+            store.setLogSelected(!!selection && !selection.isCollapsed && !!logContentRef.current?.contains(selection.anchorNode));
+        };
+        const press = (e: PointerEvent) => {
+            if (e.pointerType !== "mouse" || e.button !== 0 || !logContentRef.current?.contains(e.target as Node)) return;
+            pressed = true;
+            store.setLogPressed(true);
+        };
+        const release = () => {
+            if (!pressed) return;
+            pressed = false;
+            update();  // the last selectionchange of a drag may still be on its way
+            store.setLogPressed(false);
+        };
+        const onMove = (e: PointerEvent) => { if (!(e.buttons & 1)) release(); };  // the button came up unnoticed
+        document.addEventListener("selectionchange", update);
+        window.addEventListener("pointerdown", press, true);
+        window.addEventListener("pointermove", onMove, true);
+        window.addEventListener("pointerup", release, true);
+        window.addEventListener("pointercancel", release, true);
+        window.addEventListener("blur", release);  // not captured: only the window's own
+        return () => {
+            document.removeEventListener("selectionchange", update);
+            window.removeEventListener("pointerdown", press, true);
+            window.removeEventListener("pointermove", onMove, true);
+            window.removeEventListener("pointerup", release, true);
+            window.removeEventListener("pointercancel", release, true);
+            window.removeEventListener("blur", release);
+            store.setLogPressed(false);
+            store.setLogSelected(false);
+        };
+    }, [store]);
+
     const activeTab = store.activeSubTab;
     const setActiveTab = (tab: SubTab) => store.setActiveSubTab(tab);
 
@@ -429,7 +469,8 @@ export const DeploymentSection = container((props: {
     const logBase = store.deployLogBaseIndex;
     const logRows: LogRow[] = store.deployLogs.map((line, i) => ({ key: String(logBase + i), line }));
     // The end of a bootstrap or of a followed log is said in a last row.
-    if (bootstrapResult !== null) logRows.push({ key: "done", line: t(bootstrapResult ? "deploy_bootstrap_done"
+    if (store.isLogPaused) logRows.push({ key: "paused", line: t("deploy_log_paused"), paused: true });
+    else if (bootstrapResult !== null) logRows.push({ key: "done", line: t(bootstrapResult ? "deploy_bootstrap_done"
         : store.bootstrapStopped ? "deploy_bootstrap_stopped" : "deploy_bootstrap_failed") });
     else if (store.isLogStreamEnded) logRows.push({ key: "ended", line: t("deploy_logs_ended") });
     else if (store.isLogRunning) logRows.push({ key: "cursor", line: null });
@@ -468,6 +509,7 @@ export const DeploymentSection = container((props: {
                         memory={mapMemory(logMemos.current, logTabId)}
                         sideways={!store.wordWrap}
                         focusable
+                        selectionRows={LOG_SELECTION_ROWS}
                         layoutKey={store.wordWrap ? "wrap" : "nowrap"}
                         classNames={{
                             scroller: "deploy_section__log_pane_content" + (store.wordWrap ? " deploy_section__log_pane_content--wrap" : ""),

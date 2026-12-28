@@ -299,6 +299,7 @@ a:hover {
    - markdown (.markdown, .md_preview), code blocks (pre, code: command blocks, tool output), error text ([class*="__error"], .agent_pane__error)
    - task text (.task_detail__entry_text: description and comments, .task_detail__id_text)
    - code: Monaco lines (the gutter stays none), terminal (.xterm)
+   - deployment log lines (deploy output, service logs, bootstrap log), not the blinking cursor
    Copy buttons and the agent pane selection menu use selections made inside these areas. */
 body {
     -webkit-user-select: none;
@@ -313,7 +314,8 @@ input, textarea, [contenteditable]:not([contenteditable="false"]),
 [class*="__error"], .agent_pane__error,
 .task_detail__entry_text, .task_detail__id_text,
 .monaco-editor .view-lines, .monaco-editor .inputarea,
-.xterm {
+.xterm,
+.deploy_section__log_line:not(.deploy_section__log_line--cursor) {
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;

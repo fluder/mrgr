@@ -136,5 +136,5 @@ export function ansiToHtml(line: string): string {
     }
 
     if (openSpan) html += "</span>";
-    return html;
+    return html || "<br>";  // an empty line keeps its height, and a copy keeps the line
 }

@@ -481,6 +481,7 @@ export const ua: Translations = {
     deploy_bootstrap_stop_title:    "Зупинити bootstrap?",
     deploy_bootstrap_stop_text:     "Зупинка завершує запуск тут, але не команду, яка вже виконується на сервері.",
     deploy_logs_ended:              "Потік логів завершився. Закрийте вкладку та відкрийте Logs знову, щоб стежити далі.",
+    deploy_log_paused:              "Лог призупинено, поки виділено текст. Зніміть виділення, щоб побачити нові рядки.",
     deploy_bootstrap_done:          "Bootstrap завершено",
     deploy_bootstrap_failed:        "Bootstrap не вдався",
     deploy_bootstrap_stopped:       "Bootstrap зупинено",

@@ -599,6 +599,13 @@
     animation: deploy_cursor_blink 1s step-end infinite;
 }
 
+/* The page's own words, not a line of the log: not copied with a selection. */
+.deploy_section__log_line.deploy_section__log_line--paused {
+    color: var(--color-text-muted);
+    white-space: pre-wrap;
+    user-select: none;
+}
+
 @keyframes deploy_cursor_blink {
     0%, 100% { opacity: 1; }
     50%       { opacity: 0; }

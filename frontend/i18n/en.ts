@@ -479,6 +479,7 @@ export const en = {
     deploy_bootstrap_stop_title:    "Stop bootstrap?",
     deploy_bootstrap_stop_text:     "Stop ends the run here, but not a command that is already running on the server.",
     deploy_logs_ended:              "Log stream ended. Close this tab and open Logs again to follow.",
+    deploy_log_paused:              "Log paused while text is selected. Clear the selection to see new lines.",
     deploy_bootstrap_done:          "Bootstrap done",
     deploy_bootstrap_failed:        "Bootstrap failed",
     deploy_bootstrap_stopped:       "Bootstrap stopped",

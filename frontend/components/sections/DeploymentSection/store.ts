@@ -23,6 +23,8 @@ export function agentSessionLabel(s: AgentSessionStore): string {
     return `${base} · ${s.id.slice(0, 8)}`;
 }
 
+export const LOG_SELECTION_ROWS = 5001;  // rows of a log that a selection keeps mounted
+
 export interface LogTab {
     id: string;
     label: string;
@@ -90,6 +92,10 @@ export class DeploymentSectionStore {
     wordWrap: boolean = false;
     // The open part of the phone layout: 0 services, 1 logs.
     mobileAccordionIndex: number = 0;
+    /** The shown log as it stands while the mouse is held on it or text of it is selected. */
+    logHold: { processId: string; base: number; lines: string[] } | null = null;
+    _logPressed: boolean = false;
+    _logSelected: boolean = false;
     _localLogFontSize: number | null = null;
     activeSubTab: SubTab = "services";
     // A refresh requested from the UI is in flight.
@@ -135,6 +141,8 @@ export class DeploymentSectionStore {
             },
             { fireImmediately: true }
         );
+        // The place of a selection is in one log: another tab starts without it.
+        reaction(() => this.activeLogTabId, () => this._dropLogHold());
         // The agent keeps only the last reads of a service: the tab of a dropped one would be empty.
         reaction(
             () => this.logTabs.filter(t => t.processId && !this.tabProcess(t)).map(t => t.id),
@@ -402,14 +410,48 @@ export class DeploymentSectionStore {
         return Object.values(this.deploymentContext?.processes.processes ?? {});
     }
 
+    get activeLogHold() {
+        return this.logHold && this.logHold.processId === this.activeLogProcess?.id ? this.logHold : null;
+    }
+
     get deployLogs(): string[] {
-        return this.activeLogProcess?.output_lines ?? [];
+        return this.activeLogHold?.lines ?? this.activeLogProcess?.output_lines ?? [];
     }
 
     // Absolute index of deployLogs[0] after the backend scrollback has evicted
     // older lines -- gives each line a stable key across eviction.
     get deployLogBaseIndex(): number {
-        return this.activeLogProcess?.output_base_index ?? 0;
+        return this.activeLogHold?.base ?? this.activeLogProcess?.output_base_index ?? 0;
+    }
+
+    // Lines arrived that the log held for a selection does not show.
+    get isLogPaused(): boolean {
+        const hold = this.activeLogHold, process = this.activeLogProcess;
+        return this._logSelected && !!hold && !!process && process.output_base_index + process.output_lines.length > hold.base + hold.lines.length;
+    }
+
+    setLogPressed(pressed: boolean) {
+        this._logPressed = pressed;
+        this._syncLogHold();
+    }
+
+    setLogSelected(selected: boolean) {
+        this._logSelected = selected;
+        this._syncLogHold();
+    }
+
+    _syncLogHold() {
+        const process = this.activeLogProcess;
+        if (!this._logPressed && !this._logSelected) this.logHold = null;
+        else if (process && !this.activeLogHold) {
+            this.logHold = { processId: process.id, base: process.output_base_index, lines: process.output_lines.slice() };
+        }
+    }
+
+    _dropLogHold() {
+        this._logPressed = false;
+        this._logSelected = false;
+        this.logHold = null;
     }
 
     get isBootstrapping(): boolean {
@@ -498,7 +540,10 @@ export class DeploymentSectionStore {
     setProxyTarget(value: string) { this.proxyTarget = value; }
     setTerminalModalEnv(env: string | null) { this.terminalModalEnv = env; }
     setActiveSubTab(tab: SubTab) { this.activeSubTab = tab; }
-    setWordWrap(v: boolean) { this.wordWrap = v; }
+    setWordWrap(v: boolean) {
+        this.wordWrap = v;
+        this._dropLogHold();  // the rows are laid out anew, the selection goes
+    }
 
     setLogFontSize(pixels: number) {
         const size = appStore.settings.unscaleFont(pixels, this.logBaseFontSize);

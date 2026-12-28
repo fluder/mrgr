@@ -134,6 +134,7 @@ export type VirtualListProps<T> = {
     // A click on the list gives it the focus, so that keys pressed then (PageUp) are known to the list and stop the
     // following, not only scroll it until the next row pins it back.
     focusable?: boolean;
+    selectionRows?: number;  // another limit of the rows a text selection keeps mounted than SELECTION_ROWS
 };
 
 // A list follows its end until the user scrolls up: that stops it at the input itself (wheel, finger, key), so that no
@@ -197,7 +198,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     // shows an empty strip there. The rows within OVERSCAN_PX of the view, what an idle list has mounted anyway, are
     // therefore kept mounted on both sides. virtua reads `keepMounted` on each of its own renders, so the array is updated
     // in place (no render of ours per scroll event): the next scroll event renders with the rows noted by this one.
-    // While a text selection starts in the list, one unbroken range is kept, which only grows (up to SELECTION_ROWS): it
+    // While a text selection starts in the list, one unbroken range is kept, which only grows (up to `selectionRows`): it
     // covers the selection's rows and every view since. A removed row's text is gone from the selection and a copy, and the selection's end can
     // jump with no scroll to follow (pointer events are off while the list scrolls).
     const kept = React.useRef<number[]>([]).current;
@@ -211,7 +212,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         const start = selection && !selection.isCollapsed ? rowOf(selection.anchorNode) : -1;
         const marks = start < 0 ? [from, to] : [from, to, start, rowOf(selection!.focusNode), ...kept].filter(i => i >= 0);
         let lo = Math.min(...marks), hi = Math.max(...marks);
-        if (hi - lo >= SELECTION_ROWS) { lo = from; hi = to; }
+        if (hi - lo >= (props.selectionRows ?? SELECTION_ROWS)) { lo = from; hi = to; }
         kept.length = 0;
         for (let i = lo; i <= hi; i++) kept.push(i);
     };

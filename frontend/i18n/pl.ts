@@ -481,6 +481,7 @@ export const pl: Translations = {
     deploy_bootstrap_stop_title:    "Zatrzymać bootstrap?",
     deploy_bootstrap_stop_text:     "Zatrzymanie kończy przebieg tutaj, ale nie polecenie, które już działa na serwerze.",
     deploy_logs_ended:              "Strumień logów zakończony. Zamknij kartę i otwórz Logs ponownie, aby śledzić dalej.",
+    deploy_log_paused:              "Log wstrzymany, dopóki tekst jest zaznaczony. Usuń zaznaczenie, aby zobaczyć nowe linie.",
     deploy_bootstrap_done:          "Bootstrap zakończony",
     deploy_bootstrap_failed:        "Bootstrap nie powiódł się",
     deploy_bootstrap_stopped:       "Bootstrap zatrzymany",
