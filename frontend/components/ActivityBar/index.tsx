@@ -8,6 +8,7 @@ import { SetupAgentModal } from "./SetupAgentModal";
 import { NotificationBell, NotificationSheet } from "./Notifications";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { DismissBackdrop } from "@/components/toolkit/DismissBackdrop";
+import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { t } from "@/i18n";
 import { recorderStore } from "@/recorder/store";
 import { replayDebugStore } from "@/components/ReplayDebug/store";
@@ -24,6 +25,7 @@ export const ActivityBar = container((props: {
 }) => {
     const store = props.store;
     const account = store.account;
+    const websiteButton = React.useRef<HTMLButtonElement>(null);
     const initials = account
         ? account.full_name
             .split(" ")
@@ -92,6 +94,27 @@ export const ActivityBar = container((props: {
             )}
 
             <div className="activity_bar__bottom">
+                {!store.isMobile && store.websiteSections.length > 0 && (
+                    <Clickable onClick={() => {
+                        const button = websiteButton.current!;
+                        const bar = button.closest(".activity_bar")!.getBoundingClientRect();
+                        store.openWebsiteMenu(bar.right + 8, button.getBoundingClientRect().bottom);
+                    }}>
+                        <button
+                            ref={websiteButton}
+                            className={"activity_bar__website_btn" + (store.websiteMenu.isVisible ? " activity_bar__website_btn--open" : "")}
+                            title={t("website_menu_label")}
+                            aria-label={t("website_menu_label")}
+                        >
+                            <svg style={{ width: "1.1875rem", height: "1.1875rem" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <circle cx="12" cy="12" r="10"/>
+                                <line x1="12" y1="16" x2="12" y2="12"/>
+                                <line x1="12" y1="8" x2="12.01" y2="8"/>
+                            </svg>
+                        </button>
+                    </Clickable>
+                )}
+                <ContextMenu store={store.websiteMenu} options={store.websiteMenu.options ?? []} />
                 {!store.isMobile && <NotificationBell />}
                 <Clickable onClick={() => store.toggleAccountMenu()}>
                     <button
@@ -181,9 +204,24 @@ export const ActivityBar = container((props: {
                         <Clickable onClick={() => store.openSettingsModal()}>
                             <button className="activity_bar__settings_btn">{t("account_settings")}</button>
                         </Clickable>
+                        {(window as any).config?.website_enabled && (
+                            <Clickable onClick={() => window.location.assign("/account")}>
+                                <button className="activity_bar__settings_btn">{t("account_page")}</button>
+                            </Clickable>
+                        )}
                         <Clickable onClick={() => store.openSetupAgentModal()}>
                             <button className="activity_bar__settings_btn">{t("account_setup_agent")}</button>
                         </Clickable>
+                        {store.isMobile && store.websiteSections.length > 0 && <>
+                            <div className="activity_bar__account_divider" />
+                            <div className="activity_bar__menu_caption">{t("website_menu_label")}</div>
+                            {store.websiteSections.map(section => (
+                                <Clickable key={section.anchor} onClick={() => store.openWebsiteSection(section.anchor)}>
+                                    <button className="activity_bar__settings_btn">{section.title}</button>
+                                </Clickable>
+                            ))}
+                            <div className="activity_bar__account_divider" />
+                        </>}
                         <Clickable onClick={() => store.signOut()}>
                             <button className="activity_bar__sign_out">{t("account_sign_out")}</button>
                         </Clickable>

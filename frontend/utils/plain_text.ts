@@ -28,8 +28,8 @@ function inlinePlain(line: string): string {
 }
 
 // The text of a note without Markdown signs, starting at its first text that is not a heading.
-// A note of headings only gives the headings.
-export function markdownPreviewText(source: string): string {
+// A note of headings only gives the headings. `fromStart` keeps the headings before that text.
+export function markdownPreviewText(source: string, fromStart = false): string {
     const lines: { text: string; heading: boolean }[] = [];
     let inFence = false;
     for (let line of source.split(/\r?\n/)) {
@@ -46,7 +46,7 @@ export function markdownPreviewText(source: string): string {
         }
         lines.push({ text: line.trim(), heading });
     }
-    const first = lines.findIndex(line => line.text && !line.heading);
+    const first = fromStart ? 0 : lines.findIndex(line => line.text && !line.heading);
     return lines.slice(Math.max(first, 0))
         .map(line => line.text)
         .filter((text, i, all) => text || all[i - 1])

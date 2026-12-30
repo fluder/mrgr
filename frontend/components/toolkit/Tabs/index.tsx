@@ -4,7 +4,7 @@ import { TabsStore, Tab } from "./store";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { TabList, TAB_ACTIVE_ATTR, TAB_REORDER_ATTR } from "./c.TabList";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
-import { t } from "@/i18n";
+import { showTabMenu } from "./showTabMenu";
 import "./s.tabs.css";
 
 export const Tabs = container((props: {
@@ -22,14 +22,10 @@ export const Tabs = container((props: {
     const store = props.store;
 
     const showContextMenu = (path: string, x: number, y: number) => {
-        store.contextMenuStore.show(x, y, [
-            { title: t("tabs_close_tab"), value: "close_tab" },
-            { title: t("tabs_close_other_tabs"), value: "close_other_tabs" },
-            { title: t("tabs_close_all_tabs"), value: "close_all_tabs" },
-        ], (value: string) => {
-            if (value === "close_tab") store.closeTab(path);
-            else if (value === "close_other_tabs") store.onTabCloseOthers(path);
-            else if (value === "close_all_tabs") store.onTabCloseAll();
+        showTabMenu(store.contextMenuStore, x, y, {
+            close: () => store.closeTab(path),
+            closeOthers: () => store.onTabCloseOthers(path),
+            closeAll: () => store.onTabCloseAll(),
         });
     };
 
@@ -63,7 +59,7 @@ export const Tabs = container((props: {
             <div className="tabs__content">
                 {props.children}
             </div>
-            <ContextMenu store={store.contextMenuStore} options={[]} />
+            <ContextMenu store={store.contextMenuStore} />
         </div>
     );
 }, TabsStore);

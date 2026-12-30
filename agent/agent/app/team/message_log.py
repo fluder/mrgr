@@ -129,6 +129,27 @@ def read_back(root: str, before: int, party: str) -> Iterator[dict]:
                 yield logged.get(r["n"]) or r["m"]
 
 
+def read_on(root: str, after: int, party: str) -> Iterator[dict]:
+    """The stored messages numbered over `after` from, to or about `party`, oldest first."""
+    msgs, _ = load(root, strict=True)  # the log first, as in read_back
+    last, mark = 0, json.dumps(party, ensure_ascii=False).encode()
+    try:
+        with open(archive_path(root), "rb") as f:
+            last = _last_archived(f)
+            logged = {m["n"]: m for m in msgs}
+            f.seek(find_line(f, after + 1))
+            for raw in f:
+                try:
+                    r = json.loads(raw) if mark in raw else None
+                except ValueError:
+                    continue  # torn line
+                if r and r["n"] <= last and _names(r["m"], party):
+                    yield logged.get(r["n"]) or r["m"]
+    except FileNotFoundError:
+        pass
+    yield from (m for m in msgs if m["n"] > max(last, after) and _names(m, party))
+
+
 def _names(m: dict, party: str) -> bool:
     return party in (m.get("sender"), m.get("recipient"), *(m.get("about") or []))
 

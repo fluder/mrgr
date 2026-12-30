@@ -7,7 +7,6 @@ import { applyJsonPatch, JsonPatchOp } from "@/app_store/rpc/json_patch";
 import { AgentTransport, callRpc } from "@/app_store/rpc/rpc";
 import { registerEntity, wrapEntity } from "@/app_store/rpc/entity";
 import { SandboxData, SandboxStore } from "./Sandbox.generated";
-import { TechDebtContextData, TechDebtContextStore } from "./TechDebtContext.generated";
 import { CodeSearchContextData, CodeSearchContextStore } from "./CodeSearchContext.generated";
 
 export interface SandboxContainerData {
@@ -16,14 +15,12 @@ export interface SandboxContainerData {
     // generated Store class this value belongs to. Never sent by a client.
     _entity_class_name: "SandboxContainer";
     sandbox: SandboxData;
-    tech_debt: TechDebtContextData;
     code_search: CodeSearchContextData;
 }
 
 export class SandboxContainerStore {
     readonly _entity_class_name = "SandboxContainer" as const;
     sandbox: SandboxStore;
-    tech_debt: TechDebtContextStore;
     code_search: CodeSearchContextStore;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -32,11 +29,9 @@ export class SandboxContainerStore {
         this._transport = transport;
         this._chainPath = chainPath;
         this.sandbox = wrapEntity(data.sandbox, transport, [...chainPath, "sandbox"]);
-        this.tech_debt = wrapEntity(data.tech_debt, transport, [...chainPath, "tech_debt"]);
         this.code_search = wrapEntity(data.code_search, transport, [...chainPath, "code_search"]);
         makeObservable(this, {
             sandbox: observable,
-            tech_debt: observable,
             code_search: observable,
         });
     }

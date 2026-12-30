@@ -19,6 +19,10 @@ export interface DeploymentProcessData {
     is_finished: boolean;
     owner: string | null;
     ok: boolean | null;
+    owner_session_id: string | null;
+    card_shown_at: number | null;
+    ended_at: number | null;
+    card_visible: boolean;
 }
 
 export class DeploymentProcessStore {
@@ -30,6 +34,10 @@ export class DeploymentProcessStore {
     is_finished: boolean;
     owner: string | null;
     ok: boolean | null;
+    owner_session_id: string | null;
+    card_shown_at: number | null;
+    ended_at: number | null;
+    card_visible: boolean;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -43,6 +51,10 @@ export class DeploymentProcessStore {
         this.is_finished = wrapEntity(data.is_finished, transport, [...chainPath, "is_finished"]);
         this.owner = wrapEntity(data.owner, transport, [...chainPath, "owner"]) ?? null;
         this.ok = wrapEntity(data.ok, transport, [...chainPath, "ok"]) ?? null;
+        this.owner_session_id = wrapEntity(data.owner_session_id, transport, [...chainPath, "owner_session_id"]) ?? null;
+        this.card_shown_at = wrapEntity(data.card_shown_at, transport, [...chainPath, "card_shown_at"]) ?? null;
+        this.ended_at = wrapEntity(data.ended_at, transport, [...chainPath, "ended_at"]) ?? null;
+        this.card_visible = wrapEntity(data.card_visible, transport, [...chainPath, "card_visible"]);
         makeObservable(this, {
             id: observable,
             name: observable,
@@ -51,6 +63,10 @@ export class DeploymentProcessStore {
             is_finished: observable,
             owner: observable,
             ok: observable,
+            owner_session_id: observable,
+            card_shown_at: observable,
+            ended_at: observable,
+            card_visible: observable,
         });
     }
 

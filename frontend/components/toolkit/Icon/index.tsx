@@ -34,6 +34,7 @@ const PATHS = {
     undo: <><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>,
     reset: <><path d="M4 12a8 8 0 1 1 2.5 5.8" /><path d="M4 20v-5h5" /></>,
     gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
+    sum: <path d="M18 7V4H6l8 8-8 8h12v-3" />,
     mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
     pause: <path d="M8 5v14M16 5v14" />,
     play: <path d="M7 4.5l12 7.5-12 7.5z" />,
@@ -47,6 +48,7 @@ const PATHS = {
     browser: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></>,
     service: <><rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" /><path d="M7 7v.01M7 17v.01" /></>,
     quote: <><path d="M10 7H5v6h5v-2" /><path d="M10 7v6c0 2.5-1.5 4-4 4.500" /><path d="M19 7h-5v6h5v-2" /><path d="M19 7v6c0 2.5-1.5 4-4 4.500" /></>,
+    "in-chat": <><path d="M4 4h16v13H10l-6 4z" /><path d="M8.5 10.5h7M13 8l2.5 2.5L13 13" /></>,
 } satisfies Record<string, React.ReactNode>;
 
 export type IconName = keyof typeof PATHS;

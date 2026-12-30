@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 
 from pydantic import PrivateAttr
 
@@ -8,6 +9,9 @@ from common import Observable
 from agent.shared.exposure import ui_exposed
 
 logger = logging.getLogger(__name__)
+
+# Seconds an agent-started card stays visible after the work ended.
+CARD_LINGER_SECONDS = 60.0
 
 _OUTPUT_KEEP = 1000  # lines kept after a cut
 _OUTPUT_CUT_AT = 1200  # the line that brings the buffer to this many cuts the oldest 200
@@ -19,9 +23,19 @@ class DeploymentProcess(Observable):
     output_lines: list[str]
     output_base_index: int = 0  # abs index of output_lines[0]; rises as scrollback evicts
     is_finished: bool
-    # Set on a log an agent reads: its member name or a short session id. None = started by the user.
+    # Set when an agent started it or read its log: its member name or a short session id, as it was
+    # then. None = started by the user.
     owner: str | None = None
     ok: bool | None = None  # True/False once finished (False also when stopped); None while running
+    # Full id of the agent session that started it (as BrowserSession.owner_session_id); None = the user.
+    owner_session_id: str | None = None
+    # UTC epoch seconds when its card appeared for that agent (set once), None without an agent owner.
+    card_shown_at: float | None = None
+    # UTC epoch seconds when it ended (set once), None while running.
+    ended_at: float | None = None
+    # False 60 s after an agent-started process ended; reload reads it. The process stays in
+    # `processes` (Deploy output and the CLI read it).
+    card_visible: bool = True
     _stream_task: object = PrivateAttr(default=None)
     _watch_limit: asyncio.Timeout | None = PrivateAttr(default=None)  # see follow
     # Optional async callable(process, ok: bool) invoked when the stream finishes.
@@ -43,6 +57,7 @@ class DeploymentProcess(Observable):
             finally:
                 self.ok = _ok
                 self.is_finished = True
+                self._mark_ended()
                 if self._on_finish is not None:
                     try:
                         await self._on_finish(self, _ok)
@@ -83,3 +98,21 @@ class DeploymentProcess(Observable):
         if not self.is_finished:
             self.ok = False
             self.is_finished = True
+            self._mark_ended()
+
+    def _mark_ended(self) -> None:
+        """Record the end once, and hide an agent-started card 60 s later."""
+        if self.ended_at is not None:
+            return
+        self.ended_at = time.time()
+        if not (self.owner or self.owner_session_id):
+            return
+
+        async def _hide():
+            await asyncio.sleep(CARD_LINGER_SECONDS)
+            self.card_visible = False
+
+        try:
+            self.create_task(_hide(), name="deploy-card-hide")
+        except RuntimeError:  # no running loop: nothing can show it
+            pass

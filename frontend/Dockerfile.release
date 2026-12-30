@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Image without source maps (prod). Dockerfile.prod is the same with source maps (test):
 # keep the two in sync.
-FROM ubuntu:20.04
+FROM ubuntu:20.04 AS build
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && \
@@ -50,6 +50,9 @@ RUN --mount=type=cache,id=frontend-webpack-cache,sharing=locked,target=/app/node
     find static -maxdepth 1 -type f -exec cp {} /srv/ \; && \
     rm -f /srv/*.map
 
+# The served image: only the built files and nginx, no node and no sources.
+FROM nginx:1.30.9@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+COPY --from=build /srv /srv
 ADD nginx.conf /nginx.conf
 ADD main_prod.sh /main.sh
 RUN chmod +x /main.sh

@@ -9,6 +9,7 @@ import { appStore } from "@/app_store";
 import { BranchSelect } from "@/components/BranchSelect";
 import { CodeSectionStore } from "./store";
 import { t } from "@/i18n";
+import { listSplitPanes } from "@/utils/panes";
 
 interface Props {
     store: CodeSectionStore;
@@ -32,12 +33,6 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
         );
 
         const collapseToggle = <CollapseAllButton title={t("code_collapse_tree")} onClick={onExplorerCollapse} />;
-
-        const addTechDebtBtn = store.canAddTechDebt ? (
-            <Clickable onClick={() => store.techDebtDialogStore.open(store.activeRelativePath!, store.monacoEditorStore.getCursorLine())}>
-                <button className="code_section__edit_toggle" title={t("tech_debt_add_title")}>⚑</button>
-            </Clickable>
-        ) : null;
 
         const moreActionsBtn = (
             <button
@@ -66,7 +61,6 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
                     </Clickable>
                 )}
                 {editToggle}
-                {addTechDebtBtn}
                 {moreActionsBtn}
             </>
         );
@@ -76,7 +70,7 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
                 header: t("code_pane_explorer"),
                 content: leftPane,
                 controls: collapseToggle,
-                headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? <BranchSelect enableTechDebt /> : null,
+                headerSlot: !store.isLandscape && store.mobileAccordionIndex === 0 ? <BranchSelect /> : null,
                 headerClassName: !store.isLandscape && store.mobileAccordionIndex === 0 ? "branch_select_header" : undefined,
             },
             {
@@ -108,9 +102,10 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
                 sizes={store.splitSizes}
                 onChange={(sizes: number[]) => store.setSplitSizes(sizes)}
                 onDragEnd={() => store.commitSplitSizes()}
+                onNoRoom={() => appStore.state.requestAgentClose()}
             >
-                <SplitPane minSize={160} pinned>{leftPane}</SplitPane>
-                <SplitPane minSize={200}>{rightPane}</SplitPane>
+                <SplitPane {...listSplitPanes().list}>{leftPane}</SplitPane>
+                <SplitPane {...listSplitPanes().main}>{rightPane}</SplitPane>
             </Split>
             {overlays}
         </div>

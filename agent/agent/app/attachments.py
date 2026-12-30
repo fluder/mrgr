@@ -53,9 +53,9 @@ def human_size(n: int) -> str:
 
 
 def safe_name(name: str) -> str:
-    """A plain file name: no folders, no control characters, no leading dot."""
+    """A plain file name: no folders, no control characters or line breaks, no leading dot."""
     name = os.path.basename((name or "").replace("\\", "/"))
-    name = re.sub(r"[\x00-\x1f\x7f/]", "", name).strip().lstrip(".").strip()
+    name = re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029/]", "", name).strip().lstrip(".").strip()
     return name[:200] or "file"
 
 
@@ -219,16 +219,33 @@ class AttachmentStore:
                 out.append(att)
         return out
 
-    def deliver(self, att: Attachment, folder: str, message_id: str) -> str:
-        """A read-only copy for a member: `<folder>/inbox/<message-id>/<name>`; returns its path."""
+    def deliver(self, att: Attachment, folder: str, message_id: str, name: str = "") -> str:
+        """A read-only copy for a member: `<folder>/inbox/<message-id>/<name>`; returns its path.
+        `name`: its name among the files of that folder (`inbox_names`), default its own.
+        The message's folder ignores itself (a `.gitignore` of `*`, written before the copy): in a
+        worktree the copies are never handed in; the rest of a project's own `inbox/` is."""
         dest_dir = os.path.join(folder, "inbox", storage.safe_id(message_id))
-        dest = os.path.join(dest_dir, os.path.basename(att.path) or att.name)
-        if not os.path.exists(dest):
+        dest = os.path.join(dest_dir, name or inbox_names([att])[att.id])
+        ignore = os.path.join(dest_dir, ".gitignore")
+        if not os.path.exists(ignore):
             os.makedirs(dest_dir, exist_ok=True)
-            tmp = dest + ".part"
-            shutil.copyfile(self.file_path(att), tmp)
-            os.chmod(tmp, 0o444)
-            os.replace(tmp, dest)
+            try:
+                with open(ignore, "w", encoding="utf-8") as f:
+                    f.write("*\n")
+            except OSError:  # an empty one would let the next copy through
+                if os.path.exists(ignore):
+                    os.remove(ignore)
+                raise
+        if not os.path.exists(dest):
+            tmp = os.path.join(dest_dir, f".{uuid.uuid4().hex}.part")  # two copies at once: each its own
+            try:
+                shutil.copyfile(self.file_path(att), tmp)
+                os.chmod(tmp, 0o444)
+                os.replace(tmp, dest)
+            except OSError:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                raise
         return dest
 
     # -- reading ---------------------------------------------------------------------------
@@ -283,7 +300,7 @@ def scale_image(path: str, att: Attachment, max_px: int = INLINE_MAX_PX) -> Opti
     with open(path, "rb") as f:
         raw = f.read()
     try:
-        from PIL import Image  # optional: without it, small originals still go
+        from PIL import Image, ImageOps  # optional: without it, small originals still go
     except ImportError:
         return (raw, att.mime) if len(raw) <= _FALLBACK_INLINE_BYTES else None
     try:
@@ -293,6 +310,10 @@ def scale_image(path: str, att: Attachment, max_px: int = INLINE_MAX_PX) -> Opti
             img.seek(0)
             frame = img.convert("RGBA") if img.mode in ("P", "LA", "RGBA") else img.convert("RGB")
             frame.thumbnail((max_px, max_px))
+            try:  # the copy is saved without the camera's turn mark: turn its pixels instead
+                frame = ImageOps.exif_transpose(frame)
+            except Exception:
+                pass  # broken EXIF: the copy stays unturned
             out = io.BytesIO()
             if frame.mode == "RGBA":
                 frame.save(out, "PNG", optimize=True)
@@ -301,6 +322,17 @@ def scale_image(path: str, att: Attachment, max_px: int = INLINE_MAX_PX) -> Opti
             return out.getvalue(), "image/jpeg"
     except Exception:
         return (raw, att.mime) if len(raw) <= _FALLBACK_INLINE_BYTES else None
+
+
+def inbox_names(atts: list[Attachment]) -> dict[str, str]:
+    """Attachment id -> its name in the inbox folder of the message (or item) with these files.
+    Forwarded files can have equal names. Give the whole list in its order: files added at its
+    end don't change the names before them."""
+    names: dict[str, str] = {}
+    for att in atts:
+        if att.id not in names:
+            names[att.id] = _unique(os.path.basename(att.path) or att.name, set(names.values()))
+    return names
 
 
 def prompt_file_list(files, inline: set[str]) -> list[dict]:

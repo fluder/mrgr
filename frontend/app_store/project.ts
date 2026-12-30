@@ -1,3 +1,4 @@
+import { attachmentFiles } from "./attachment_files";
 import { makeAutoObservable, reaction } from "mobx";
 import { EntityRepository } from "@/app_store/stream/entity_repository";
 
@@ -127,6 +128,7 @@ export class ProjectStore {
 
     closeProject() {
         this._desiredProjectId = null;
+        attachmentFiles.clear();
         this.root.agent.session.unselect_project();
     }
 
@@ -237,11 +239,14 @@ export class ProjectStore {
     }
 
     private async _openProject(id: string) {
+        if (id !== this.selectedProjectId) attachmentFiles.clear();
         this._desiredProjectId = id;
 
         const project = this.repository.get(id)?.value;
         if (!project || !this.root.agent.isConnected) return;
         try {
+            await this.root.agent.useLazyTaskHistory();
+            if (this._desiredProjectId !== id) return;
             if (project.repo_url) {
                 // Managed project: cloned and driven by jj on the agent (first open imports it).
                 await this.root.agent.session.select_managed_project(project.repo_url);

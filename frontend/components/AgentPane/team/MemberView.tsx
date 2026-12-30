@@ -10,6 +10,7 @@ import { TextInput } from "@/components/toolkit/TextInput";
 import { usePromptHeight } from "../usePromptHeight";
 import { Markdown, TimelineItem, TimelineRow } from "../c.TimelineItem";
 import { UserText } from "../c.UserText";
+import { FoldContext } from "../c.Folded";
 import { AgentPaneStore, MEMBER_TAB_PREFIX, MemberViewKind } from "../store";
 import { SelectInput } from "@/components/toolkit/SelectInput";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
@@ -21,6 +22,8 @@ import type { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
 import type { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
 import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
 import { ContextUsage } from "../c.ContextUsage";
+import { ChatSearchButton, ChatSearchFrame } from "../search/c.ChatSearch";
+import { OpenAtHit } from "../search/hit";
 import { ContextChips, SentContext } from "../c.ContextChips";
 import { SelectionMenu } from "../c.SelectionMenu";
 import { QuoteBar, QuoteBlock, QuoteButton } from "../quote";
@@ -59,6 +62,7 @@ type View = MemberViewKind;
 
 const WAITING_LINE_PX = 30;  // the waiting line lies over the top of the chat
 const PIN_JUMP_ROOM_PX = 40;  // a message reached from the pin bar lands this far down: clear of the waiting line
+const QUESTION_JUMP_ROOM_PX = 200;  // a waiting question lands further down, under the talk before it; less on a low screen
 
 // One member's tab, laid out like an agent tab: the timeline (your messages with it, its session
 // read-only, or its knowledge) above, the controls below. Only Chat has the input; it sends a
@@ -78,6 +82,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     const stripRef = React.useRef<HTMLDivElement>(null);
     // Makes room under the waiting line. Computed: the view renders again only when the line comes or goes.
     const hasWaiting = React.useMemo(() => computed(() => store.questions.openQuestions(store.team!, member).length > 0), [store, member]).get();
+    const waitingOpen = view === "chat" && hasWaiting && store.questions.isListOpen(id);  // raises the chat over the page
     const chatListRef = React.useRef<VirtualListHandle>(null);
     const inputAreaRef = React.useRef<HTMLDivElement>(null);
     const [cursorRequest, setCursorRequest] = React.useState<{ pos: number } | null>(null);
@@ -98,6 +103,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
     const quote = (selected: string) => {
         const added = trimQuote(selected);
         if (store.memberView(id) !== "chat" || !member.on || !added) return;
+        store.questions.closeList();  // a quote from the waiting list: on to the writing
         const now = store.draftParts(quoteKey, store.memberDraft(id));
         store.changeMemberDraft(id, store.quotedDraft(quoteKey, [...now.quotes, added], now.text));
         setCursorRequest({ pos: now.text.length });
@@ -128,9 +134,9 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
             store.pins.jumped();  // a read back to a pinned message ends here
             chatListRef.current?.scrollToEnd();
         }
-        store.tools.release();
         store.sendMemberMessage(id).catch((e: any) => setError(e?.message ?? String(e)));
     };
+    const searching = !!store.shownHistory?.search.open;  // the pinned and waiting lines make way for the search field
     const viewBtn = (v: View, label: string) => (
         <Clickable onClick={() => v === "doer" ? store.openDoerView(id) : store.setMemberView(id, v)}>
             <button className={`agent_pane__toggle_btn${view === v ? " agent_pane__toggle_btn--active" : ""}`}
@@ -143,17 +149,19 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
 
     return (
         <>
-            <div className={"agent_pane__timeline_strip_outer waiting_host" + (view === "chat" && hasWaiting ? " waiting_host--waiting" : "") + (view === "chat" && member.pins?.length ? " waiting_host--pinned" : "")} data-testid={`member-view-${member.name}`} ref={stripRef}
-                 onAnimationEnd={e => { if (e.animationName === "pin_mark") store.pins.mark(null); }}>
-                {view === "chat" && <MemberPins store={store} member={member} />}
-                <div className="agent_pane__timeline_wrap">
-                    {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} actions={questionActions} onQuote={quote} />
-                        : view === "knowledge" ? <MemberKnowledge store={store} member={member} />
-                        : view === "doer" ? <MemberDoer store={store} member={member} item={doerItem} session={session} />
-                        : <MemberActivity store={store} member={member} session={session} empty={t("team_no_session").replace("{name}", member.name)} testId="member-talker" />}
+            <ChatSearchFrame history={store.shownHistory}>
+                <div className={"agent_pane__timeline_strip_outer waiting_host" + (view === "chat" && hasWaiting && !searching ? " waiting_host--waiting" : "") + (waitingOpen && !searching ? " waiting_host--open" : "") + (view === "chat" && !searching && member.pins?.length ? " waiting_host--pinned" : "")} data-testid={`member-view-${member.name}`} ref={stripRef}
+                     onAnimationEnd={e => { if (e.animationName === "pin_mark") store.pins.mark(null); }}>
+                    {view === "chat" && !searching && <MemberPins store={store} member={member} />}
+                    <div className="agent_pane__timeline_wrap">
+                        {view === "chat" ? <MemberChat store={store} member={member} listRef={chatListRef} actions={questionActions} onQuote={quote} />
+                            : view === "knowledge" ? <MemberKnowledge store={store} member={member} />
+                            : view === "doer" ? <MemberDoer store={store} member={member} item={doerItem} session={session} />
+                            : <MemberActivity store={store} member={member} session={session} empty={t("team_no_session").replace("{name}", member.name)} testId="member-talker" />}
+                    </div>
+                    {view === "chat" && !searching && <MemberWaiting store={store} member={member} actions={questionActions} />}
                 </div>
-                {view === "chat" && <MemberWaiting store={store} member={member} actions={questionActions} />}
-            </div>
+            </ChatSearchFrame>
             <SelectionMenu getRoot={() => stripRef.current} onQuote={quote} />
             <div ref={inputAreaRef} className={`agent_pane__input_area${locked ? " agent_pane__input_area--locked" : ""}${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`} {...fileDrop.handlers}>
                 <AgentTools store={store.tools} tab={store.activeTabId!} />
@@ -164,6 +172,7 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
                         {viewBtn("doer", t("team_doer"))}
                         <span className="member_view__spacer" />
                         <ContextUsage session={session} />
+                        <ChatSearchButton history={store.shownHistory} />
                         <RowMenu
                             testId="member-actions"
                             // Knowledge is a view reached from this menu, so the button stands for it while open.
@@ -220,7 +229,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     const { store, member } = props;
     const team = store.team!;
     const id = member.member_id;
-    const [expanded, setExpanded] = React.useState<Set<string>>(new Set());  // message ids
+    const [expanded, setExpanded] = React.useState<Set<string>>(new Set());  // message ids, "<id>/<part>"
     const toggle = (mid: string) => setExpanded(prev => {
         const next = new Set(prev);
         if (next.has(mid)) next.delete(mid); else next.add(mid);
@@ -237,18 +246,27 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     const lineGroups = useLineGroups(id, messages, m => noticeOf(m) !== null);
     const emptyRef = useAskWhenEmpty(history, !messages.length);
 
+    // A search hit in a folded line: the group opens.
+    const hit = history.search.hit;
+    React.useLayoutEffect(() => {
+        const group = hit ? lineGroups.get(hit.key) : undefined;
+        if (isFolded(group)) group!.toggle();
+    }, [hit?.serial]);
+
     // A press on the pin bar: mark the message and bring it into view.
     const jump = store.pins.jump?.memberId === id ? store.pins.jump : null;
     const jumpGroup = jump ? lineGroups.get(jump.id) : undefined;
     const jumpFolded = isFolded(jumpGroup);
     const jumpAt = jump ? messages.findIndex(m => m.id === jump.id) : -1;
     const wasRead = React.useRef(false);  // this press had to read the history
+    // A waiting question near the first loaded row: the talk before it is read first.
+    const short = !!jump?.context && jumpAt >= 0 && jumpAt < jump.context && history.mayHaveEarlier && store.pins.ready !== jump;
     React.useLayoutEffect(() => {
         if (!jump) {
             wasRead.current = false;
             return;
         }
-        if (jumpAt < 0) {
+        if (jumpAt < 0 || short) {
             wasRead.current = true;
             store.pins.seek(history);  // runs on once the message is there
             return;
@@ -262,10 +280,12 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         const covered = jumpAt > 0 && member.questions.length ? WAITING_LINE_PX : 0;  // the first row has its own room
         // No scroll for a row already in view: one that cannot move would leave the list thinking it was scrolled up.
         // A far way through rows just read is not animated.
-        if (list && !list.isRowInView(jump.id, covered)) list.scrollToItem(jump.id, { offset: -PIN_JUMP_ROOM_PX, smooth: !wasRead.current });
+        // A waiting question is always placed: the chat then stays there and new messages do not move it.
+        const room = jump.context ? Math.min(QUESTION_JUMP_ROOM_PX, Math.round(window.innerHeight / 4)) : PIN_JUMP_ROOM_PX;
+        if (list && (jump.context || !list.isRowInView(jump.id, covered))) list.scrollToItem(jump.id, { offset: -room, smooth: !wasRead.current });
         wasRead.current = false;
         store.pins.jumped();  // only now: the list has left its end, so the rows read stay
-    }, [jump, jumpFolded, jumpAt >= 0]);
+    }, [jump, jumpFolded, jumpAt >= 0, short]);
     React.useEffect(() => () => { store.pins.jumped(); store.pins.mark(null); }, []);  // leaving the chat: no read, no old mark on return
 
     // Opening the chat marks this member's messages to you as read.
@@ -274,7 +294,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
     }, [member.unread, id]);
 
     const lastMine = [...messages].reverse().find(m => m.sender === "user");
-    const queued = lastMine && (lastMine.state === "queued" || lastMine.state === "held") && member.state === "working";
+    const queued = !history.endOpen && lastMine && (lastMine.state === "queued" || lastMine.state === "held") && member.state === "working";
 
     if (messages.length === 0) {
         return <div className="member_chat__empty" data-testid="member-chat" ref={emptyRef}>{t("team_chat_empty").replace("{name}", member.name)}</div>;
@@ -327,14 +347,18 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         while (before >= 0 && noticeOf(messages[before])) before--;
         const quoted = answer_to && (messages[before]?.id !== answer_to.id || messages[before].text !== answer_to.text) ? answer_to : null;
         const row = (
+            <FoldContext.Provider value={{ row: m.id, open: expanded, toggle }}>
             <TimelineRow index={index} kind={mine ? "user" : system ? "result" : "assistant"} label={label}
                          onContextMenu={older ? undefined : emojisOnContextMenu(reactions, m.id)}
                          className={store.pins.marked === m.id ? `${outside.className ?? ""} agent_pane__item--pin_mark`.trim() : outside.className}>
                 {quoted && <div className="agent_pane__item_content"><QuoteBlock question text={quoted.text} /></div>}
                 {question ? <ChatQuestion store={store} member={member} message={m} actions={props.actions} />
-                    : !m.text ? null : notice ? (open && <>
-                        <Markdown text={notice.body} />
-                        <NoticeDetails message={m} members={team.members} open={expanded.has(`${m.id}/details`)} toggle={() => toggle(`${m.id}/details`)} />
+                    : !m.text ? null : notice ? (<>
+                        <OpenAtHit text={notice.body} isOpen={open} toggle={() => toggle(m.id)} />
+                        {open && <>
+                            <Markdown text={notice.body} />
+                            <NoticeDetails message={m} members={team.members} open={expanded.has(`${m.id}/details`)} toggle={() => toggle(`${m.id}/details`)} />
+                        </>}
                     </>)
                     : mine || system
                     ? <UserText text={m.text} markdown={!mine} isExpanded={expanded.has(m.id)} toggle={() => toggle(m.id)} />
@@ -342,6 +366,7 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
                 <SentContext files={m.context_files} refs={m.context_refs} />
                 <AttachmentList items={m.attachments} />
             </TimelineRow>
+            </FoldContext.Provider>
         );
         return group?.head ? <>{row}<MoreLines group={group} /></> : row;
     };

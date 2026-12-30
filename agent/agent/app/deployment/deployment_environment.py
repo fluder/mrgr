@@ -301,7 +301,7 @@ class DeploymentEnvironment(Observable):
         if engine is not self._engine or version != self._settings_version:
             raise ValueError("not started: the settings of this environment have changed meanwhile, try again")
         lines = engine.stream_bootstrap(vault_data, env=env_name)
-        process = self._process_manager.begin(self._bootstrap_name())
+        process = self._process_manager.begin_owned(self._bootstrap_name(), caller=session_id)
         if self._finish_notifier is not None and session_id:
             process._on_finish = lambda p, ok: self._finish_notifier(session_id, p, ok)
         process.output_lines.append("Note: Stop ends this run here, but not a command that is already running on the server.")

@@ -20,8 +20,13 @@ export interface TerminalSessionData {
     claude_session_id: string | null;
     name: string | null;
     owner: string | null;
+    owner_session_id: string | null;
+    card_shown_at: number | null;
+    ended_at: number | null;
+    card_visible: boolean;
     output_chunks: string[];
     output_seq: number;
+    output_end: number;
 }
 
 export class TerminalSessionStore {
@@ -34,8 +39,13 @@ export class TerminalSessionStore {
     claude_session_id: string | null;
     name: string | null;
     owner: string | null;
+    owner_session_id: string | null;
+    card_shown_at: number | null;
+    ended_at: number | null;
+    card_visible: boolean;
     output_chunks: string[];
     output_seq: number;
+    output_end: number;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -50,8 +60,13 @@ export class TerminalSessionStore {
         this.claude_session_id = wrapEntity(data.claude_session_id, transport, [...chainPath, "claude_session_id"]) ?? null;
         this.name = wrapEntity(data.name, transport, [...chainPath, "name"]) ?? null;
         this.owner = wrapEntity(data.owner, transport, [...chainPath, "owner"]) ?? null;
+        this.owner_session_id = wrapEntity(data.owner_session_id, transport, [...chainPath, "owner_session_id"]) ?? null;
+        this.card_shown_at = wrapEntity(data.card_shown_at, transport, [...chainPath, "card_shown_at"]) ?? null;
+        this.ended_at = wrapEntity(data.ended_at, transport, [...chainPath, "ended_at"]) ?? null;
+        this.card_visible = wrapEntity(data.card_visible, transport, [...chainPath, "card_visible"]);
         this.output_chunks = wrapEntity(data.output_chunks, transport, [...chainPath, "output_chunks"]);
         this.output_seq = wrapEntity(data.output_seq, transport, [...chainPath, "output_seq"]);
+        this.output_end = wrapEntity(data.output_end, transport, [...chainPath, "output_end"]);
         makeObservable(this, {
             id: observable,
             shell: observable,
@@ -61,8 +76,13 @@ export class TerminalSessionStore {
             claude_session_id: observable,
             name: observable,
             owner: observable,
+            owner_session_id: observable,
+            card_shown_at: observable,
+            ended_at: observable,
+            card_visible: observable,
             output_chunks: observable,
             output_seq: observable,
+            output_end: observable,
         });
     }
 
@@ -76,6 +96,10 @@ export class TerminalSessionStore {
 
     async get_scrollback_text(): Promise<any> {
         return callRpc(this._transport, this._chainPath, "get_scrollback_text", [], {});
+    }
+
+    async get_output_before(before: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "get_output_before", [before], {});
     }
 
     async resize(cols: any, rows: any): Promise<any> {

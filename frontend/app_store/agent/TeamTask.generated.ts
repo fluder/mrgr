@@ -3,6 +3,7 @@
 // Source: agent.app.team.tasks.TeamTask
 import { TaskEntryData } from "./TaskEntry.generated";
 import { AttachmentData } from "./Attachment.generated";
+import { DescriptionVersionData } from "./DescriptionVersion.generated";
 
 // Plain nested model, not @observable -- never stamped with _entity_class_name
 // at runtime, so wrapEntity() can't turn this into a Store. Data shape only.
@@ -32,4 +33,10 @@ export interface TeamTaskData {
     unread_comments: number;
     collapsed: boolean;
     tags: string[];
+    history_count: number;
+    history_event_count: number;
+    last_activity_at: string;
+    description_comment: TaskEntryData | null;
+    description_versions: DescriptionVersionData[];
+    description_edited: boolean;
 }

@@ -1,7 +1,7 @@
 from fastapi import Depends
 from pymongo import AsyncMongoClient
 
-from infra.repositories import ProjectsRepository, AccountsRepository, AccountIdTokensRepository, FileEntriesRepository, DeploymentServicesRepository
+from infra.repositories import ProjectsRepository, AccountsRepository, AccountIdTokensRepository, FileEntriesRepository, DeploymentServicesRepository, EmailChangesRepository
 from app.services import AccountsService, LoginService, DeploymentServicesService
 import settings
 
@@ -29,11 +29,18 @@ async def account_id_tokens_repo_dep(
     return AccountIdTokensRepository(db=getattr(db, settings.MONGO_DB))
 
 
+async def email_changes_repo_dep(
+    db: AsyncMongoClient = Depends(db_dep)
+):
+    return EmailChangesRepository(db=getattr(db, settings.MONGO_DB))
+
+
 async def accounts_service_dep(
     repo: AccountsRepository = Depends(accounts_repo_dep),
     tokens_repo: AccountIdTokensRepository = Depends(account_id_tokens_repo_dep),
+    email_changes_repo: EmailChangesRepository = Depends(email_changes_repo_dep),
 ):
-    return AccountsService(repo=repo, tokens_repo=tokens_repo)
+    return AccountsService(repo=repo, tokens_repo=tokens_repo, email_changes_repo=email_changes_repo)
 
 
 async def login_service_dep(

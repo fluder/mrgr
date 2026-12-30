@@ -48,11 +48,32 @@ class TerminalSession(Worker):
         self.claude_session_id: str | None = None
         self._consumer_queue: asyncio.Queue | None = None
         self._scrollback = bytearray()
+        self.scrollback_end = 0  # position in the whole output: counts every byte ever appended
 
     async def start(self) -> None:
         await self._spawn()
         # Reuse _reader_task so Worker.close() awaits it correctly.
         self._reader_task = asyncio.create_task(self._bg_reader())
+
+    @property
+    def scrollback_start(self) -> int:
+        """Position of the oldest byte still kept."""
+        return self.scrollback_end - len(self._scrollback)
+
+    def append(self, data: bytes) -> None:
+        """Add to the scrollback; the oldest bytes over the limit are dropped."""
+        self._scrollback.extend(data)
+        self.scrollback_end += len(data)
+        if len(self._scrollback) > _SCROLLBACK_LIMIT:
+            del self._scrollback[: len(self._scrollback) - _SCROLLBACK_LIMIT]
+
+    def read_before(self, before: int, limit: int) -> tuple[int, bytes]:
+        """Up to limit bytes that end at position before, with the position of the first one.
+        What was dropped is left out."""
+        first = self.scrollback_start
+        stop = min(max(before, first), self.scrollback_end)
+        start = max(stop - max(limit, 0), first)
+        return start, bytes(self._scrollback[start - first:stop - first])
 
     async def output_stream(self):
         """Async generator: replay scrollback then stream live PTY output.
@@ -147,9 +168,7 @@ class TerminalSession(Worker):
                 continue
             if not chunk:
                 break
-            self._scrollback.extend(chunk)
-            if len(self._scrollback) > _SCROLLBACK_LIMIT:
-                del self._scrollback[: len(self._scrollback) - _SCROLLBACK_LIMIT]
+            self.append(chunk)
             if self._consumer_queue is not None:
                 try:
                     self._consumer_queue.put_nowait(chunk)

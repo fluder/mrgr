@@ -3,11 +3,12 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { Markdown } from "@/components/toolkit/Markdown";
 import { Icon } from "@/components/toolkit/Icon";
 import { t } from "@/i18n";
+import { Folded } from "../c.Folded";
 import "./s.quote.css";
 
 // A quoted text with its edge, its Markdown rendered. `question`: the quote of a question to the user (orange edge instead of grey).
 export function QuoteBlock(props: { text: string; question?: boolean }) {
-    return <div className={`quote_block${props.question ? " quote_block--question" : ""}`}><Markdown text={props.text} /></div>;
+    return <div className={`quote_block${props.question ? " quote_block--question" : ""}`}><Folded part={`quote:${props.text}`} text={props.text}><Markdown text={props.text} /></Folded></div>;
 }
 
 // A quote waiting over the input, on one line; not editable, only removable.

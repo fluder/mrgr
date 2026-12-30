@@ -49,6 +49,8 @@ class BrowserSession:
         await self._producer_ready.wait()
         ops = self.session.drain_stream_ops()
         if ops:
+            from agent.app.team.tasks import project_lazy_ops
+            ops = project_lazy_ops(self.session, ops)
             await self.send_change_event(SessionChangeBatchEventSchema(ops=[to_change_event(op) for op in ops]))
 
     async def stop(self) -> None:

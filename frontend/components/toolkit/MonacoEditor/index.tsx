@@ -5,7 +5,7 @@ import { setupMonacoThemeSync } from './theme';
 import { VirtualKeyboard } from '@/components/toolkit/VirtualKeyboard';
 import { isTouchDevice } from '@/utils/device';
 import { SWIPE_GUARD_CLASS } from '@/utils/swipe';
-import { MonacoEditorStore, LineDecoration, EditorContextMenuAction } from './store';
+import { MonacoEditorStore, LineDecoration } from './store';
 import { useEditorSetup } from './hooks/useEditorSetup';
 import { useResizeObserver } from './hooks/useResizeObserver';
 import { useInertiaScroll } from './hooks/useInertiaScroll';
@@ -15,7 +15,6 @@ import { useScrollbarDrag } from './hooks/useScrollbarDrag';
 import { useVirtualKeyboard } from './hooks/useVirtualKeyboard';
 import { useSuppressNativeMobileKeyboard } from './hooks/useSuppressNativeMobileKeyboard';
 import { useContextMenu } from './hooks/useContextMenu';
-import { useContextMenuActions } from './hooks/useContextMenuActions';
 import { useMonacoSync } from './hooks/useMonacoSync';
 import { useConflictLens } from './hooks/useConflictLens';
 import { useConflictNavigator } from './hooks/useConflictNavigator';
@@ -55,8 +54,6 @@ tsLanguage.javascriptDefaults.setDiagnosticsOptions({
     ...syntaxOnlyDiagnostics,
 });
 
-export type { EditorContextMenuAction } from './store';
-
 export interface EditorModifier {
     icon: string;
     title: string;
@@ -75,7 +72,6 @@ export const MonacoEditor = container((props: {
     scrollToLine?: number | null;
     onScrollToLineDone?: () => void;
     onCtrlClickSymbol?: (symbol: string, line: number, col: number) => void;
-    contextMenuActions?: EditorContextMenuAction[];
     // merge-conflict CodeLens (standard mode): fetch regions for the open file and save after a resolution
     enableConflictLens?: boolean;
     getConflicts?: (() => any[]) | null;
@@ -126,7 +122,6 @@ export const MonacoEditor = container((props: {
     useVirtualKeyboard(containerRef, overlayRef, store, IS_TOUCH);
     useSuppressNativeMobileKeyboard(containerRef, IS_TOUCH);
     useContextMenu(IS_TOUCH ? overlayRef : containerRef, store);
-    useContextMenuActions(store);
     useMonacoSync(store, wrapperRef, viewStateKeyRef, scrollSyncKeyRef);
     useConflictLens(store);
     const { count: conflictCount, goNext: conflictNext, goPrev: conflictPrev } = useConflictNavigator(store);

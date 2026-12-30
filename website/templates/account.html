@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Account - mrgr{% endblock %}
+{% block head %}
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+<script src="{{ url_for('static', filename='account.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="account" data-api="">
+    <h1>Account</h1>
+    <p class="account__load" role="alert"></p>
+    <noscript><p class="account__load">The account page needs JavaScript.</p></noscript>
+
+    <section class="account__section">
+        <h2>Name</h2>
+        <form class="account__form" data-form="name" method="post">
+            <label>Full name
+                <input type="text" name="full_name" autocomplete="name" maxlength="100" required disabled>
+            </label>
+            <button class="button button--large" type="submit" disabled>Save name</button>
+            <p class="account__answer" role="status"></p>
+        </form>
+    </section>
+
+    <section class="account__section">
+        <h2>Password</h2>
+        <form class="account__form" data-form="password" method="post">
+            {# tells password managers whose password this is #}
+            <input type="email" autocomplete="username" data-email hidden readonly>
+            <label>Old password
+                <input type="password" name="old_password" autocomplete="current-password" required disabled>
+            </label>
+            <label>New password
+                <input type="password" name="new_password" autocomplete="new-password" required disabled>
+            </label>
+            <button class="button button--large" type="submit" disabled>Change password</button>
+            <p class="account__answer" role="status"></p>
+        </form>
+    </section>
+
+    <section class="account__section">
+        <h2>Email</h2>
+        <form class="account__form" data-form="email" method="post">
+            <label>Current email
+                <input type="email" data-email readonly>
+            </label>
+            <p class="account__off" hidden>The email can not be changed on this server yet.</p>
+            <div class="account__change" hidden>
+                <label>New email
+                    <input type="email" name="new_email" autocomplete="off" required disabled>
+                </label>
+                <label>Password
+                    <input type="password" name="password" autocomplete="current-password" required disabled>
+                </label>
+                <button class="button button--large" type="submit" disabled>Change email</button>
+                <p class="account__answer" role="status"></p>
+            </div>
+        </form>
+    </section>
+</div>
+{% endblock %}

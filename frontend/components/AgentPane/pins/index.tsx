@@ -1,4 +1,5 @@
 import React from "react";
+import { observer } from "mobx-react-lite";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { Icon } from "@/components/toolkit/Icon";
 import { t } from "@/i18n";
@@ -43,7 +44,7 @@ function useStillList(bar: React.RefObject<HTMLDivElement>) {
 }
 
 // The line over a chat with one of its pinned messages; `index` counts from the newest.
-export function PinBar(props: { loading: boolean; text: string; index: number; total: number; onPress: () => void }) {
+export const PinBar = observer(function PinBar(props: { loading: boolean; text: string; index: number; total: number; onPress: () => void }) {
     const bar = React.useRef<HTMLDivElement>(null);
     useStillList(bar);
     return (
@@ -64,11 +65,11 @@ export function PinBar(props: { loading: boolean; text: string; index: number; t
             </Clickable>
         </div>
     );
-}
+});
 
 // The pin button in a message's label, beside the react button and in its look. On a pinned message the pin is filled and
 // always shown, and a press unpins.
-export function PinButton(props: { pinned: boolean; onPress: () => void }) {
+export const PinButton = observer(function PinButton(props: { pinned: boolean; onPress: () => void }) {
     const label = t(props.pinned ? "team_unpin" : "team_pin");
     return (
         <button type="button" className={`react_button pin_button${props.pinned ? " react_button--pinned" : ""}`} title={label} aria-label={label} data-testid="pin-button" data-keeps-keyboard
@@ -76,10 +77,10 @@ export function PinButton(props: { pinned: boolean; onPress: () => void }) {
             <Icon name="pushpin" />
         </button>
     );
-}
+});
 
 // The line under the chat about a pin; `onUnpin` for a pinned message that can not be reached.
-export function PinError(props: { text: string; onUnpin?: () => void }) {
+export const PinError = observer(function PinError(props: { text: string; onUnpin?: () => void }) {
     return (
         <div className="member_view__status member_view__status--error" data-testid="pin-error">
             {props.text}
@@ -90,4 +91,4 @@ export function PinError(props: { text: string; onUnpin?: () => void }) {
             )}
         </div>
     );
-}
+});

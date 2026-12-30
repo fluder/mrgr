@@ -54,6 +54,7 @@ export type { QuestionData } from "./Question.generated";
 export type { AnswerToData } from "./AnswerTo.generated";
 export type { TeamTaskData } from "./TeamTask.generated";
 export type { TaskEntryData } from "./TaskEntry.generated";
+export type { DescriptionVersionData } from "./DescriptionVersion.generated";
 export type { ReminderData } from "./Reminder.generated";
 export type { TeamUsageData } from "./TeamUsage.generated";
 export type { MeterData } from "./Meter.generated";
@@ -90,9 +91,6 @@ export { ManagedRepositoryCommitStore } from "./ManagedRepositoryCommit.generate
 export type { ReviewDecisionData } from "./ReviewDecision.generated";
 export { ReviewDecisionStore } from "./ReviewDecision.generated";
 export type { Decision } from "./Decision.generated";
-export type { TechDebtContextData } from "./TechDebtContext.generated";
-export { TechDebtContextStore } from "./TechDebtContext.generated";
-export type { TechDebtItemData } from "./TechDebtItem.generated";
 export type { CodeSearchContextData } from "./CodeSearchContext.generated";
 export { CodeSearchContextStore } from "./CodeSearchContext.generated";
 export type { LanguageServerRunData } from "./LanguageServerRun.generated";

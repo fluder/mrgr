@@ -1,0 +1,82 @@
+/* The chat of a view (the frame, with the search field over its top) and its list (the host). */
+.chat_search__frame,
+.chat_search__host {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+/* No z-index: it comes after the chat, and one would hold our keyboard (in the field) under the composer. */
+.chat_search {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 2.75rem;
+    padding: 0 0.5625rem;
+    background-color: var(--color-bg);
+    box-shadow: 0 1px 0 var(--color-border);
+}
+
+.chat_search > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.chat_search__input {
+    height: 2rem;
+}
+
+.chat_search__count {
+    min-width: 4.25rem;
+    text-align: center;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    color: var(--color-text-muted);
+}
+
+.chat_search__btn {
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 0.25rem;
+    color: var(--color-text);
+    font: inherit;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.chat_search__btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+@media (pointer: fine) {
+    .chat_search__btn:hover:not(:disabled) {
+        background-color: var(--color-bg-3);
+    }
+}
+
+.chat_search__button svg {
+    display: block;
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+/* The hits, and the one gone to filled so that it stands out from them (a highlight takes no frame). */
+::highlight(chat-search) {
+    background-color: rgba(234, 92, 0, 0.33);
+}
+
+::highlight(chat-search-current) {
+    background-color: var(--color-warning);
+    color: var(--color-bg);
+}

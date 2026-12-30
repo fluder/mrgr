@@ -24,6 +24,11 @@
     background-color: var(--color-bg-2);
 }
 
+/* Takes the focus on a click (Ctrl+F is for the pane in use then); no ring for it. */
+.agent_pane:focus {
+    outline: none;
+}
+
 /* Session tabs */
 
 .agent_pane__tabs {
@@ -100,6 +105,12 @@
     color: var(--color-text-muted);
     font-size: 0.9375rem;
     cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .agent_pane__team_toggle:hover {
+        color: var(--color-text);
+    }
 }
 
 /* Team list open: the button stays in the row (hidden) so the tabs don't shift. */
@@ -463,6 +474,51 @@
     color: var(--color-accent-hover);
 }
 
+/* A folded quote or answered question: the look of a collapsed user message */
+
+.folded {
+    min-width: 0;
+}
+
+.folded__content {
+    display: flow-root;
+}
+
+.folded__content .markdown {
+    line-height: inherit;
+}
+
+.folded__content .markdown > :first-child {
+    margin-top: 0;
+}
+
+.folded__content .markdown > :last-child {
+    margin-bottom: 0;
+}
+
+.folded__clip {
+    max-height: calc(var(--fold-lines) * 1lh);
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+}
+
+/* Folded, the two lines are two lines of text: no gap between blocks cuts the second one in half */
+.folded__clip .markdown :is(p, ul, ol, li, pre, blockquote, table, h1, h2, h3, h4, h5, h6) {
+    margin-block: 0;
+}
+
+/* A part opened inside a long user message is not cut again by the message's own limit */
+.agent_pane__item_content--user_collapsed:has(.folded--open) .agent_pane__user_text {
+    max-height: none;
+    mask-image: none;
+    -webkit-mask-image: none;
+}
+
+.agent_pane__item_content--user_collapsed:has(.folded--open) > .agent_pane__collapse_btn {
+    display: none;
+}
+
 /* Pending */
 
 .agent_pane__item--pending {
@@ -647,6 +703,13 @@
     color: var(--color-text-muted);
     cursor: pointer;
     user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .agent_pane__tool_output_toggle:hover {
+        border-radius: 0.1875rem;
+        background-color: var(--color-bg-3);
+    }
 }
 
 .agent_pane__tool_use--failed .agent_pane__tool_output_toggle {
@@ -954,7 +1017,8 @@
     border-top-color: var(--color-accent);
 }
 
-.agent_pane__control--error .select_input_wrapper {
+/* Two classes: the error border stays on a hovered field. */
+.agent_pane__control.agent_pane__control--error .select_input_wrapper {
     border-color: var(--color-error);
 }
 
@@ -1129,10 +1193,6 @@
 
 
 /* Team list + chat split (wide layout) */
-
-.agent_pane_layout__split--closed > .split__pane:first-child {
-    padding-right: 0;
-}
 
 /* Prompt composed by mrgr (own widget, not a user message) */
 

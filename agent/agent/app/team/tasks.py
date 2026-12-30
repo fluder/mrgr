@@ -76,6 +76,20 @@ class TaskEntry(BaseModel):
     edited_at: str = ""           # comment: when its author last edited it ("" = never)
 
 
+class DescriptionVersion(BaseModel):
+    """One saved text of a task's description (the shape the task page shows)."""
+    n: int
+    at: str
+    who: str
+    text: str
+    attachments: list[Attachment] = Field(default_factory=list)
+
+
+# Cap of one task_history() page.
+TASK_HISTORY_LIMIT = 100
+TASK_HISTORY_PAGE = 50
+
+
 class TeamTask(BaseModel):
     id: str
     n: int = 0                    # its place in the list of tasks: only grows, never changes
@@ -112,6 +126,14 @@ class TeamTask(BaseModel):
     collapsed: bool = False
     # Free labels (`phone`, `perf`), in the order added; open and closed tasks.
     tags: list[str] = Field(default_factory=list)
+    # Computed view fields, sent for a task stub (history omitted) to a page that opted into lazy
+    # task history; never stored. See project_task_stub() and ProjectTeam.task_history().
+    history_count: int = Field(default=0, exclude=True)
+    history_event_count: int = Field(default=0, exclude=True)
+    last_activity_at: str = Field(default="", exclude=True)
+    description_comment: Optional[TaskEntry] = Field(default=None, exclude=True)
+    description_versions: list[DescriptionVersion] = Field(default_factory=list, exclude=True)
+    description_edited: bool = Field(default=False, exclude=True)
 
 
 # Who gets each event (besides watchers).
@@ -146,6 +168,169 @@ def _recipients(task: TeamTask, event: str, extra: Optional[str] = None) -> list
         if w and w not in out:
             out.append(w)
     return out
+
+
+def _description_comment_index(task: "TeamTask") -> int:
+    """Index in task.history of the comment the page shows as description (when description is empty)."""
+    if task.description:
+        return -1
+    return next((i for i, h in enumerate(task.history) if h.event == "comment"), -1)
+
+
+def _visible_history(task: "TeamTask") -> list[TaskEntry]:
+    """The history entries TaskHistory lists (all but description_comment)."""
+    i = _description_comment_index(task)
+    return [h for j, h in enumerate(task.history) if j != i]
+
+
+def _atts_dump(atts) -> list:
+    return [a.model_dump(mode="json") if hasattr(a, "model_dump") else a for a in (atts or [])]
+
+
+def _task_summary(task: "TeamTask") -> dict:
+    """Computed stub fields from the task object (shared by snapshot, live op and paging counts)."""
+    history = task.history
+    desc_i = _description_comment_index(task)
+    visible = [h for j, h in enumerate(history) if j != desc_i]
+    versions = [{"n": n + 1, "at": h.at, "who": h.actor, "text": h.text,
+                 "attachments": _atts_dump(h.attachments)}
+                for n, h in enumerate(h for h in history
+                                      if h.event in ("described", "edited")
+                                      or (h.event == "created" and h.text.strip()))]
+    if not versions and task.description:
+        versions = [{"n": 1, "at": task.created_at, "who": task.owner, "text": task.description,
+                     "attachments": _atts_dump(task.attachments)}]
+    return {
+        "history_count": len(visible),
+        "history_event_count": sum(1 for h in visible if h.event != "comment"),
+        "last_activity_at": history[-1].at if history else task.created_at,
+        "description_comment": history[desc_i].model_dump(mode="json") if desc_i >= 0 else None,
+        "description_versions": versions,
+        "description_edited": any(h.event == "edited" for h in history),
+    }
+
+
+def task_stub(task: "TeamTask", data: dict | None = None) -> dict:
+    """Dump one task WITHOUT serializing its history, then add the computed stub fields."""
+    if data is None:
+        data = task.model_dump(mode="json", exclude={"history"})
+    else:
+        data = dict(data)
+    data["history"] = []
+    data.update(_task_summary(task))
+    return data
+
+
+def project_task_stub(task: dict) -> dict:
+    """Fallback for a task dump dict when no live task object is available."""
+    history = task.get("history") or []
+    description = task.get("description") or ""
+    desc_i = -1
+    if not description:
+        desc_i = next((i for i, h in enumerate(history) if h.get("event") == "comment"), -1)
+    visible = [h for i, h in enumerate(history) if i != desc_i]
+    stub = dict(task)
+    stub["history"] = []
+    stub["history_count"] = len(visible)
+    stub["history_event_count"] = sum(1 for h in visible if h.get("event") != "comment")
+    stub["last_activity_at"] = (history[-1].get("at", "") if history else task.get("created_at", ""))
+    stub["description_comment"] = dict(history[desc_i]) if desc_i >= 0 else None
+    versions = [{"n": n + 1, "at": h.get("at", ""), "who": h.get("actor", ""),
+                 "text": h.get("text", ""), "attachments": list(h.get("attachments") or [])}
+                for n, h in enumerate(h for h in history
+                                      if h.get("event") in ("described", "edited")
+                                      or (h.get("event") == "created" and (h.get("text") or "").strip()))]
+    if not versions and description:
+        versions = [{"n": 1, "at": task.get("created_at", ""), "who": task.get("owner", ""),
+                     "text": description, "attachments": list(task.get("attachments") or [])}]
+    stub["description_versions"] = versions
+    stub["description_edited"] = any(h.get("event") == "edited" for h in history)
+    return stub
+
+
+def _team_tasks(session) -> list:
+    project = getattr(session, "project", None)
+    team = getattr(project, "team", None)
+    tasks = getattr(team, "tasks", None)
+    return tasks if isinstance(tasks, list) else []
+
+
+def _task_at(session, index: int):
+    tasks = _team_tasks(session)
+    return tasks[index] if 0 <= index < len(tasks) else None
+
+
+def _project_team_dump(team: dict, task_objs: list | None = None) -> dict:
+    tasks = team.get("tasks")
+    if isinstance(tasks, list):
+        team = dict(team)
+        if task_objs is not None and len(task_objs) == len(tasks):
+            team["tasks"] = [task_stub(task_objs[i], tasks[i]) for i in range(len(tasks))]
+        else:
+            team["tasks"] = [project_task_stub(t) if isinstance(t, dict) else t for t in tasks]
+    return team
+
+
+def project_lazy_project_dump(project: dict, task_objs: list | None = None) -> dict:
+    team = project.get("team")
+    if isinstance(team, dict):
+        project = dict(project)
+        project["team"] = _project_team_dump(team, task_objs)
+    return project
+
+
+def project_lazy_session_dump(session, state: dict) -> dict:
+    project = state.get("project")
+    if isinstance(project, dict):
+        state = dict(state)
+        state["project"] = project_lazy_project_dump(project, _team_tasks(session))
+    return state
+
+
+def project_lazy_op(session, op: dict) -> dict:
+    """Project one change op for an opted-in session (returns a new op when changed)."""
+    path = op.get("path") or ""
+    value = op.get("value")
+    objs = _team_tasks(session)
+    if path == "/project" and isinstance(value, dict):
+        return {**op, "value": project_lazy_project_dump(value, objs)}
+    if path == "/project/team" and isinstance(value, dict):
+        return {**op, "value": _project_team_dump(value, objs)}
+    prefix = "/project/team/tasks/"
+    if path == "/project/team/tasks" and isinstance(value, list):
+        return {**op, "value": _project_team_dump({"tasks": value}, objs)["tasks"]}
+    if path.startswith(prefix):
+        rest = path[len(prefix):]
+        index, sep, tail = rest.partition("/")
+        task = _task_at(session, int(index)) if index.isdigit() else None
+        if not sep:
+            if op.get("op") in ("add", "replace"):
+                if task is not None:
+                    return {**op, "value": task_stub(task)}
+                if isinstance(value, dict):
+                    return {**op, "value": project_task_stub(value)}
+            if isinstance(value, list):
+                return {**op, "value": [project_task_stub(v) if isinstance(v, dict) else v for v in value]}
+            return op
+        # A nested change under one task (not emitted by _put_task today): replace the whole stub.
+        if task is not None:
+            return {"op": "replace", "path": f"{prefix}{index}", "value": task_stub(task)}
+    return op
+
+
+def project_lazy_ops(session, ops: list[dict]) -> list[dict]:
+    if not getattr(session, "task_history_lazy", False):
+        return ops
+    return [project_lazy_op(session, op) for op in ops]
+
+
+def session_dump_for_ui(session) -> dict:
+    """Initial session state: for an opted-in session exclude task history from the dump itself."""
+    if not getattr(session, "task_history_lazy", False):
+        return session.model_dump(mode="json")
+    state = session.model_dump(mode="json",
+                               exclude={"project": {"team": {"tasks": {"__all__": {"history"}}}}})
+    return project_lazy_session_dump(session, state)
 
 
 class TaskOps:
@@ -299,17 +484,16 @@ class TaskOps:
         await self._notify_task_event(task, event, actor, self._event_text(task, event, actor, text, None),
                                       at, _recipients(task, "comment"))
 
-    def task_files(self, task: TeamTask, folder: str, ignore: bool = False) -> dict:
+    def task_files(self, task: TeamTask, folder: str) -> dict:
         """Read-only copies of the task's files (description, comments) in `folder`'s
         `inbox/<key>/<name>` for `mrgr task show`: {"description": rows, <history index>: rows},
-        rows {name, size, path}. `ignore`: a task folder (inbox/.gitignore keeps them out of
-        handed-in changes). Blocking (file copies)."""
+        rows {name, size, path}. Blocking (file copies)."""
         from agent.app import attachments as attachments_store
         out: dict = {}
         if not folder:
             return out
         parts = [("description", task.attachments)] + [(i, h.attachments) for i, h in enumerate(task.history)]
-        if not any(a for _, a in parts) or (ignore and not _ignore_inbox(folder)):
+        if not any(a for _, a in parts):
             return out
         store = self._attachments()
         for key, atts in parts:
@@ -411,6 +595,9 @@ class TaskOps:
         task = self._task(task_id)
         if actor not in (task.owner, task.holder, USER):
             raise ValueError("only the owner or the holder closes a task")
+        note = (note or "").strip() or ("closed by user" if actor == USER else "")
+        if not note:
+            raise ValueError(f"say why: mrgr task close {task_id} --note=\"<reason>\"")
         if task.worktree:
             # A task whose workspace went missing has no work in progress (status() says 0 files):
             # only its handed-in changes are checked then.
@@ -710,6 +897,19 @@ class TaskOps:
         return f"restored {', '.join(repr(t) for t in titles)}: they are handed-in changes of task {task_id} again, in its folder"
 
     @ui_exposed
+    def task_history(self, task_id: str, before: Optional[int] = None, limit: int = TASK_HISTORY_PAGE) -> dict:
+        """Up to `limit` history entries of task `task_id` below index `before` (default: the end),
+        oldest first, as plain dicts: {"items": [...], "more": bool}. The description comment (when
+        the task has no description and its first comment is shown as the description) is not in
+        the page; it is on the task stub as description_comment."""
+        task = self._task(task_id)
+        entries = _visible_history(task)
+        limit = min(max(int(limit), 1), TASK_HISTORY_LIMIT)
+        end = len(entries) if before is None else min(max(int(before), 0), len(entries))
+        start = max(0, end - limit)
+        return {"items": [e.model_dump(mode="json") for e in entries[start:end]], "more": start > 0}
+
+    @ui_exposed
     def task_info(self, task: TeamTask) -> dict:
         return {
             "id": task.id, "title": task.title, "ref": task.ref, "parent": task.parent,
@@ -891,6 +1091,17 @@ class TaskOps:
     def _task_of_worktree(self, wt_id: str) -> Optional[TeamTask]:
         return next((t for t in self.tasks if t.worktree == wt_id), None)
 
+    def _delivered_at(self, url: Optional[str], wt_id: str) -> float:
+        """Unix seconds of the last delivery of the worktree's task (0: no task of this team, or none
+        in its history)."""
+        task = self._task_of_worktree(wt_id) if url == self._project.managed_repo_url else None
+        at = next((e.at for e in reversed(task.history) if e.event == "delivered"), "") if task else ""
+        try:
+            t = datetime.fromisoformat(at)
+        except ValueError:
+            return 0.0
+        return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+
     def _task_similar(self, query: str) -> list[tuple[float, TeamTask]]:
         """All tasks (open and closed) that share words with `query`, most similar first (BM25 over
         id, title and description; about 1.0 = the same words). The index lives in memory and is rebuilt
@@ -901,6 +1112,19 @@ class TaskOps:
         by_id = {t.id: t for t in self.tasks}
         found = self._task_index[1].similarity(query)
         return sorted(((s, by_id[i]) for i, s in found.items()), key=lambda x: -x[0])
+
+    def _close_reason(self, task: TeamTask) -> str:
+        """Why a closed task was closed, in one short line: the text of its last close, else the user's
+        last comment; "" when there is neither or the task is open."""
+        if not task.closed:
+            return ""
+        text = next((h.text for h in reversed(task.history) if h.event == "closed"), "").strip()
+        label = ""
+        if not text:
+            text = next((h.text for h in reversed(task.history) if h.event == "comment" and h.actor == USER), "").strip()
+            label = "comment of the user: "
+        line = text.partition("\n")[0].strip()
+        return label + (line if len(line) <= 100 else line[:99].rstrip() + "…") if line else ""
 
     def _task_search(self, query: str) -> list[tuple[float, TeamTask]]:
         """`mrgr task search`: tasks whose tags have every word of `query` first (all of them), then
@@ -1314,17 +1538,3 @@ class TaskOps:
             task = task.model_copy(update={"delivered": False})
             self._put_task(task)
             await self._save_task(task.id)
-
-
-def _ignore_inbox(folder: str) -> bool:
-    """An `inbox/.gitignore` of `*` in a task folder: files mrgr copies there are never handed in."""
-    ignore = os.path.join(folder, "inbox", ".gitignore")
-    try:
-        os.makedirs(os.path.dirname(ignore), exist_ok=True)
-        if not os.path.exists(ignore):
-            with open(ignore, "w", encoding="utf-8") as f:
-                f.write("# files mrgr copied for the doer (queue --file, task show): never handed in\n*\n")
-    except OSError:
-        logger.warning("team: can't write %s", ignore, exc_info=True)
-        return False
-    return True

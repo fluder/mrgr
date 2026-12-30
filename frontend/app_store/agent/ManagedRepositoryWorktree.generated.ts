@@ -9,7 +9,6 @@ import { registerEntity, wrapEntity } from "@/app_store/rpc/entity";
 import { RepositoryChangeData, RepositoryChangeStore } from "./RepositoryChange.generated";
 import { ManagedRepositoryCommitData, ManagedRepositoryCommitStore } from "./ManagedRepositoryCommit.generated";
 import { SandboxData, SandboxStore } from "./Sandbox.generated";
-import { TechDebtContextData, TechDebtContextStore } from "./TechDebtContext.generated";
 import { CodeSearchContextData, CodeSearchContextStore } from "./CodeSearchContext.generated";
 
 export interface ManagedRepositoryWorktreeData {
@@ -25,7 +24,6 @@ export interface ManagedRepositoryWorktreeData {
     conflicts: string[];
     commits: Record<string, ManagedRepositoryCommitData>;
     sandbox: SandboxData;
-    tech_debt: TechDebtContextData;
     code_search: CodeSearchContextData;
 }
 
@@ -39,7 +37,6 @@ export class ManagedRepositoryWorktreeStore {
     conflicts: string[];
     commits: Record<string, ManagedRepositoryCommitStore>;
     sandbox: SandboxStore;
-    tech_debt: TechDebtContextStore;
     code_search: CodeSearchContextStore;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -59,7 +56,6 @@ export class ManagedRepositoryWorktreeStore {
             ])
         ) as Record<string, ManagedRepositoryCommitStore>;
         this.sandbox = wrapEntity(data.sandbox, transport, [...chainPath, "sandbox"]);
-        this.tech_debt = wrapEntity(data.tech_debt, transport, [...chainPath, "tech_debt"]);
         this.code_search = wrapEntity(data.code_search, transport, [...chainPath, "code_search"]);
         makeObservable(this, {
             branch: observable,
@@ -70,7 +66,6 @@ export class ManagedRepositoryWorktreeStore {
             conflicts: observable,
             commits: observable,
             sandbox: observable,
-            tech_debt: observable,
             code_search: observable,
         });
     }

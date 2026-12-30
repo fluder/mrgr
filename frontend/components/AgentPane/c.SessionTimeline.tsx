@@ -68,7 +68,7 @@ export const SessionTimeline = observer(function SessionTimeline(props: {
         />
     );
     return (
-        <TimelineWrap bannerBelow={isActive && loaded && items.length > 0 ? bannerBelow : null} tabId={tab.id} wrapRef={wrap} order={props.position}>
+        <TimelineWrap bannerBelow={isActive && loaded && items.length > 0 && !history.search.open ? bannerBelow : null} tabId={tab.id} wrapRef={wrap} order={props.position}>
             <div className="agent_pane__timeline_list">  {/* the banners lie over the list, not over the lines below it */}
                 {loaded && items.length > 0 ? (  // the list reads its saved place when it mounts: not before the history is loaded
                     <ChatList<PromptEventStore>

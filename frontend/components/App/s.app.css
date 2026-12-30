@@ -74,10 +74,6 @@
     }
 }
 
-.app[data-agent-open="false"] .app__agent_split > .react-split__sash {
-    display: none;
-}
-
 .app__placeholder {
     padding: 2.1875rem;
     color: var(--color-text-muted);

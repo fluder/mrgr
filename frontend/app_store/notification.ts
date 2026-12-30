@@ -252,10 +252,18 @@ export class NotificationStore {
         navigator.serviceWorker.startMessages?.();
         navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
             const msg = event.data;
+            // Held as long as the tab is the app: tells the service worker that it takes notification clicks.
+            if (msg?.type === "app_tab_id") {
+                navigator.locks?.request(`mrgr-app:${msg.id}`, { mode: "shared" }, () => new Promise(() => {}));
+            }
             if (msg?.type === "notification_click" && msg.url) {
                 if (msg.id) this.markRead(msg.id);
                 this.openUrl(msg.url);
             }
         });
+        // Once there is a worker, and again when a newer one takes over.
+        const announce = () => navigator.serviceWorker.ready.then(reg => reg.active?.postMessage({ type: "app_tab" }));
+        navigator.serviceWorker.addEventListener("controllerchange", announce);
+        announce();
     }
 }

@@ -3,6 +3,7 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { Markdown as MarkdownView } from "@/components/toolkit/Markdown";
 import { t } from "@/i18n";
 import { QuotedText } from "./c.QuotedText";
+import { useOpenAtHit } from "./search/hit";
 
 // A user message collapses to this many lines; the expanded flag lives in the owner, keyed by event id.
 const USER_TEXT_MAX_LINES = 12;
@@ -24,6 +25,7 @@ export function UserText(props: { text: string; isExpanded: boolean; toggle: () 
         ro.observe(el);
         return () => ro.disconnect();
     }, [props.text]);
+    useOpenAtHit(props.text, props.isExpanded, props.toggle);
     const collapsed = overflows && !props.isExpanded;
     return (
         <div className={`agent_pane__item_content${collapsed ? " agent_pane__item_content--user_collapsed" : ""}`}>

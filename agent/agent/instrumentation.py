@@ -37,7 +37,6 @@ EXCLUDE = [
     "agent.app.team.project_team.ProjectTeam._soft_steer",
     "agent.app.team.telegram.TelegramOps._tg_poll",
     "agent.app.team.timers.TimerOps._timer_loop",
-    "agent.app.tech_debt.tech_debt_context.TechDebtContext._file_monitoring_loop",
 
     # Per streamed event: volume, the parent span covers it.
     "agent.app.agent.agent_session.AgentSession._show",
@@ -69,6 +68,7 @@ EXCLUDE = [
     "agent.infra.browser.session.BrowserSessionManager.get",
     "agent.app.team.timers._utcnow",
     "agent.app.deployment.terminal_session.TerminalSession._append_output",  # per output chunk
+    "agent.infra.terminal.session.TerminalSession.append",  # per output chunk
     # Starts the deploy's own trace, linked to the current span: a span around it would be the link target.
     "agent.app.deployment.deployment_service.DeploymentService._deploy_run",
     # Pure helpers inside the refresh tick (cached reads, many calls per tick, < 1 ms).
@@ -179,7 +179,6 @@ EXCLUDE = [
     "agent.infra.engines.repository.jj.cli.q",
     "agent.infra.engines.repository.jj.cli.toml",
     "agent.infra.engines.repository.jj.cli.fileset",
-    "agent.infra.engines.tech_debt.ripgrep.comments",
     "agent.infra.engines.code_search.get_code_search_engine",  # factory
     "agent.infra.engines.code_search.ripgrep._parse",  # per rg output line
     "agent.infra.engines.code_search.ripgrep._preview",

@@ -64,7 +64,9 @@ class ManagedRepositoryChangeSet(Observable):
 
     session_id: str
     delivered: bool = True
-    handed_in_at: float = 0.0  # unix seconds of its last hand-in (0: not known)
+    # The time the Review orders it by, unix seconds (0: not known): a team task's last delivery,
+    # else the last hand-in.
+    handed_in_at: float = 0.0
     count: int = 0
     title: str = ""
     loaded: bool = False
@@ -116,7 +118,6 @@ class ManagedRepositoryChangeSet(Observable):
         self.title = commits[-1].title if commits else ""
         self.paths = sorted({f.path for c in commits for f in c.files})
         self.squash_description = records.squash_description if commits else ""
-        self.handed_in_at = records.handed_in_at
 
     async def load_extended(self, workspace_desc: IManagedRepositoryWorkspaceDescriptor,
                             branch_files: Optional[set[str]] = None) -> IManagedRepositoryWorktreeDescriptor:
@@ -135,7 +136,6 @@ class ManagedRepositoryChangeSet(Observable):
         read = await self._worktree._read_commits(worktree_desc)  # sets its commits, count and title
         self.tip = self.last.commit_id if self.commits else ""
         self.squash_description = records.squash_description if self.commits else ""
-        self.handed_in_at = records.handed_in_at
         for c in self.commits.values():
             c.review = records.decisions_for(c.change_id)
             if not self.delivered:  # kept objects: no conflict flags from while it was delivered

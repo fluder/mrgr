@@ -1,5 +1,7 @@
 import { observable, reaction, runInAction } from "mobx";
+import { TEAM_LIST_MIN_PX } from "@/utils/panes";
 import { movedOrder, sortByOrder } from "@/components/toolkit/Tabs/order";
+import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
@@ -33,7 +35,6 @@ export type MemberViewKind = "chat" | "talker" | "doer" | "knowledge";
 const TEAM_LIST_DEFAULT_PX = 220;
 // Below this pane width the team list overlays the chat instead of sitting beside it.
 const NARROW_LAYOUT_PX = 620;
-export const TEAM_LIST_MIN_PX = 160;
 
 // The overlay list (narrow layout) may cover most of the chat: 160px .. 85% of the pane.
 const OVERLAY_MAX_SHARE = 0.85;
@@ -51,6 +52,7 @@ type DraftTabSettings = Omit<TabSettingsData, "position"> & { position: number |
 export class AgentPaneStore {
     draftTabSettings = observable.map<string, DraftTabSettings>();
     confirmCloseId: string | null = null;
+    tabMenuStore = new ContextMenuStore();
     sessionCreatedCount: number = 0;
     // Where the prompt input puts its cursor after the prompt was changed from outside (a new object per request).
     promptCursorRequest: { pos: number } | null = null;
@@ -103,7 +105,7 @@ export class AgentPaneStore {
     private _histories = new Map<string, ChatHistory<any>>();
 
     constructor() {
-        initComponentStore(this, { draftTabSettings: true, backendErrors: true, questions: false, pins: false, tools: false, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, dropHistory: false, dispose: false, attachments: false, _sending: false });
+        initComponentStore(this, { draftTabSettings: true, backendErrors: true, questions: false, pins: false, tools: false, _attachmentDrafts: false, listMemos: false, scrollPlaces: false, _histories: false, historyFor: false, chatHistoryFor: false, shownHistory: false, dropHistory: false, dispose: false, attachments: false, _sending: false, tabMenuStore: false });
         this.tools = new AgentToolsStore(this);
         // A session or member that is gone takes its history along. Another project's list is not a removal.
         reaction(
@@ -498,6 +500,13 @@ export class AgentPaneStore {
         this.doerPicks = { ...this.doerPicks, [memberId]: itemId };
     }
 
+    // From the divider beside the chat: width 0 closes the list, the saved width stays.
+    dragTeamList(width: number) {
+        if ((width > 0) !== this.teamListOpen) this.toggleTeamList();
+        if (width > 0) this.setTeamListWidth(width);
+        else this._draggedTeamListWidth = null;
+    }
+
     // During a drag: local only. The account is saved once, on drag end (commitTeamListWidth).
     setTeamListWidth(width: number) {
         this._draggedTeamListWidth = Math.round(width);
@@ -595,12 +604,29 @@ export class AgentPaneStore {
             this._saveOpenMembers(ids);
             if (this.activeTabId === MEMBER_TAB_PREFIX + memberId) {
                 const raw = this.allTabs;
+                // Only a shown tab: the saved ids also keep members who are no longer in the team.
+                const shown = this.memberTabs.filter(m => m.member_id !== memberId);
                 this.activeTabId = raw.length > 0 ? raw[raw.length - 1].id
-                    : (ids.length > 0 ? MEMBER_TAB_PREFIX + ids[ids.length - 1] : null);
+                    : (shown.length > 0 ? MEMBER_TAB_PREFIX + shown[shown.length - 1].member_id : null);
             }
         };
         if (this.activeTabId === MEMBER_TAB_PREFIX + memberId) unsavedGuard.guardLeave(close);
         else close();
+    }
+
+    // "Close others" (keep = the clicked member, which is then shown) and "close all" (keep = null) of the
+    // member tabs' menu. Regular chats stay: one may end when its tab closes.
+    closeMemberTabs(keep: string | null) {
+        let next = this.activeTabId;
+        if (keep) next = MEMBER_TAB_PREFIX + keep;
+        else if (this.activeMemberId) next = this.allTabs[this.allTabs.length - 1]?.id ?? null;
+        this._leaveActiveTab(next, () => {
+            this._saveOpenMembers(keep ? [keep] : []);
+            if (next !== this.activeTabId) {
+                this.pendingPromptText = null;
+                this.activeTabId = next;
+            }
+        });
     }
 
     closeClaudeSession(id: string) {
@@ -845,7 +871,11 @@ export class AgentPaneStore {
                     const byId = new Map(all.map(m => [m.id, m]));
                     return (member.chat ?? []).map(id => byId.get(id)).filter((m): m is TeamMessageData => !!m);
                 },
-                (before, limit) => team()?.older_items(memberId, before, limit) ?? Promise.reject(new Error("team gone")),
+                {
+                    older: (before, limit) => team()?.older_items(memberId, before, limit) ?? Promise.reject(new Error("team gone")),
+                    newer: (after, limit) => team()?.newer_items(memberId, after, limit) ?? Promise.reject(new Error("team gone")),
+                    find: text => team()?.find_text(memberId, text) ?? Promise.reject(new Error("team gone")),
+                },
                 m => m.id,
             );
             this._histories.set(key, history);
@@ -859,12 +889,29 @@ export class AgentPaneStore {
             const session = () => appStore.agent.session.project?.agent_sessions?.find(s => s.id === tabId);
             history = new ChatHistory<PromptEventStore>(
                 () => session()?.flat_history,
-                (before, limit) => session()?.older_items(before, limit) ?? Promise.reject(new Error("session gone")),
+                {
+                    older: (before, limit) => session()?.older_items(before, limit) ?? Promise.reject(new Error("session gone")),
+                    newer: (after, limit) => session()?.newer_items(after, limit) ?? Promise.reject(new Error("session gone")),
+                    find: text => session()?.find_text(text) ?? Promise.reject(new Error("session gone")),
+                },
                 item => item.event_id,
             );
             this._histories.set(tabId, history);
         }
         return history;
+    }
+
+    // The chat on screen: what the search of the pane is for.
+    get shownHistory(): ChatHistory<any> | null {
+        const id = this.activeMemberId;
+        if (!id) return this.activeTabId ? this.historyFor(this.activeTabId) : null;
+        const member = this.teamMembers.find(m => m.member_id === id);
+        if (!member) return null;
+        const view = this.memberView(id);
+        if (view === "chat") return this.chatHistoryFor(id);
+        if (view === "knowledge") return null;
+        const session = view === "doer" ? this.doerSession(this.memberDoerItem(id)) : this.memberSession(member);
+        return session ? this.historyFor(session.id) : null;
     }
 
     // Returns the keys of the older rows it held.

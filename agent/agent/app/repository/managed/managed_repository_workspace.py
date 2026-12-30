@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import uuid
 from functools import wraps
 from typing import TYPE_CHECKING, Optional
 
-from common import Observable
+from common import Observable, mask_url_credentials
 from pydantic import Field, PrivateAttr
 
 from agent.infra.engines.sandbox.local.local import LocalSandboxEngine
 from agent.infra.engines.code_search import get_code_search_engine
-from agent.infra.engines.tech_debt import get_tech_debt_engine
 from agent.shared.interfaces.kv_storage_engine import IKVHold
 from agent.shared.interfaces.managed_repository_engine import (
     IManagedRepositoryWorkspaceDescriptor,
@@ -32,7 +32,6 @@ from agent.log import git as logger
 from ...sandbox import Sandbox
 from ...sandbox_session import SandboxSession
 from ...code_search.code_search_context import CodeSearchContext
-from ...tech_debt.tech_debt_context import TechDebtContext
 from .state import PROCESS, WorkspaceStateData, workspace_key
 from .managed_repository_change_set import ManagedRepositoryChangeSet
 from .state import refuse_while_submitting
@@ -44,6 +43,8 @@ from agent.shared.exposure import ui_exposed, cli_exposed
 
 # Callbacks (url, session_id, ReviewSubmitResult) run after every submitted review (team PoC).
 review_listeners: list = []
+# Callbacks (url, session_id) -> unix seconds of the last delivery of its task (0: none known).
+delivery_times: list = []
 
 if TYPE_CHECKING:
     from .managed_repository import ManagedRepository
@@ -96,7 +97,6 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
     ahead: int = 0
     behind: int = 0
     engine: str = "jj"
-    tech_debt: TechDebtContext
     code_search: CodeSearchContext
 
     _sandbox: Sandbox = PrivateAttr()
@@ -116,11 +116,9 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
     _files_cache: dict[str, list[RepositoryChange]] = PrivateAttr(default_factory=dict)
 
     def __init__(self, repository: "ManagedRepository", branch: str, ws: IManagedRepositoryWorkspaceDescriptor) -> None:
-        sandbox = Sandbox(engine=LocalSandboxEngine(ws.path), kind="container")
-        super().__init__(name=branch, tech_debt=TechDebtContext(get_tech_debt_engine(ws.path), sandbox),
-                         code_search=CodeSearchContext(get_code_search_engine(ws.path)))
+        super().__init__(name=branch, code_search=CodeSearchContext(get_code_search_engine(ws.path)))
         status_log.track(self, "managed_workspace")
-        self._sandbox = sandbox
+        self._sandbox = Sandbox(engine=LocalSandboxEngine(ws.path), kind="container")
         self._desc = ws
         self._repo_descriptor = repository.desc
         self._repository = repository
@@ -131,7 +129,6 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
         self._refresh_debouncer = Debouncer(self.refresh, _DEBOUNCE_SECONDS, spawn=self.create_task)
         self.create_task(self._file_monitoring_loop())
         self.create_task(self._periodic_refresh_loop())
-        self.tech_debt._start()
 
     @classmethod
     async def open(cls, repository: "ManagedRepository", branch: str) -> "ManagedRepositoryWorkspace":
@@ -254,18 +251,18 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
                            original_exists=bool(d.original_exists), modified_exists=bool(d.modified_exists))
 
     @ui_exposed
-    async def push(self, remote: str = "origin") -> None:
+    async def push(self, remote: str = "origin") -> Optional[int]:
         try:
-            await self._desc.push(remote)  # holds the branch's write queue
+            return await self._desc.push(remote)  # holds the branch's write queue
         finally:
             await self.refresh(fetch=True)
 
     @ui_exposed
-    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> None:
+    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> Optional[int]:
         # Always "merges": local work is moved on top of the remote, conflicts are marks.
         # Agent sessions and their pending changes are not touched (rebased lazily).
         try:
-            await self._desc.pull(remote)
+            return await self._desc.pull(remote)
         finally:
             await self.refresh()
 
@@ -327,16 +324,16 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
 
     async def _refresh_once(self) -> None:
         """One refresh run (only through _refresh_flight)."""
-        if self._fetch_wanted:
-            self._fetch_wanted = False
-            self._last_fetch = 0.0
-        if time.monotonic() - self._last_fetch > _FETCH_INTERVAL_SECONDS:
+        wanted, self._fetch_wanted = self._fetch_wanted, False
+        if wanted or time.monotonic() - self._last_fetch > _FETCH_INTERVAL_SECONDS:
             self._last_fetch = time.monotonic()
             try:
-                # No write queue: a branch bookmark it conflicts is repaired by fetch().
-                await self._repo_descriptor.fetch()
+                if wanted or await self._may_have_remote():
+                    # No write queue: a branch bookmark it conflicts is repaired by fetch().
+                    await self._repo_descriptor.fetch()
             except Exception as e:
-                logger.debug("fetch failed, using stale refs: %s", e)
+                # On one line: jj says the reason after its first line.
+                logger.debug("fetch failed, using stale refs: %s", " ".join(mask_url_credentials(str(e)).split()))
         view = await self._desc.get_snapshot_view()
         changed_files = await view.list_changed_files()
         self.conflicts = [FileConflicts(path=c.path, regions=await view.list_conflict_regions(c.path))
@@ -363,6 +360,7 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
                 continue
             cs._workspace = self
             cs.delivered = delivered
+            cs.handed_in_at = self._review_time(session_id)  # with delivered: it shows up in its place
             opened.append(cs)
         # The commits of the collapsed changesets in one read (most sessions have none).
         try:
@@ -413,6 +411,13 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
         except asyncio.CancelledError:
             raise
 
+    async def _may_have_remote(self) -> bool:
+        """False only when the repository surely has no remote. An unreadable one counts as having
+        one: its fetch fails and says why."""
+        found = await asyncio.to_thread(self._repository.engine.read_remote,
+                                        os.path.join(self._repository.root, "repo"))
+        return found is None or found[0] is not None
+
     async def _periodic_refresh_loop(self) -> None:
         while True:
             await asyncio.sleep(_PERIODIC_REFRESH_SECONDS)
@@ -426,6 +431,16 @@ class ManagedRepositoryWorkspace(Observable, IRepositoryWorkspace):
                 self.create_task(listener(url, session_id, result))
             except Exception:
                 logger.debug("review listener failed", exc_info=True)
+
+    def _review_time(self, session_id: str) -> float:
+        """The time the Review orders a changeset by: its task's last delivery, else its last hand-in."""
+        url = self._repository.url
+        return (max((read(url, session_id) for read in delivery_times), default=0.0)
+                or self._repository.peek_worktree(session_id).handed_in_at)
+
+    def _update_review_times(self) -> None:
+        for session_id, cs in self.change_sets.items():
+            cs.handed_in_at = self._review_time(session_id)
 
     # -- private: descriptors and overlays ---------------------------------------------------------
 

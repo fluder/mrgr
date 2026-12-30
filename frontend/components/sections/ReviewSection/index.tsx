@@ -1,5 +1,5 @@
 import { OverlaySelect } from "@/components/OverlaySelect";
-import React, { lazy, Suspense, useCallback, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { VaultBrowser } from "@/components/VaultBrowser";
 import { useKeyboardOverlap } from "@/components/toolkit/VirtualKeyboard/overlay";
 import { useAction } from "@/components/toolkit/InputProvider";
@@ -16,17 +16,17 @@ import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { Dialog } from "@/components/toolkit/Dialog";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { NavigationBar } from "@/components/toolkit/NavigationBar";
 import { BranchSelect } from "@/components/BranchSelect";
-import { TechDebtDialog } from "@/components/TechDebtDialog";
-import type { EditorContextMenuAction } from "@/components/toolkit/MonacoEditor";
 import { FileAction, ReviewSectionStore } from "./store";
 import type { RepositoryChangeStore } from "@/app_store/agent";
 import { appStore } from "@/app_store";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 import { t, TranslationKey } from "@/i18n";
 import { useFindWidgetBottom } from "@/components/toolkit/FindWidgetOffset";
+import "../CodeSection/s.code_section.css";
 import "./s.review_section.css";
 
 type FileState = "approved" | "unapproved" | "rejected";
@@ -122,11 +122,9 @@ const ICON_REVERT = <svg viewBox="0 0 16 16" aria-hidden><path d="M3 7a5 5 0 1 1
 const ICON_EDIT = <svg viewBox="0 0 16 16" aria-hidden><path d="M2 14l1-4 8-8 3 3-8 8zM9 4l3 3" /></svg>;
 
 // Buttons of a file row by state (unapproved: approve + reject, only on hover on desktop; approved:
-// revert; rejected: edit reason + revert, always). Reject asks for a reason first; while the server
-// answers a spinner replaces them.
+// revert; rejected: edit reason + revert, always). Reject asks for a reason first.
 const FileDecision = observer((props: { store: ReviewSectionStore; sessionId: string; changeId: string | null; path: string; state: FileState; reason: string }) => {
     const { store, sessionId, changeId, path, state, reason } = props;
-    const busy = store.isPending(`${changeId ?? sessionId}|${path}`);
     const checking = store.approveBlocked(sessionId, changeId);
     const btn = (kind: string, title: string, icon: React.ReactNode, onClick: () => void) => (
         <Clickable onClick={onClick}>
@@ -135,8 +133,8 @@ const FileDecision = observer((props: { store: ReviewSectionStore; sessionId: st
         </Clickable>
     );
     return (
-        <span className={"review_section__agent_fa" + (state === "unapproved" && !busy ? " review_section__agent_fa--hover" : "")}>
-            {busy ? <span className="review_section__file_action_spinner" aria-hidden /> : state === "unapproved" ? (
+        <span className={"review_section__agent_fa" + (state === "unapproved" ? " review_section__agent_fa--hover" : "")}>
+            {state === "unapproved" ? (
                 <>
                     {btn("approve", t("review_agent_approve_file"), ICON_CHECK, () => store.approveFile(sessionId, changeId, path))}
                     {btn("reject", t("review_agent_reject_file"), ICON_CROSS, () => store.promptReject({ sessionId, changeId, path }))}
@@ -276,7 +274,9 @@ export const AgentChangesControls = observer((props: { store: ReviewSectionStore
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
                 </button>
             </Clickable>
-            <span className="review_section__mode_count">{store.handedInCount}</span>
+            <span className="review_section__mode_count_slot">
+                <span className="review_section__mode_count">{store.handedInCount}</span>
+            </span>
         </>
     );
 });
@@ -322,25 +322,36 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                 <div className="review_section__file_list" ref={listRef}>
                     {groups.map(g => {
                         const counts = store.sessionCounts(g);
-                        const collapsed = store.isSessionCollapsed(g.id);
-                        const locked = store.isLocked(g);
+                        const locked = g.withdrawn;
+                        const action = store.setAction(g);
+                        // While its action runs a set shows its header only; the user's open / closed choice stays.
+                        const running = action !== null && action !== "returned";
+                        const collapsed = running || store.isSessionCollapsed(g.id);
+                        const failure = store.actionFailures.get(g.id);
                         // Tree delivery > change > files; off = the delivery's files combined.
                         const tree = store.isChangeTree(g.id);
                         return (
                             <div key={g.id} className={"review_section__agent_group" + (locked ? " review_section__agent_group--locked" : "") + (collapsed ? " review_section__agent_group--collapsed" : "")}>
                                 {/* The whole header toggles. The title button has no handler of its own: its click (mouse or Enter)
                                     arrives here once. Buttons beside it stop their clicks. */}
-                                <div className="review_section__agent_session" onClick={() => store.toggleSessionCollapsed(g.id)}>
+                                <div className="review_section__agent_session" onClick={() => { if (!running) store.toggleSessionCollapsed(g.id); }}>
                                     <button className="review_section__agent_title" onKeyDown={ignoreKeyRepeat}>
                                         <span className="review_section__agent_caret">{collapsed ? "▸" : "▾"}</span>
                                         <span className="review_section__agent_desc" title={g.title}>{g.title}</span>
                                     </button>
                                     {g.closed && <span className="review_section__agent_badge review_section__agent_badge--muted">{t("review_agent_closed")}</span>}
-                                    {g.busy && <span className="review_section__agent_badge review_section__agent_badge--muted">{t("review_agent_working")}</span>}
-                                    {g.returned.length > 0 && (
-                                        <span className="review_section__agent_badge review_section__agent_badge--muted review_section__agent_badge--reworking" data-testid="review-reworking-badge" title={t("review_agent_reworking_hint")}>
-                                            <span className="review_section__file_action_spinner" aria-hidden />{t("review_agent_reworking")}
+                                    {g.busy && !running && <span className="review_section__agent_badge review_section__agent_badge--muted">{t("review_agent_working")}</span>}
+                                    {action ? (
+                                        <span className="review_section__agent_badge review_section__agent_badge--muted review_section__agent_badge--reworking" data-testid="review-set-action" role="status"
+                                            title={t(`review_agent_${action}`) + (action === "reworking" ? `: ${t("review_agent_reworking_hint")}` : "")}>
+                                            {action !== "returned"
+                                                ? <span className="review_section__file_action_spinner" aria-hidden />
+                                                : <Icon name="undo" className="review_section__agent_badge_icon" />}
+                                            <span className="review_section__agent_badge_word">{t(`review_agent_${action}`)}</span>
                                         </span>
+                                    ) : failure && (
+                                        <button className="review_section__agent_badge review_section__agent_badge--failed" data-testid="review-set-failure" title={t(`review_agent_${failure.kind}_failed`)}
+                                            onClick={e => { e.stopPropagation(); store.showFailure(g.id); }}><span className="review_section__agent_badge_word">{t(`review_agent_${failure.kind}_failed`)}</span><Icon name="info" /></button>
                                     )}
                                     {showState && !g.withdrawn && <span className="review_section__agent_badge review_section__agent_badge--muted" data-testid="review-delivered-badge" title={t("review_agent_delivered_hint")}>{t("review_agent_delivered")}</span>}
                                     {g.withdrawn && <span className="review_section__agent_badge review_section__agent_badge--muted" data-testid="review-withdrawn-badge" title={t("review_agent_withdrawn_hint")}>{t("review_agent_withdrawn")}</span>}
@@ -406,20 +417,18 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                                     </span>
                                                 )}
                                                 <span className="review_section__agent_meta">{ch.files.length} · {formatAge(ch.timestamp)}</span>
-                                                {!locked && (store.isPending(`change|${ch.change_id}`)
-                                                    ? <span className="review_section__agent_fa" onClick={e => e.stopPropagation()}><span className="review_section__file_action_spinner" aria-hidden /></span>
-                                                    : (
-                                                        <span className="review_section__agent_tg" data-s={store.changeFileState(ch)} data-testid="review-change-toggle" onClick={e => e.stopPropagation()}>
-                                                            <Clickable onClick={() => store.approveChange(ch.change_id)}>
-                                                                <button className="review_section__agent_tg_cell review_section__agent_tg_cell--ok" data-testid="review-approve-change" title={store.isChecking(ch) ? t("review_agent_checking") : t("review_agent_approve_change")} disabled={store.isChecking(ch)}
-                                                                    aria-label={t("review_agent_approve_change")}>{ICON_CHECK}</button>
-                                                            </Clickable>
-                                                            <Clickable onClick={() => store.promptReject({ sessionId: g.id, changeId: ch.change_id, path: null })}>
-                                                                <button className="review_section__agent_tg_cell review_section__agent_tg_cell--no" data-testid="review-reject-change" title={t("review_agent_reject_change")}
-                                                                    aria-label={t("review_agent_reject_change")}>{ICON_CROSS}</button>
-                                                            </Clickable>
-                                                        </span>
-                                                    ))}
+                                                {!locked && (
+                                                    <span className="review_section__agent_tg" data-s={store.changeFileState(ch)} data-testid="review-change-toggle" onClick={e => e.stopPropagation()}>
+                                                        <Clickable onClick={() => store.approveChange(ch.change_id)}>
+                                                            <button className="review_section__agent_tg_cell review_section__agent_tg_cell--ok" data-testid="review-approve-change" title={store.isChecking(ch) ? t("review_agent_checking") : t("review_agent_approve_change")} disabled={store.isChecking(ch)}
+                                                                aria-label={t("review_agent_approve_change")}>{ICON_CHECK}</button>
+                                                        </Clickable>
+                                                        <Clickable onClick={() => store.promptReject({ sessionId: g.id, changeId: ch.change_id, path: null })}>
+                                                            <button className="review_section__agent_tg_cell review_section__agent_tg_cell--no" data-testid="review-reject-change" title={t("review_agent_reject_change")}
+                                                                aria-label={t("review_agent_reject_change")}>{ICON_CROSS}</button>
+                                                        </Clickable>
+                                                    </span>
+                                                )}
                                             </div>
                                             {expanded && (
                                                 <div className="review_section__agent_files">
@@ -464,7 +473,7 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                             <button className="review_section__submit_main" data-testid="review-submit"
                                                 disabled={!g.loaded || store.submittingSession === g.id || store.isPendingSession(g.id) || (store.submittingSession !== null && store.submittingSession !== g.id)}
                                                 title={store.submittingSession !== null && store.submittingSession !== g.id ? t("review_submit_hint_other_running") : [counts.land ? t("review_agent_n_land").replace("{n}", String(counts.land)) : "", counts.ret ? t("review_agent_n_return").replace("{n}", String(counts.ret)) : ""].filter(Boolean).join(" · ")}>
-                                                {store.submittingSession === g.id || store.isPendingSession(g.id) ? <span className="review_section__file_action_spinner" aria-hidden /> : null}
+                                                {store.isPendingSession(g.id) ? <span className="review_section__file_action_spinner" aria-hidden /> : null}
                                                 {t("review_agent_submit")}
                                             </button>
                                         </Clickable>
@@ -476,6 +485,11 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                 </div>
             )}
             {store.submitModal && <SubmitReviewDialog store={store} />}
+            {store.failureShown && store.actionFailures.get(store.failureShown) && (
+                <Dialog title={t(`review_agent_${store.actionFailures.get(store.failureShown)!.kind}_failed`)} onClose={() => store.showFailure(null)}>
+                    <pre className="review_section__failure_text">{store.actionFailures.get(store.failureShown)!.text}</pre>
+                </Dialog>
+            )}
             {store.rejectTarget && (
                 <Dialog title={t(store.rejectTarget.drop ? "review_agent_drop_title" : "review_agent_reject_title")} onClose={() => store.cancelReject()}>
                     <p className="confirm_dialog__message">{t(store.rejectTarget.drop
@@ -504,6 +518,12 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
     );
 });
 
+const IDENTITY_TEXT: Record<ReviewSectionStore["identityFor"], { desc: TranslationKey; save: TranslationKey }> = {
+    commit: { desc: "review_identity_commit_desc", save: "review_save_identity_commit" },
+    submit: { desc: "review_identity_submit_desc", save: "review_save_identity_submit" },
+    merge: { desc: "review_identity_required_desc", save: "review_save_identity" },
+};
+
 export const ReviewSection = container((props: {
     store: ReviewSectionStore;
 }) => {
@@ -512,6 +532,18 @@ export const ReviewSection = container((props: {
 
     const [wordWrap, setWordWrap] = useState(false);
     const find = useFindWidgetBottom();
+
+    // The notices stay above an open on-screen keyboard, and the list gets their height as room after its end.
+    const sidebarRef = useRef<HTMLDivElement>(null);
+    useKeyboardOverlap(sidebarRef);
+    const [notices, noticesRef] = useState<HTMLDivElement | null>(null);
+    useEffect(() => {
+        if (!notices) return;
+        const observer = new ResizeObserver(() => sidebarRef.current?.style.setProperty("--notices-room",
+            notices.offsetHeight ? `calc(${notices.offsetHeight}px + max(3rem, var(--vkb-overlap, 0px)))` : "0px"));
+        observer.observe(notices);
+        return () => observer.disconnect();
+    }, [notices]);
 
     const showFileContextMenu = useCallback((path: string, kind: "staged" | "unstaged" | "untracked" | "conflict", x: number, y: number) => {
         const items = [];
@@ -552,7 +584,7 @@ export const ReviewSection = container((props: {
     // A managed repository still loading its changes after open: nothing to review or act on yet.
     const isLoading = loadState === "idle" || loadState === "loading" || !appStore.git.changesKnown;
 
-    const branchSelect = <BranchSelect enableTechDebt />;
+    const branchSelect = <BranchSelect />;
     // The vault is selected in BranchSelect: its file browser instead of the changes.
     const vaultMode = appStore.state.vaultMode;
 
@@ -604,9 +636,6 @@ export const ReviewSection = container((props: {
                                         <span className="review_section__file_status review_section__file_status--conflicted">
                                             {t("review_conflict_label")}
                                         </span>
-                                        {store.todoFlaggedPaths.has(entry.path) && (
-                                            <span className="review_section__file_flag" title="Contains new TODO/FIXME">⚑</span>
-                                        )}
                                         <span className="review_section__file_path" title={entry.path}>{entry.path}</span>
                                     </button>
                                 </Clickable>
@@ -627,9 +656,6 @@ export const ReviewSection = container((props: {
                                         <span className="review_section__file_status review_section__file_status--resolved">
                                             {t("review_resolved_label")}
                                         </span>
-                                        {store.todoFlaggedPaths.has(entry.path) && (
-                                            <span className="review_section__file_flag" title="Contains new TODO/FIXME">⚑</span>
-                                        )}
                                         <span className="review_section__file_path" title={entry.path}>{entry.path}</span>
                                     </button>
                                 </Clickable>
@@ -656,9 +682,6 @@ export const ReviewSection = container((props: {
                                         <span className={"review_section__file_status" + (label === "deleted" ? " review_section__file_status--deleted" : " review_section__file_status--staged")}>
                                             {label}
                                         </span>
-                                        {store.todoFlaggedPaths.has(entry.path) && (
-                                            <span className="review_section__file_flag" title="Contains new TODO/FIXME">⚑</span>
-                                        )}
                                         <span className="review_section__file_path" title={entry.path}>{entry.path}</span>
                                         <FileActions store={store} path={entry.path} primary="unstage" />
                                     </button>
@@ -692,9 +715,6 @@ export const ReviewSection = container((props: {
                                         <span className={"review_section__file_status" + (label === "deleted" ? " review_section__file_status--deleted" : " review_section__file_status--unstaged")}>
                                             {label}
                                         </span>
-                                        {store.todoFlaggedPaths.has(entry.path) && (
-                                            <span className="review_section__file_flag" title="Contains new TODO/FIXME">⚑</span>
-                                        )}
                                         <span className="review_section__file_path" title={entry.path}>{entry.path}</span>
                                         <FileActions store={store} path={entry.path} primary="stage" />
                                     </button>
@@ -726,9 +746,6 @@ export const ReviewSection = container((props: {
                                         <span className="review_section__file_status review_section__file_status--untracked">
                                             {t("review_untracked_short")}
                                         </span>
-                                        {store.todoFlaggedPaths.has(entry.path) && (
-                                            <span className="review_section__file_flag" title="Contains new TODO/FIXME">⚑</span>
-                                        )}
                                         <span className="review_section__file_path" title={entry.path}>{entry.path}</span>
                                         <FileActions store={store} path={entry.path} primary="stage" />
                                     </button>
@@ -743,7 +760,7 @@ export const ReviewSection = container((props: {
     );
 
     const leftPane = (
-        <div className="review_section__pane review_section__pane--sidebar">
+        <div className="review_section__pane review_section__pane--sidebar" ref={sidebarRef}>
             {!store.isMobile && (
                 <div className="review_section__pane_header">
                     {branchSelect}
@@ -781,43 +798,6 @@ export const ReviewSection = container((props: {
                         </Clickable>
                     </div>
                     <Clickable stopPropagation onClick={() => store.dismissMergeRequired()}>
-                        <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
-                    </Clickable>
-                </div>
-            )}
-
-            {store.identityRequired && (
-                <div className="review_section__error_banner" role="alert">
-                    <span className="review_section__error_banner_icon">⚠</span>
-                    <div className="review_section__error_banner_msg">
-                        <div className="review_section__error_banner_title">{t("review_identity_required")}</div>
-                        <div>{t("review_identity_required_desc")}</div>
-                        <div className="review_section__identity_form">
-                            <TextInput
-                                className="review_section__identity_input"
-                                placeholder={t("review_identity_name")}
-                                value={store.identityName}
-                                onChange={v => { store.identityName = v; }}
-                                onEnter={() => store.saveIdentity()}
-                            />
-                            <TextInput
-                                className="review_section__identity_input"
-                                placeholder={t("review_identity_email")}
-                                value={store.identityEmail}
-                                onChange={v => { store.identityEmail = v; }}
-                                onEnter={() => store.saveIdentity()}
-                            />
-                            <Clickable onClick={() => store.saveIdentity()}>
-                                <button
-                                    className="review_section__merge_btn"
-                                    disabled={store.isSavingIdentity || !store.identityName.trim() || !store.identityEmail.trim()}
-                                >
-                                    {store.isSavingIdentity ? t("review_saving_identity") : t("review_save_identity")}
-                                </button>
-                            </Clickable>
-                        </div>
-                    </div>
-                    <Clickable stopPropagation onClick={() => store.dismissIdentity()}>
                         <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
                     </Clickable>
                 </div>
@@ -893,8 +873,43 @@ export const ReviewSection = container((props: {
             )}
             </>}
 
-            {/* The outcome of an action floats over the pane: in the flow it would push the list down. */}
-            <div className="review_section__notices">
+            {/* The outcome of an action, and what it still asks for, float over the pane: in the flow they would push the list down. */}
+            <div className="review_section__notices" ref={noticesRef}>
+                {store.identityRequired && (
+                    <div className="review_section__submit_bar review_section__identity_banner" role="status">
+                        <div className="review_section__submit_text">
+                            <div className="review_section__error_banner_title">{t("review_identity_required")}</div>
+                            <div>{t(IDENTITY_TEXT[store.identityFor].desc)}</div>
+                            <div className="review_section__identity_form">
+                                <TextInput
+                                    className="review_section__identity_input"
+                                    placeholder={t("review_identity_name")}
+                                    value={store.identityName}
+                                    onChange={v => { store.identityName = v; }}
+                                    onEnter={() => store.saveIdentity()}
+                                />
+                                <TextInput
+                                    className="review_section__identity_input"
+                                    placeholder={t("review_identity_email")}
+                                    value={store.identityEmail}
+                                    onChange={v => { store.identityEmail = v; }}
+                                    onEnter={() => store.saveIdentity()}
+                                />
+                                <Clickable onClick={() => store.saveIdentity()}>
+                                    <button
+                                        className="review_section__commit_btn"
+                                        disabled={store.isSavingIdentity || !store.identityName.trim() || !store.identityEmail.trim()}
+                                    >
+                                        {store.isSavingIdentity ? t("review_saving_identity") : t(IDENTITY_TEXT[store.identityFor].save)}
+                                    </button>
+                                </Clickable>
+                            </div>
+                        </div>
+                        <Clickable stopPropagation onClick={() => store.dismissIdentity()}>
+                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                        </Clickable>
+                    </div>
+                )}
                 {store.operationError && (
                     <div className="review_section__error_banner" role="alert">
                         <span className="review_section__error_banner_icon">⚠</span>
@@ -931,7 +946,8 @@ export const ReviewSection = container((props: {
         : !!store.activeTabPath && (store.overlayActive
         ? appStore.overlay.currentFileFailed(store.activeTabPath)
         : store.diffErrors.has(store.activeTabPath));
-    const showDiff = !!diffContent && !hasDiffError;
+    const notInBranch = !vaultMode && store.isShownFileNotInBranch;
+    const showDiff = !!diffContent && !hasDiffError && !notInBranch;
     // The file shown: a changed file's tab, or a synced file that has no changes (no tab then).
     const shownPath = unchanged ?? store.activeTabPath;
     // Markdown files can show a rendered preview of the new (modified / overlay) side instead of the diff.
@@ -947,14 +963,6 @@ export const ReviewSection = container((props: {
             onClick: () => setWordWrap(v => !v),
         },
     ];
-
-    const editorContextMenuActions: EditorContextMenuAction[] = !vaultMode && store.activeTabPath && store.techDebtDialogStore.isAvailable ? [
-        {
-            id: "add-tech-debt",
-            label: t("tech_debt_add_title"),
-            run: (line: number) => { if (store.activeTabPath) store.techDebtDialogStore.open(store.activeTabPath, line); },
-        },
-    ] : [];
 
     const rightPaneRef = useRef<HTMLDivElement>(null);
     useKeyboardOverlap(rightPaneRef);
@@ -975,10 +983,10 @@ export const ReviewSection = container((props: {
                 {vaultMode && !store.vaultFilePath && (
                     <div className="review_section__no_selection">{t("review_select_file")}</div>
                 )}
-                {!vaultMode && store.shownIsImage && (shownPath ?? null) && (
+                {!vaultMode && !notInBranch && store.shownIsImage && (shownPath ?? null) && (
                     <ImagePreview key={appStore.overlay.currentRev ?? ""} path={shownPath!} loader={store.imageLoader} version={store.diffContents.get(shownPath!)?.modified?.length ?? 0} />
                 )}
-                {!vaultMode && !store.shownIsImage && store.syncedFileWithNoChanges && !showDiff && (
+                {!vaultMode && !store.shownIsImage && store.syncedFileWithNoChanges && !showDiff && !notInBranch && (
                     <div className="review_section__no_selection">
                         {t("review_no_changes_for_file").replace("{path}", store.syncedFileWithNoChanges)}
                     </div>
@@ -986,12 +994,16 @@ export const ReviewSection = container((props: {
                 {!vaultMode && !store.syncedFileWithNoChanges && !store.activeTabPath && (
                     <div className="review_section__no_selection">{t("review_select_file")}</div>
                 )}
-                {!vaultMode && !store.shownIsImage && !store.syncedFileWithNoChanges && hasDiffError && (
+                {!vaultMode && !store.shownIsImage && !store.syncedFileWithNoChanges && hasDiffError && !notInBranch && (
                     <div className="review_section__no_selection">{t("review_error")}</div>
+                )}
+                {notInBranch && (
+                    <div className="code_section__no_tabs">{t("code_file_not_in_branch")}</div>
                 )}
                 {mdPreviewVisible && (
                     <MdPreview
                         html={mdToHtml(mdPreviewSource)}
+                        resolveImage={store.shownImageResolver}
                         fontSize={store.editorFontSize}
                         onFontSizeChange={(size) => store.setEditorFontSize(size)}
                     />
@@ -1021,7 +1033,6 @@ export const ReviewSection = container((props: {
                         hidden={!showDiff || (!vaultMode && store.shownIsImage) || mdPreviewVisible}
                         modifiers={diffModifiers}
                         wordWrap={wordWrap}
-                        contextMenuActions={editorContextMenuActions}
                     />
                 </Suspense>
                 </div>
@@ -1068,13 +1079,8 @@ export const ReviewSection = container((props: {
                 <button
                     className={"review_section__refresh_btn" + (store.activeInEditMode ? " review_section__refresh_btn--active" : "")}
                     title={store.activeInEditMode ? t("review_done_editing") : t("review_edit")}
+                    aria-label={store.activeInEditMode ? t("review_done_editing") : t("review_edit")}
                 >✎</button>
-            </Clickable>
-        ) : null;
-
-        const addTechDebtBtn = !vaultMode && store.activeTabPath && store.techDebtDialogStore.isAvailable ? (
-            <Clickable onClick={() => store.techDebtDialogStore.open(store.activeTabPath!, store.monacoEditorStore.getCursorLine())}>
-                <button className="review_section__refresh_btn" title={t("tech_debt_add_title")}>⚑</button>
             </Clickable>
         ) : null;
 
@@ -1084,7 +1090,6 @@ export const ReviewSection = container((props: {
                     <span className="review_section__active_path">{vaultMode ? store.vaultFilePath : store.activeTabPath}</span>
                 )}
                 {editToggle}
-                {addTechDebtBtn}
             </>
         );
 
@@ -1104,7 +1109,6 @@ export const ReviewSection = container((props: {
                     collapsedAtBottom={appStore.settings.accordionCollapsedBottom}
                 />
                 <ContextMenu store={store.contextMenuStore} options={store.contextMenuStore.options ?? []} />
-                <TechDebtDialog store={store.techDebtDialogStore} />
             </div>
         );
     }
@@ -1113,7 +1117,6 @@ export const ReviewSection = container((props: {
         <div className="review_section" data-input-component="reviewsection" data-input-focus="click">
             <ReviewSplitLayout store={store} leftPane={leftPane} rightPane={rightPane} />
             <ContextMenu store={store.contextMenuStore} options={store.contextMenuStore.options ?? []} />
-            <TechDebtDialog store={store.techDebtDialogStore} />
         </div>
     );
 }, ReviewSectionStore);

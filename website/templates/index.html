@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}{% if is_about %}About mrgr{% else %}mrgr: a team of AI coding agents you run from a chat{% endif %}{% endblock %}
+{% block head %}
+{% if not is_about %}
+{# The form used to be on this page: old links to it go to its own page. #}
+<script>
+    if (location.hash === "#sign-in" || location.hash === "#sign-up") {
+        location.replace("/" + location.hash.slice(1));
+    }
+</script>
+{# Signed in from before the cookie existed: set it and load again, once per tab, for the proxy to serve the app. #}
+<script>
+    try {
+        if (localStorage.getItem("token") && localStorage.getItem("account") &&
+                !sessionStorage.getItem("mrgr_reloaded") && !/(^|; )mrgr_signed_in=1/.test(document.cookie)) {
+            sessionStorage.setItem("mrgr_reloaded", "1");
+            document.cookie = "mrgr_signed_in=1; Path=/; Max-Age=31536000; SameSite=Lax" +
+                (location.protocol === "https:" ? "; Secure" : "");
+            if (/(^|; )mrgr_signed_in=1/.test(document.cookie)) {
+                location.reload();
+            }
+        }
+    } catch (err) {}
+</script>
+{% endif %}
+<meta name="description" content="Build your own team of AI coding agents and lead it from a chat. They plan, code and test on your machine. In a managed project, every change waits for your review.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="mrgr: a team of AI coding agents you run from a chat">
+<meta property="og:description" content="Build your own team of AI coding agents and lead it from a chat.">
+{% if site_url and not is_about %}
+<link rel="canonical" href="{{ site_url }}/">
+<meta property="og:url" content="{{ site_url }}/">
+<meta property="og:image" content="{{ site_url }}{{ url_for('static', filename='img/og.jpg') }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="675">
+<meta name="twitter:card" content="summary_large_image">
+{% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='index.css') }}">
+{% endblock %}
+
+{# A picture with a closer cut for narrow screens. Width and height keep its place while it loads. #}
+{% macro shot(name, width, height, alt, narrow=None, lazy=True, class="") %}
+<figure class="shot {{ class }}">
+    <picture>
+        {% if narrow %}<source media="(max-width: 760px)" srcset="{{ url_for('static', filename='img/' + name + '-narrow.webp') }}" width="{{ narrow[0] }}" height="{{ narrow[1] }}">{% endif %}
+        <img src="{{ url_for('static', filename='img/' + name + '.webp') }}" width="{{ width }}" height="{{ height }}"{% if lazy %} loading="lazy"{% endif %} alt="{{ alt }}">
+    </picture>
+</figure>
+{% endmacro %}
+
+{% block content %}
+<section class="hero">
+    <div class="wrap">
+        <h1 class="hero__title">A team of AI coding agents you run from a chat</h1>
+        <p class="hero__text">Write to them like to colleagues. Set up roles, models and rules your way.</p>
+        <div class="hero__actions">
+            {% if is_about %}<a class="button button--large" href="/">Back to the app</a>
+            {% else %}<a class="button button--large" href="/sign-up">Try it</a>{% endif %}
+            <a class="button button--large button--plain" href="https://github.com/fluder/mrgr">
+                <svg class="button__icon" viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27s-1.36.09-2 .27c-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+                GitHub</a>
+        </div>
+        {{ shot("top", 2558, 1438, "The app: the team list, the chat with Lead with its plan and a preview, and a change waiting for review", narrow=(1416, 1224), lazy=False, class="hero__picture") }}
+    </div>
+</section>
+
+<section class="grid" id="features" aria-label="All features">
+    <ul class="wrap grid__list">
+        <li><a href="#team">Your team, your rules</a></li>
+        <li><a href="#chat">Chat with your team</a></li>
+        <li><a href="#board">A board they keep</a></li>
+        <li><a href="#review">Review before it lands</a></li>
+        <li><a href="#code">Code, terminals, live browser</a></li>
+        <li><a href="#deploy">Deploy to your servers</a></li>
+        <li><a href="#phone">On your phone</a></li>
+        <li><b>A sandbox per agent</b><span>Each agent runs in its own space, on by default.</span></li>
+        <li><b>A folder per task</b><span>In a managed project, no one steps on another's work.</span></li>
+        <li><b>Team memory</b><span>Read it, edit it, move it to another project.</span></li>
+        <li><b>Teams across projects</b><span>Linked teams write to each other.</span></li>
+        <li><b>Bring your own agent</b><span>Claude, Codex, Gemini CLI, OpenCode or any ACP agent.</span></li>
+        <li><b>Open source</b><span>AGPL-3.0-or-later. <a href="https://github.com/fluder/mrgr">Read the code</a></span></li>
+    </ul>
+</section>
+
+<section class="feature" id="team">
+    <div class="wrap feature__row">
+        <div class="feature__text">
+            <h2>Your team, your rules</h2>
+            <p>Pick who is on the team. Each member gets a job, an agent, a model and its own instructions.</p>
+        </div>
+        {{ shot("models", 2000, 800, "Team settings: each member with its own agent, model and effort", narrow=(1320, 518)) }}
+    </div>
+</section>
+
+<section class="feature feature--flip" id="chat">
+    <div class="wrap feature__row">
+        <div class="feature__text">
+            <h2>Chat with your team</h2>
+            <p>Write in the app or from Telegram. They plan, code, test and report back.</p>
+        </div>
+        {{ shot("chat", 1868, 520, "A wish written to the team, and the plan Lead answers with", narrow=(800, 948)) }}
+    </div>
+</section>
+
+<section class="feature" id="board">
+    <div class="wrap feature__row">
+        <div class="feature__text">
+            <h2>A board they keep</h2>
+            <p>The team makes its own tasks and stories, and you see who is doing what.</p>
+        </div>
+        {{ shot("board", 1550, 780, "The task board: a story with its three tasks, one delivered, one open and one closed", narrow=(1100, 780)) }}
+    </div>
+</section>
+
+<section class="feature feature--flip" id="review">
+    <div class="wrap feature__row">
+        <div class="feature__text">
+            <h2>Review before it lands</h2>
+            <p>In a managed project nothing lands without you. Send back one file or one change, with a line why.</p>
+        </div>
+        {{ shot("review", 1880, 1340, "A change waiting for review with its Submit review button, beside the diff", narrow=(1294, 1000)) }}
+    </div>
+</section>
+
+<section class="feature feature--wide" id="code">
+    <div class="wrap">
+        <div class="feature__text">
+            <h2>Code, terminals, live browser</h2>
+            <p>All in one place. You see what the agents see, and you can take over.</p>
+        </div>
+        <div class="feature__pair">
+            {{ shot("code", 1270, 714, "The code of a small game in the editor") }}
+            {{ shot("game", 2546, 1430, "The same game running in the live browser") }}
+        </div>
+    </div>
+</section>
+
+<section class="feature feature--flip" id="deploy">
+    <div class="wrap feature__row">
+        <div class="feature__text">
+            <h2>Deploy to your servers</h2>
+            <p>The team deploys to your own servers and checks status and logs. Keep your secrets in a vault.</p>
+        </div>
+        {{ shot("deploy", 1600, 1062, "A running service with its Deploy button and log", narrow=(1200, 1062)) }}
+    </div>
+</section>
+
+<section class="feature feature--phone" id="phone">
+    <div class="wrap feature__row">
+        <div class="feature__text">
+            <h2>All of it on your phone</h2>
+            <p>Install the app on iPhone or Android: chat, board and review, with push messages.</p>
+        </div>
+        {{ shot("phone", 780, 1688, "The app on a phone: the chat with Lead, a picture of the game and the bottom bar") }}
+    </div>
+</section>
+{% endblock %}

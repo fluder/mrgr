@@ -14,7 +14,7 @@ The same command is in the account menu (your avatar in the activity bar) under 
 
 ## 3. Start the agent container
 
-You need a Linux machine (or VPS) with Docker.
+You need a Linux machine (or VPS) with Docker, or a Mac with an Apple chip and Podman. With Podman, write `podman` in place of `docker` in the command. What is tried and what is not: [Which machines](agent-container.md#which-machines).
 
 ```bash
 docker run -d --name mrgr-agent --restart unless-stopped \

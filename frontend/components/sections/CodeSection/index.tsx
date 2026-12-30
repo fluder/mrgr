@@ -12,7 +12,7 @@ import { CodeSectionStore } from "./store";
 import type { LineDecoration } from "@/components/toolkit/MonacoEditor/store";
 
 const NO_DECORATIONS: LineDecoration[] = [];
-import type { EditorModifier, EditorContextMenuAction } from "@/components/toolkit/MonacoEditor";
+import type { EditorModifier } from "@/components/toolkit/MonacoEditor";
 import { appStore } from "@/app_store";
 import { t } from "@/i18n";
 import { mdToHtml } from "@/utils/markdown";
@@ -20,9 +20,6 @@ import { OverlaySelect } from "@/components/OverlaySelect";
 import { BranchSelect } from "@/components/BranchSelect";
 import { SearchPane } from "./c.SearchPane";
 import { FileContextMenuDialogs } from "./c.FileContextMenuDialogs";
-import { TechDebtDialog } from "@/components/TechDebtDialog";
-import { TechDebtPane } from "@/components/TechDebtPane";
-import { activeTechDebt } from "@/app_store/tech_debt";
 import { CodeSectionLayout } from "./c.CodeSectionLayout";
 import { PumlPreview } from "@/components/toolkit/PumlPreview";
 import { MdPreview } from "@/components/toolkit/MdPreview";
@@ -44,7 +41,8 @@ export const CodeSection = container((props: {
 
     const isDirty = store.isFileDirty(store.activeTabPath);
     const find = useFindWidgetBottom();
-    const floatClass = "code_section__float" + (find.bottom ? " code_section__float--find" : "");
+    const floatClass = "code_section__float" + (find.bottom ? " code_section__float--find" : "")
+        + (store.isMarkdown && !store.overlayActive ? " code_section__float--md" : "");
     const isSaving = store.activeTabPath ? store.savingPaths.has(store.activeTabPath) : false;
 
     const editorModifiers: EditorModifier[] = [
@@ -61,14 +59,6 @@ export const CodeSection = container((props: {
             onClick: () => store.setWordWrap(!store.wordWrap),
         },
     ];
-
-    const editorContextMenuActions: EditorContextMenuAction[] = store.canAddTechDebt ? [
-        {
-            id: "add-tech-debt",
-            label: t("tech_debt_add_title"),
-            run: (line: number) => { if (store.activeRelativePath) store.techDebtDialogStore.open(store.activeRelativePath, line); },
-        },
-    ] : [];
 
     const collapseRef = React.useRef<(() => void) | null>(null);
 
@@ -154,9 +144,6 @@ export const CodeSection = container((props: {
         });
     }, [store]);
 
-    // "Tech debt" picked in BranchSelect: the explorer lists tech debt instead of the file tree.
-    const techDebt = appStore.state.techDebtMode && !appStore.state.vaultMode ? activeTechDebt() : null;
-
     // Pane content shared between Split (desktop) and Accordion (mobile)
     const leftPane = (
         <div className="code_section__pane code_section__pane--sidebar">
@@ -166,13 +153,13 @@ export const CodeSection = container((props: {
                 <>
                     {!store.isMobile && (
                         <div className="code_section__pane_label">
-                            <BranchSelect enableTechDebt />
+                            <BranchSelect />
                             <CollapseAllButton title={t("code_collapse_tree")} onClick={handleExplorerCollapse} />
                         </div>
                     )}
                     {store.isMobile && store.isLandscape && (
                         <div className="branch_select_row">
-                            <BranchSelect enableTechDebt />
+                            <BranchSelect />
                         </div>
                     )}
                     {store.isMerging && (
@@ -180,48 +167,40 @@ export const CodeSection = container((props: {
                             ⚠ {t("code_merge_in_progress")}
                         </div>
                     )}
-                    {techDebt ? (
-                        <TechDebtPane
-                            techDebt={techDebt}
-                            onOpen={(file: string, line: number) => appStore.state.setActiveFilePath(file, line > 0 ? line : 1)}
-                            onEdit={item => store.techDebtDialogStore.openEdit(item)}
+                    {store.overlayActive && !appStore.state.vaultMode && (
+                        <Clickable onClick={() => appStore.overlay.reset()}>
+                            <div className="code_section__overlay_banner" role="status" title={t("overlay_banner_hint")}>
+                                {t(appStore.overlay.isWithdrawn ? "overlay_banner_withdrawn" : "overlay_banner").replace("{name}", appStore.overlay.name ?? "")}
+                            </div>
+                        </Clickable>
+                    )}
+                    {appStore.state.vaultMode ? (
+                        <VaultBrowser
+                            activePath={store.activeTabPath}
+                            onOpen={(path, isDir) => { if (!isDir) store.openFile(path); }}
+                            onContextMenu={handleFileContextMenu}
+                            onBackgroundContextMenu={handleBackgroundContextMenu}
+                            contextMenuTarget={store.contextMenuStore.openTarget}
+                            collapseRef={collapseRef}
                         />
-                    ) : (<>
-                        {store.overlayActive && !appStore.state.vaultMode && (
-                            <Clickable onClick={() => appStore.overlay.reset()}>
-                                <div className="code_section__overlay_banner" role="status" title={t("overlay_banner_hint")}>
-                                    {t(appStore.overlay.isWithdrawn ? "overlay_banner_withdrawn" : "overlay_banner").replace("{name}", appStore.overlay.name ?? "")}
-                                </div>
-                            </Clickable>
-                        )}
-                        {appStore.state.vaultMode ? (
-                            <VaultBrowser
+                    ) : (
+                        <div className="code_section__browser_wrap">
+                            <FileBrowser
+                                key="code"
+                                overlayAware
+                                mode="tree"
+                                clickMode="single"
+                                rootPath={store.fileBrowserRootPath}
+                                sandbox={appStore.agent.session.container?.sandbox ?? null}
                                 activePath={store.activeTabPath}
-                                onOpen={(path, isDir) => { if (!isDir) store.openFile(path); }}
+                                onOpen={(path: string, isDir: boolean) => { if (!isDir) store.openFile(path); }}
                                 onContextMenu={handleFileContextMenu}
                                 onBackgroundContextMenu={handleBackgroundContextMenu}
                                 contextMenuTarget={store.contextMenuStore.openTarget}
                                 collapseRef={collapseRef}
                             />
-                        ) : (
-                            <div className="code_section__browser_wrap">
-                                <FileBrowser
-                                    key="code"
-                                    overlayAware
-                                    mode="tree"
-                                    clickMode="single"
-                                    rootPath={store.fileBrowserRootPath}
-                                    sandbox={appStore.agent.session.container?.sandbox ?? null}
-                                    activePath={store.activeTabPath}
-                                    onOpen={(path: string, isDir: boolean) => { if (!isDir) store.openFile(path); }}
-                                    onContextMenu={handleFileContextMenu}
-                                    onBackgroundContextMenu={handleBackgroundContextMenu}
-                                    contextMenuTarget={store.contextMenuStore.openTarget}
-                                    collapseRef={collapseRef}
-                                />
-                            </div>
-                        )}
-                    </>)}
+                        </div>
+                    )}
                 </>
             )}
         </div>
@@ -242,7 +221,7 @@ export const CodeSection = container((props: {
                 onTabChange={(path: string) => store.setActiveTab(path)}
                 onTabClose={(path: string) => store.closeTab(path)}
                 onTabCloseAll={() => store.closeAllTabs()}
-                onTabCloseOthers={(path) => { store.setActiveTab(path); store.closeAllTabsExceptActive(); }}
+                onTabCloseOthers={(path) => store.closeOtherTabs(path)}
                 onTabReorder={(from, to) => store.reorderTabs(from, to)}
             >
             {store.activeTabPath && (
@@ -326,7 +305,6 @@ export const CodeSection = container((props: {
                             decorationRanges={store.showDecorations && !store.overlayActive ? store.activeTabDecorations : NO_DECORATIONS}
                             wordWrap={store.wordWrap}
                             modifiers={editorModifiers}
-                            contextMenuActions={editorContextMenuActions}
                             onCtrlClickSymbol={(symbol, line, col) => {
                                 if (store.activeTabPath) store.goToDefinition(symbol, line, col, store.activeTabPath);
                             }}
@@ -346,6 +324,7 @@ export const CodeSection = container((props: {
                 {store.previewVisible && store.activeTabPath && store.isActiveContentReady && (
                     <MdPreview
                         html={mdToHtml(store.activeContent)}
+                        resolveImage={store.activeImageResolver}
                         fontSize={store.editorFontSize}
                         onFontSizeChange={store.setEditorFontSize}
                     />
@@ -355,6 +334,7 @@ export const CodeSection = container((props: {
                         <MilkdownEditor
                             key={store.activeTabPath}
                             value={store.fileContents.get(store.activeTabPath) ?? ""}
+                            resolveImage={store.activeImageResolver}
                             fontSize={store.editorFontSize}
                             onFontSizeChange={store.setEditorFontSize}
                             onChange={(v: string) => { if (store.activeTabPath) store.setFileContent(store.activeTabPath, v); }}
@@ -380,7 +360,6 @@ export const CodeSection = container((props: {
         <>
             <ContextMenu store={store.contextMenuStore} options={store.contextMenuStore.options ?? []} />
             <FileContextMenuDialogs store={store} />
-            <TechDebtDialog store={store.techDebtDialogStore} />
         </>
     );
 

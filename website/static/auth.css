@@ -1,0 +1,97 @@
+.auth {
+    /* the form has the page to itself: the footer stays below the fold line */
+    min-height: calc(100vh - 172px);
+    padding: 56px 20px;
+    color: var(--text);
+}
+
+.auth__inner {
+    max-width: 380px;
+    margin: 0 auto;
+}
+
+.auth h1 {
+    margin: 0;
+    color: var(--strong);
+    font-size: 34px;
+    text-align: center;
+}
+
+.auth__text {
+    margin: 10px 0 28px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.auth__modes {
+    display: flex;
+    justify-content: center;
+    gap: 32px;
+    margin-bottom: 32px;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.auth__modes a {
+    padding-bottom: 6px;
+    border-bottom: 3px solid transparent;
+    color: var(--muted);
+    text-decoration: none;
+}
+
+.auth__modes a.active {
+    border-color: var(--accent);
+    color: var(--strong);
+}
+
+.auth__form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.auth__form label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--text);
+    font-size: 14px;
+}
+
+.auth__form input {
+    height: 48px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    color: #fff;
+    font: inherit;
+    font-size: 16px;
+}
+
+.auth__form input:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.auth__form button {
+    margin-top: 14px;
+}
+
+.auth__form button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.auth__error {
+    min-height: 20px;
+    color: #f48771;
+    font-size: 14px;
+    text-align: center;
+}
+
+@media (max-width: 860px) {
+    .auth {
+        min-height: calc(100vh - 160px);
+    }
+}

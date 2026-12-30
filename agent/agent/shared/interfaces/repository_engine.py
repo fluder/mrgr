@@ -130,10 +130,13 @@ class IRepositoryDescriptor(ABC):
     # -- remote ------------------------------------------------------------------------------
 
     @abstractmethod
-    async def push(self, remote: str = "origin") -> None: ...
+    async def push(self, remote: str = "origin") -> Optional[int]:
+        """Returns the number of commits that went out (None: not known)."""
 
     @abstractmethod
-    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> None: ...
+    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> Optional[int]:
+        """Returns the number of commits that came in, without the merge commit the pull
+        itself makes (None: not known)."""
 
     @abstractmethod
     async def set_identity(self, name: str, email: str) -> None:

@@ -1,4 +1,5 @@
 import React, { PropsWithChildren } from 'react';
+import { classNames } from './base';
 import { HTMLElementProps, IPaneConfigs } from './types';
 
 
@@ -13,7 +14,7 @@ export default function SplitPane({
         <div
             role={role}
             title={title}
-            className={"split__pane"}
+            className={classNames("split__pane", className)}
             style={style}
         >
             {children}

@@ -25,6 +25,7 @@ export interface SessionData {
     _entity_class_name: "Session";
     project: ProjectData | null;
     container: ManagedRepositorySessionData | PhysicalRepositoryData | SandboxContainerData | null;
+    task_history_lazy: boolean;
     root_sandbox: SandboxData;
     vault_sandbox: SandboxData;
     ssh_keys: SSHKeysCatalogData;
@@ -39,6 +40,7 @@ export class SessionStore {
     readonly _entity_class_name = "Session" as const;
     project: ProjectStore | null;
     container: ManagedRepositorySessionStore | PhysicalRepositoryStore | SandboxContainerStore | null;
+    task_history_lazy: boolean;
     root_sandbox: SandboxStore;
     vault_sandbox: SandboxStore;
     ssh_keys: SSHKeysCatalogStore;
@@ -55,6 +57,7 @@ export class SessionStore {
         this._chainPath = chainPath;
         this.project = wrapEntity(data.project, transport, [...chainPath, "project"]) ?? null;
         this.container = wrapEntity(data.container, transport, [...chainPath, "container"]) ?? null;
+        this.task_history_lazy = wrapEntity(data.task_history_lazy, transport, [...chainPath, "task_history_lazy"]);
         this.root_sandbox = wrapEntity(data.root_sandbox, transport, [...chainPath, "root_sandbox"]);
         this.vault_sandbox = wrapEntity(data.vault_sandbox, transport, [...chainPath, "vault_sandbox"]);
         this.ssh_keys = wrapEntity(data.ssh_keys, transport, [...chainPath, "ssh_keys"]);
@@ -66,6 +69,7 @@ export class SessionStore {
         makeObservable(this, {
             project: observable,
             container: observable,
+            task_history_lazy: observable,
             root_sandbox: observable,
             vault_sandbox: observable,
             ssh_keys: observable,
@@ -83,6 +87,10 @@ export class SessionStore {
 
     async reconcile(data: Record<string, any>): Promise<any> {
         return callRpc(this._transport, this._chainPath, "reconcile", [data], {});
+    }
+
+    async set_task_history_lazy(enabled?: boolean): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "set_task_history_lazy", [enabled], {});
     }
 
     async select_project(path: string): Promise<any> {

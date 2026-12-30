@@ -24,6 +24,8 @@
 .notifications__panel_header { border-bottom: 1px solid var(--color-border); }
 .notifications__panel_footer { border-top: 1px solid var(--color-border); justify-content: flex-end; }
 .notifications__link { background: none; border: none; color: var(--color-accent-hover); cursor: pointer; font-size: 0.75rem; padding: 0; }
+
+@media (hover: hover) and (pointer: fine) { .notifications__link:hover { text-decoration: underline; } }
 .notifications__list { overflow-y: auto; }
 .notifications__empty { padding: 1.25rem 0.75rem; color: var(--color-text-muted); font-size: 0.8125rem; text-align: center; }
 .notifications__item {
@@ -36,6 +38,9 @@
 .notifications__item:not(.unread) { opacity: 0.6; }
 .notifications__item.unread { background-color: var(--color-bg-3); }
 @media (pointer: fine) { .notifications__item:hover { background-color: var(--color-bg-3); opacity: 1; } }
+
+/* An unread row has that tint already: one step further, as the panel's neighbours do. */
+@media (hover: hover) and (pointer: fine) { .notifications__item.unread:hover { background-color: var(--color-border); } }
 .notifications__icon {
     flex: none; width: 1.25rem; height: 1.25rem; border-radius: 50%; font-size: 0.75rem; font-weight: 700;
     display: flex; align-items: center; justify-content: center; color: var(--color-on-accent); background-color: var(--color-success);

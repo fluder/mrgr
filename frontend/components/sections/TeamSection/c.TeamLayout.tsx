@@ -26,7 +26,7 @@ export const TeamLayout = observer(function TeamLayout(props: { store: TeamSecti
     return (
         <WithReviewStore name="review">
             {review => {
-                const branchSelect = <BranchSelect enableTechDebt />;
+                const branchSelect = <BranchSelect />;
                 const changes = <TeamChanges store={review} task={task?.id} worktree={task ? task.worktree || "" : undefined} />;
                 const main = <div className="team_section__main">{children}</div>;
                 const vaultMode = appStore.state.vaultMode;

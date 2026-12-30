@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 class Session(ObservableRoot):
     project: Optional[Project] = None
     container: Optional[IProjectContainer] = None
+    # Opt-in of this browser session: project snapshots and live task changes send task stubs
+    # (no history) with summary fields; history comes page by page from ProjectTeam.task_history().
+    task_history_lazy: bool = False
     root_sandbox: Sandbox
     # Vault file browser of this UI session; routes to the selected project's vaults.
     vault_sandbox: Sandbox
@@ -64,6 +67,7 @@ class Session(ObservableRoot):
 
     @ui_exposed
     async def reconcile(self, data: dict[str, Any]) -> None:
+        self.task_history_lazy = bool(data.get("task_history_lazy", False))
         project_data = data.get("project") or {}
         managed_repo_url = project_data.get("managed_repo_url")
         path = project_data.get("path")
@@ -74,6 +78,20 @@ class Session(ObservableRoot):
                 self.project = project
             except Exception:
                 logger.warning("Session reconciliation failed to select project", exc_info=True)
+
+    @ui_exposed
+    def set_task_history_lazy(self, enabled: bool = True) -> None:
+        """Opt this page session into lazy task histories (call before select_project; additive:
+        an older agent has no such method and the page falls back to the embedded history)."""
+        self.task_history_lazy = bool(enabled)
+
+    def _dump_field(self, field: str, value: Any) -> Any:
+        # Open-time /project replace op: for a lazy page skip task histories in the dump itself
+        # (never serialize them); project_lazy_ops adds the stubs. Non-lazy sessions are unchanged.
+        if field == "project" and self.task_history_lazy and value is not None:
+            return value.model_dump(mode="json",
+                                    exclude={"team": {"tasks": {"__all__": {"history"}}}})
+        return super()._dump_field(field, value)
 
     @ui_exposed
     async def select_project(self, path: str) -> IProjectContainer:

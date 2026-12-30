@@ -119,7 +119,8 @@ export class DashboardSectionStore {
 
     private async _finishUnattended(job: CloneJobStore) {
         const { status, error, repo_url: url } = job;
-        if (!(await job.claim())) return;
+        // Fails when another page took the job off the list first.
+        if (!(await job.claim().catch(() => false))) return;
         if (status === "done") {
             this.openingProjectId = "new";
             try {
@@ -252,6 +253,7 @@ export class DashboardSectionStore {
             } else {
                 // Make it first, so a refused name or a failed creation leaves no project behind.
                 // Safe to repeat: a repository that is already there is opened as it is.
+                await appStore.agent.useLazyTaskHistory();
                 await session.select_managed_project(url, null, true);
                 await appStore.project.create(name, "", url);
             }
@@ -296,6 +298,7 @@ export class DashboardSectionStore {
         try {
             // Import first (with the chosen key; a no-op when already imported), so a failed
             // clone leaves no project behind.
+            await appStore.agent.useLazyTaskHistory();
             await appStore.agent.session.select_managed_project(url, this.effectiveCloneKey || null, false, true);
             // Read now: opening the project below asks the agent again, which resets it.
             const container = appStore.agent.session.container;
@@ -309,9 +312,11 @@ export class DashboardSectionStore {
         } catch (e: any) {
             const job = this.job;
             if (job && job.status !== "cloning") {
-                const cancelled = job.status === "cancelled";
-                await job.claim();  // clears how it ended off the list
-                if (!cancelled) this._setError(e);
+                const { status } = job;
+                // Clears how it ended off the list; fails when another page took it first.
+                const taken = await job.claim().then(() => false, () => true);
+                // A failed clone is told here whoever took it.
+                if (status === "failed" || (status === "done" && !taken)) this._setError(e);
             } else {
                 this._setError(e);
             }

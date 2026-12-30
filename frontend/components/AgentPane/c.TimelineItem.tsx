@@ -124,6 +124,7 @@ const TimelineItemBody = observer(function TimelineItemBody(props: TimelineItemP
                 </div>
             ) : item.type === "user" && item.composed ? (<>
                 <ComposedPrompt item={item} isExpanded={props.isExpanded} toggle={() => props.toggleExpanded(index)} />
+                <AttachmentList items={item.attachments} />
                 <UserMrgrAdded item={item} />
             </>) : item.type === "user" ? (<>
                 {item.content && (

@@ -4,6 +4,7 @@ import { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
 import { CopyButton } from "@/components/toolkit/CopyButton";
 import { MrgrAdded, durationLabel, splitMrgrOutput, tokensLabel } from "./c.MrgrAdded";
 import { useItemOpen } from "./c.ItemOpen";
+import { useOpenAtHit } from "./search/hit";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -64,6 +65,7 @@ export const DefaultToolWidget: ToolWidgetComponent = observer(DefaultToolWidget
 
 function ToolOutput({ text, chars, openKey, durationMs }: { text: string; chars: number; openKey: string; durationMs?: number }) {
     const [open, toggleOpen] = useItemOpen(openKey);
+    useOpenAtHit(text, open, toggleOpen);
     const lines = text.split("\n");
     const isDiff = text.startsWith("--- ");
     return (
@@ -177,6 +179,7 @@ const BashWidget: ToolWidgetComponent = ({ item, index, isExpanded, toggleExpand
     const inp = item.tool_input as { description?: string } | undefined;
     const description = inp?.description;
     const isCollapsible = command.length > 120 || command.includes("\n");
+    useOpenAtHit(command, isExpanded || !isCollapsible, () => toggleExpanded(index));
 
     return (
         <div

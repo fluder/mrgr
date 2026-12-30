@@ -137,6 +137,16 @@
 /* Diff overview ruler — hide the faint background that Monaco injects via .vs/.vs-dark selectors */
 .monaco-diff-editor .diffOverview {
     background: transparent !important;
+    /* A finger drag scrolls the diff: without this the browser takes the gesture for panning and cancels it.
+       Matters where the touch overlay is absent (mouse as the primary pointer, plus a touchscreen). */
+    touch-action: none;
+}
+
+/* Diff overview ruler — paint the change marks above the scrollbar slider, whose colour can be solid.
+   The marks let the pointer through, so hover and drag still reach the slider. */
+.monaco-diff-editor .diffOverview canvas {
+    z-index: 11;  /* Monaco's .diffViewport slider is 10 */
+    pointer-events: none;
 }
 
 /* Git diff line decorations */

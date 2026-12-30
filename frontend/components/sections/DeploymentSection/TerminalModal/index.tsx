@@ -9,6 +9,7 @@ import { useKeyboardOverlap } from "@/components/toolkit/VirtualKeyboard/overlay
 import { isTouchDevice } from "@/utils/device";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import type { TerminalSessionStore } from "@/app_store/agent/TerminalSession.generated";
+import { createOutputHistory, decodeOutput, SCROLLBACK } from "./history";
 import "@xterm/xterm/css/xterm.css";
 import "./s.terminal_modal.css";
 
@@ -105,6 +106,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             fontFamily: '"JetBrains Mono", "Fira Code", Menlo, monospace',
             fontSize: appStore.settings.scaleFont(13),
             cursorBlink: true,
+            scrollback: SCROLLBACK,
         });
         const fitAddon = new FitAddon();
         term.loadAddon(fitAddon);
@@ -119,23 +121,37 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
         // ever emitted, and the newest (seq - seen) entries are the ones not yet written.
         let seenSeq = 0;
 
+        const history = createOutputHistory(
+            term,
+            before => sessionStore!.get_output_before(before),
+            value => { replaying = value; },
+        );
+
         const writeNew = () => {
             if (!sessionStore || !sized) return;
             const chunks = sessionStore.output_chunks;
-            if (sessionStore.output_seq < seenSeq) seenSeq = 0; // counter reset (agent restarted)
+            if (sessionStore.output_seq < seenSeq) { // counter reset (agent restarted)
+                seenSeq = 0;
+                history.clear();
+            }
             const fresh = Math.min(sessionStore.output_seq - seenSeq, chunks.length);
             seenSeq = sessionStore.output_seq;
+            const decoded: Uint8Array[] = [];
             for (let i = chunks.length - fresh; i < chunks.length; i++) {
                 const encoded = chunks[i];
                 if (!encoded) continue;
                 try {
-                    const binary = atob(encoded);
-                    const bytes = new Uint8Array(binary.length);
-                    for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-                    term.write(bytes);
+                    decoded.push(decodeOutput(encoded));
                 } catch {
                     // ignore decode errors
                 }
+            }
+            // output_end is the position right after the newest chunk.
+            const end: number | undefined = sessionStore.output_end;
+            let pos = end === undefined ? undefined : end - decoded.reduce((sum, b) => sum + b.length, 0);
+            for (const bytes of decoded) {
+                history.write(bytes, pos);
+                if (pos !== undefined) pos += bytes.length;
             }
         };
 
@@ -241,6 +257,7 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
                         term.scrollLines(lines);
                         scrollAccum -= lines;
                     }
+                    if (dy < 0) void history.loadOlder();
                     velSamples.push({ dy, t: performance.now() });
                     if (velSamples.length > 8) velSamples.shift();
                     e.preventDefault();
@@ -301,6 +318,11 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             };
         }
 
+        const onWheel = (e: WheelEvent) => {
+            if (e.deltaY < 0) void history.loadOlder();
+        };
+        cont.addEventListener("wheel", onWheel, { capture: true, passive: true });
+
         const ro = new ResizeObserver(() => {
             if (!disposed) fit();
         });
@@ -335,6 +357,8 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
             ro.disconnect();
             nativeKbdObserver?.disconnect();
             touchCleanup?.();
+            cont.removeEventListener("wheel", onWheel, { capture: true });
+            history.dispose();
             inputDispose.dispose();
             resizeDispose.dispose();
             disposeChunkReaction?.();

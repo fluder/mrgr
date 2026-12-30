@@ -40,6 +40,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    touch-action: none;
 }
 
 .react-split__sash--vertical {
@@ -95,5 +96,78 @@
     .react-split__sash--horizontal:hover .split-sash-content {
         height: 0.125rem;
         background: var(--color-accent);
+    }
+}
+
+/* Closed pane: no width, content kept as it was but not laid out or painted */
+
+.react-split--vertical > .split__pane.split__pane--closed {
+    padding-right: 0;
+}
+
+.split__keep {
+    width: 100%;
+    height: 100%;
+}
+
+.split__pane--closed > .split__keep {
+    width: var(--split-kept);
+    content-visibility: hidden;
+}
+
+.split__pane--closed:not(:last-child) > .split__keep {
+    width: calc(var(--split-kept) - 0.25rem);
+}
+
+/* Grip of a closed pane (vertical splits), inside the window */
+
+.react-split__sash--closed-start {
+    left: 0;
+}
+
+.react-split__sash--closed-end {
+    right: 0;
+}
+
+.react-split__sash--closed-start,
+.react-split__sash--closed-end {
+    width: 0.75rem !important;
+}
+
+.react-split__sash--closed-start::after,
+.react-split__sash--closed-end::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 1.5rem);
+    width: 0.25rem;
+    height: 3rem;
+    border-radius: 0.125rem;
+    background: var(--color-text-muted);
+}
+
+.react-split__sash--closed-start::after {
+    left: 0.125rem;
+}
+
+.react-split__sash--closed-end::after {
+    right: 0.125rem;
+}
+
+.react-split__sash--closed-start .split-sash-content,
+.react-split__sash--closed-end .split-sash-content {
+    visibility: hidden;
+}
+
+@media (pointer: fine) {
+    .react-split__sash--closed-start:hover::after,
+    .react-split__sash--closed-end:hover::after {
+        background: var(--color-accent);
+    }
+}
+
+@media (pointer: coarse) {
+    .react-split__sash--closed-start,
+    .react-split__sash--closed-end {
+        width: 1.5rem !important;
     }
 }

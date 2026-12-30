@@ -65,6 +65,21 @@
     gap: 0.6875rem;
 }
 
+@media (min-width: 769px) {
+    .dialog__box--fill-desktop {
+        width: 92vw;
+        max-width: 92vw;
+        height: 92dvh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .dialog__box--fill-desktop .dialog__body {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+}
+
 /* Same breakpoint as the app's phone layout switch */
 @media (max-width: 768px) {
     /* It does not move when the keyboard closes on the touch of a button, so that touch still reaches the button. */

@@ -11,7 +11,6 @@ from pydantic import Field, PrivateAttr
 
 from agent.infra.engines.sandbox.local.local import LocalSandboxEngine
 from agent.infra.engines.code_search import get_code_search_engine
-from agent.infra.engines.tech_debt import get_tech_debt_engine
 from agent.shared.interfaces.kv_storage_engine import IKVHold
 from agent.shared.interfaces.managed_repository_engine import IManagedRepositoryWorktreeDescriptor
 from agent.shared.types.repository import (
@@ -37,7 +36,6 @@ from .state import (DISCARDING, DROPPING, IDLE, LANDING, PROCESS, REMOVING, RETU
 
 from ...sandbox import Sandbox
 from ...code_search.code_search_context import CodeSearchContext
-from ...tech_debt.tech_debt_context import TechDebtContext
 from agent.infra.logging import status_log
 from agent.shared.exposure import cli_exposed
 
@@ -79,7 +77,6 @@ class ManagedRepositoryWorktree(Observable):
     conflicts: list[str] = Field(default_factory=list)
     commits: dict[str, ManagedRepositoryCommit] = Field(default_factory=dict)
     sandbox: Sandbox
-    tech_debt: TechDebtContext
     code_search: CodeSearchContext
 
     _desc: IManagedRepositoryWorktreeDescriptor = PrivateAttr()
@@ -100,7 +97,6 @@ class ManagedRepositoryWorktree(Observable):
         sandbox = Sandbox(engine=LocalSandboxEngine(ws.path), kind="container")
         super().__init__(
             branch=branch, name=name, path=ws.path, sandbox=sandbox,
-            tech_debt=TechDebtContext(get_tech_debt_engine(ws.path), sandbox),
             code_search=CodeSearchContext(get_code_search_engine(ws.path)),
         )
         status_log.track(self, "managed_worktree")
@@ -410,7 +406,7 @@ class ManagedRepositoryWorktree(Observable):
         await self._held_state.save()
 
     async def _set_handed_in_at(self, t: float) -> None:
-        """Save the time of its last hand-in (the Review orders the changesets by it).
+        """Save the time of its last hand-in (the Review orders the changesets of plain sessions by it).
 
         :param t: Unix seconds."""
         self.state.handed_in_at = t

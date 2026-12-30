@@ -18,6 +18,52 @@
     margin-bottom: 0;
 }
 
+/* In the waiting list: to the question in the chat. The margins keep the first line's height. */
+.question__show {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: -0.1rem -0.3125rem -0.1rem auto;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 0.25rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    user-select: none;
+}
+
+.question__show svg {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.question__text > .markdown {
+    min-width: 0;
+}
+
+@media (pointer: fine) {
+    .question__show:hover {
+        color: var(--color-text);
+        background-color: var(--color-bg-hover);
+    }
+}
+
+.question__show:active {
+    background-color: var(--color-bg-hover);
+}
+
+@media (pointer: coarse) {
+    .question__show {
+        width: 2.25rem;
+        height: 2.25rem;
+        margin: -0.35rem -0.5rem -0.6rem auto;
+    }
+}
+
 .question__dot {
     flex-shrink: 0;
     width: 0.4375rem;
@@ -101,9 +147,55 @@
     z-index: 20;
     display: flex;
     flex-direction: column;
-    max-height: calc(100% - var(--vkb-overlap, 0px));
+    max-height: calc(100% - var(--vkb-overlap, 0px) - var(--waiting-strip, 0px));
     background-color: var(--color-bg-2);
     border-bottom: 1px solid var(--color-border);
+}
+
+/* The open list is a layer over the chat: its own shade, and the shadow of our menus */
+.waiting--open {
+    --waiting-strip: 2.25rem;  /* chat text left in view under a long list */
+    background-color: var(--color-bg-3);
+    box-shadow: 0 4px 13px rgba(0, 0, 0, 0.3);
+}
+
+/* The header line and the buttons' edges, still seen on that shade */
+.waiting--open .waiting__list {
+    --color-border: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-bg-3));
+}
+
+/* Takes the presses outside the open list. The chat is raised over the page's panels for it, and stays
+   under the selection's Copy / Quote, the on-screen keyboard, dialogs and menus. */
+.waiting__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+}
+
+.waiting_host.waiting_host--open {
+    z-index: 999;
+}
+
+/* The chat's touch Copy / Quote is drawn beside the chat, not in it: it goes over the raised chat (equal z-index,
+   later in the pane). */
+.waiting_host--open ~ .selection_menu.selection_menu--chat {
+    z-index: 999;
+}
+
+/* The file tab bars, the pane sashes and the phone's bottom bar are raised higher than that: while the list is
+   open they go under the layer too, so a press on them only folds the list. */
+body.waiting_list_open :is(.tabs__bar, .react-split__sash) {
+    z-index: 998;
+}
+
+body.waiting_list_open .activity_bar {
+    z-index: auto;
+}
+
+/* The backdrop is inside the content's own stacking layer, and the phone's bottom bar is painted after the content
+   (its flex `order`): the content goes over what stands beside it. */
+body.waiting_list_open .app__content {
+    z-index: 1;
 }
 
 .waiting__line {
@@ -121,6 +213,17 @@
     color: var(--color-text);
     text-align: left;
     cursor: pointer;
+}
+
+/* in the dot's place while the question is read from the history */
+.waiting__loading {
+    flex-shrink: 0;
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-text-muted);
+    border-radius: 50%;
+    animation: virtual_list_spin 0.8s linear infinite;
 }
 
 .waiting__count {

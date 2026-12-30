@@ -319,9 +319,49 @@ class GitRepositoryDescriptor(IRepositoryDescriptor):
 
     # -- remote ------------------------------------------------------------------------------
 
-    async def push(self, remote: str = "origin") -> None:
+    async def count_commits(self, *revs: str) -> int:
+        """Number of commits the revisions reach (as `git rev-list` reads them, e.g. "a..b")."""
+        out, _ = await execute_git(self.path, "rev-list", "--count", *revs)
+        return int(out)
+
+    async def push(self, remote: str = "origin") -> Optional[int]:
+        outgoing = await self._count_outgoing(remote)
         await execute_git(self.path, "push", remote, "HEAD")
-    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> None:
+        return outgoing
+
+    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> Optional[int]:
+        head = await self._head_commit()
+        await self._pull(remote, allow_merge)
+        if head is None:
+            return None
+        try:
+            # Against what was fetched: neither own commits nor the merge commit are in it.
+            return await self.count_commits(f"{head}..FETCH_HEAD")
+        except RuntimeError as e:
+            logger.debug("count of the pull failed path=%s: %s", self.path, e)
+            return None
+
+    async def _head_commit(self) -> Optional[str]:
+        try:
+            out, _ = await execute_git(self.path, "rev-parse", "--verify", "HEAD")
+        except RuntimeError:
+            return None  # no commit yet
+        return out.strip()
+
+    async def _count_outgoing(self, remote: str) -> Optional[int]:
+        """The commits a push sends. None: not known, or a new branch without commits of its own
+        (it is still pushed, so not "nothing")."""
+        try:
+            tracked = f"refs/remotes/{remote}/{await self.current_branch()}"
+            known, _ = await execute_git(self.path, "for-each-ref", "--format=%(refname)", tracked)
+            if tracked in known.splitlines():
+                return await self.count_commits(f"{tracked}..HEAD")
+            return await self.count_commits("HEAD", "--not", f"--remotes={remote}") or None
+        except (RuntimeError, ValueError, pygit2.GitError) as e:
+            logger.debug("count of the push failed path=%s: %s", self.path, e)
+            return None
+
+    async def _pull(self, remote: str, allow_merge: bool) -> None:
         if not allow_merge:
             # --ff-only never merges: it fast-forwards or fails cleanly (no markers).
             try:

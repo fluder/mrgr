@@ -7,8 +7,11 @@ import { TextInput } from "@/components/toolkit/TextInput";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { TabList, TAB_ACTIVE_ATTR, TAB_REORDER_ATTR, TAB_STICKY_END_ATTR, TAB_STICKY_START_ATTR } from "@/components/toolkit/Tabs/c.TabList";
+import { ContextMenu } from "@/components/toolkit/ContextMenu";
+import { showTabMenu } from "@/components/toolkit/Tabs/showTabMenu";
 import { Split, SplitPane } from "@/components/toolkit/Split";
-import { AgentPaneStore, TEAM_LIST_MIN_PX } from "./store";
+import { TEAM_LIST_MIN_PX } from "@/utils/panes";
+import { AgentPaneStore } from "./store";
 import { forgetItemOpen } from "./c.ItemOpen";
 import { VirtualListHandle } from "@/components/toolkit/VirtualList";
 import { SelectionMenu } from "./c.SelectionMenu";
@@ -24,6 +27,8 @@ import { AttachButton, DraftChips, useFileDrop } from "./attachments";
 import { PromptEventStore } from "@/app_store/agent/PromptEvent.generated";
 import { appStore } from "@/app_store";
 import { ContextUsage } from "./c.ContextUsage";
+import { ChatSearchButton, ChatSearchFrame } from "./search/c.ChatSearch";
+import { isImeKey } from "@/utils/ime";
 import { ContextChips } from "./c.ContextChips";
 import { RowMenu } from "@/components/TeamSettings/c.RowMenu";
 import { t } from "@/i18n";
@@ -77,7 +82,6 @@ export const AgentPane = container((props: {
     const sendPrompt = () => {
         if (store.canSendPrompt && store.isConnected && store.activeTabId) lists.current.get(store.activeTabId)?.scrollToEnd();
         store.sendPrompt();
-        store.tools.release();
     };
 
     // A closed tab leaves no per-tab state behind (its saved place, the open state of its rows).
@@ -145,18 +149,40 @@ export const AgentPane = container((props: {
     }, []);
 
     // Narrow layout: the open team list lies over the pane, so "New session" takes the room beside it.
-    // It stays there after the list closes: a press on the button closes the list, which must not move it.
     const emptyShown = !memberTabActive && !store.activeTabId;
-    const besideList = useRef(false);
-    if (!emptyShown || !store.narrowLayout || !store.teamAvailable) besideList.current = false;
-    else if (store.teamListOpen) besideList.current = true;
+    const besideList = emptyShown && store.narrowLayout && store.teamAvailable && store.teamListOpen;
+
+    // Ctrl+F searches the chat on screen while the focus is in the pane (elsewhere it stays what it was); Esc closes.
+    const searchKeys = (e: React.KeyboardEvent) => {
+        const search = store.shownHistory?.search;
+        if (!search) return;
+        const find = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyF";
+        // A dialog over the page (a picture preview) keeps Esc: React hands its keys here from the portal too. Ctrl+F
+        // does nothing then: the browser's own find would take the first Esc from the dialog.
+        if (Array.from(document.querySelectorAll('[data-input-component="dialog"]')).some(d => d.getClientRects().length)) {
+            if (find) e.preventDefault();
+            return;
+        }
+        if (find) search.show();
+        else if (e.key === "Escape" && search.open && !isImeKey(e)) search.close();
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+    };
+
+    const showMemberTabMenu = (memberId: string, x: number, y: number) => showTabMenu(store.tabMenuStore, x, y, {
+        close: () => store.closeMemberTab(memberId),
+        closeOthers: () => store.closeMemberTabs(memberId),
+        closeAll: () => store.closeMemberTabs(null),
+    });
 
     const pane = (
-        <div className="agent_pane" {...(memberTabActive ? {} : swipeHandlers)}
+        <div className="agent_pane" tabIndex={-1} onKeyDown={searchKeys} {...(memberTabActive ? {} : swipeHandlers)}
              onPointerDownCapture={e => {
-                 store.closeTeamList();
-                 // A tap on a control of the pane may open something over the chat: the selection and its menu go first.
                  const target = e.target as Element;
+                 // "New session" closes the list on its click: closing on the press would move it from under the pointer.
+                 if (!target.closest(".agent_pane__empty_btn")) store.closeTeamList();
+                 // A tap on a control of the pane may open something over the chat: the selection and its menu go first.
                  if (e.pointerType === "touch" && !target.closest(".selection_menu")
                      && (!timelineStripRef.current?.contains(target) || target.closest(".waiting"))) {
                      document.getSelection()?.removeAllRanges();
@@ -170,6 +196,9 @@ export const AgentPane = container((props: {
                     swipeNav.current = false;  // the strip jumps with its pages, no slide
                     if (group === "member") store.reorderMemberTabs(from, to);
                     else store.reorderSessionTabs(from, to);
+                }}
+                onHoldRelease={(group, index, x, y) => {
+                    if (group === "member") showMemberTabMenu(store.memberTabs[index].member_id, x, y);
                 }}
             >
                 {store.teamAvailable && (
@@ -185,6 +214,7 @@ export const AgentPane = container((props: {
                         <div className={`agent_pane__tab agent_pane__tab--member${store.activeMemberId === m.member_id ? " agent_pane__tab--active" : ""}`}
                              data-testid={`member-tab-${m.name}`}
                              {...{ [TAB_REORDER_ATTR]: "member" }}
+                             onContextMenu={e => { e.preventDefault(); showMemberTabMenu(m.member_id, e.clientX, e.clientY); }}
                              {...(store.activeMemberId === m.member_id ? { [TAB_ACTIVE_ATTR]: "" } : {})}>
                             <MemberTabMark member={m} doerTask={store.runningDoerTask(m.member_id)} />
                             <span className="agent_pane__tab_label">{m.name}</span>
@@ -227,29 +257,31 @@ export const AgentPane = container((props: {
                     : <div className="agent_pane__empty">{t("team_member_gone")}</div>
             ) : store.activeTabId ? (
                 <>
-                    <div className="agent_pane__timeline_strip_outer" ref={timelineStripRef}>
-                        <div
-                            className="agent_pane__timeline_strip"
-                            data-animated={swipeNav.current || undefined}
-                            style={{ transform: `translateX(${-activeIdx * 100}%)` }}
-                        >
-                            {/* In the DOM by id, placed by CSS order: a moved node would lose its scroll place. */}
-                            {store.allTabs.map((tab, position) => ({ tab, position }))
-                                .sort((a, b) => a.tab.id.localeCompare(b.tab.id))
-                                .map(({ tab, position }) => (
-                                <SessionTimeline
-                                    key={tab.id}
-                                    position={position}
-                                    store={store}
-                                    tab={tab}
-                                    isActive={tab.id === store.activeTabId}
-                                    expanded={expandedItems.get(tab.id)}
-                                    toggleExpanded={toggleExpanded}
-                                    onList={keepList}
-                                />
-                            ))}
+                    <ChatSearchFrame history={store.shownHistory}>
+                        <div className="agent_pane__timeline_strip_outer" ref={timelineStripRef}>
+                            <div
+                                className="agent_pane__timeline_strip"
+                                data-animated={swipeNav.current || undefined}
+                                style={{ transform: `translateX(${-activeIdx * 100}%)` }}
+                            >
+                                {/* In the DOM by id, placed by CSS order: a moved node would lose its scroll place. */}
+                                {store.allTabs.map((tab, position) => ({ tab, position }))
+                                    .sort((a, b) => a.tab.id.localeCompare(b.tab.id))
+                                    .map(({ tab, position }) => (
+                                    <SessionTimeline
+                                        key={tab.id}
+                                        position={position}
+                                        store={store}
+                                        tab={tab}
+                                        isActive={tab.id === store.activeTabId}
+                                        expanded={expandedItems.get(tab.id)}
+                                        toggleExpanded={toggleExpanded}
+                                        onList={keepList}
+                                    />
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    </ChatSearchFrame>
                     <div className={`agent_pane__input_area${fileDrop.dragging ? " agent_pane__input_area--drop_target" : ""}`}
                          ref={inputAreaRef} {...fileDrop.handlers}>
                         <AgentTools store={store.tools} tab={store.activeTabId} />
@@ -272,6 +304,7 @@ export const AgentPane = container((props: {
                                 </Clickable>
                             )}
                             <ContextUsage session={store.activeSession} />
+                            <ChatSearchButton history={store.shownHistory} />
                             <RowMenu
                                 testId="agent-actions"
                                 items={[{ title: "■ " + t("agent_stop"), value: "stop", isDisabled: !store.isStreaming }]}
@@ -306,9 +339,9 @@ export const AgentPane = container((props: {
                     </div>
                 </>
             ) : (
-                <div className={`agent_pane__empty${besideList.current ? " agent_pane__empty--beside" : ""}`}
-                     style={besideList.current ? { paddingLeft: `calc(${store.overlayListWidth}px + 0.3125rem)` } : undefined}>
-                    <Clickable onClick={() => store.createClaudeSession()}>
+                <div className={`agent_pane__empty${besideList ? " agent_pane__empty--beside" : ""}`}
+                     style={besideList ? { paddingLeft: `calc(${store.overlayListWidth}px + 0.3125rem)` } : undefined}>
+                    <Clickable onClick={() => { store.closeTeamList(); store.createClaudeSession(); }}>
                         <button
                             className="agent_pane__empty_btn"
                             disabled={!store.canCreateSession}
@@ -342,13 +375,12 @@ export const AgentPane = container((props: {
         {teamSplit ? (
             <Split
                 split="vertical"
-                className={`agent_pane_layout__split${teamOpen ? "" : " agent_pane_layout__split--closed"}`}
-                allowResize={teamOpen}
+                className="agent_pane_layout__split"
                 sizes={[teamOpen ? store.teamListWidth : 0]}
-                onChange={(sizes: number[]) => { if (teamOpen) store.setTeamListWidth(sizes[0]); }}
+                onChange={(sizes: number[]) => store.dragTeamList(sizes[0])}
                 onDragEnd={() => store.commitTeamListWidth()}
             >
-                <SplitPane minSize={teamOpen ? TEAM_LIST_MIN_PX : 0} maxSize="50%"><TeamSidebar store={store} /></SplitPane>
+                <SplitPane minSize={TEAM_LIST_MIN_PX} maxSize="50%" collapsible><TeamSidebar store={store} /></SplitPane>
                 <SplitPane minSize={300}>{pane}</SplitPane>
             </Split>
         ) : (
@@ -359,6 +391,7 @@ export const AgentPane = container((props: {
         )}
         {store.teamDialogOpen && <ProjectTeamDialog store={store} />}
         {store.usageOpen && <TeamUsage store={store} />}
+        <ContextMenu store={store.tabMenuStore} />
         </div>
     );
 }, AgentPaneStore);

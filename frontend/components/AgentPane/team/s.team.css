@@ -25,6 +25,13 @@
     user-select: none;
 }
 
+@media (hover: hover) and (pointer: fine) {
+    /* The light tint: the header's own buttons still show their hover over it. */
+    .team_sidebar__header:hover {
+        background-color: var(--color-bg-hover);
+    }
+}
+
 .team_sidebar__title {
     flex: 1;
     font-size: 0.8125rem;
@@ -527,6 +534,12 @@
 .member_knowledge__written {
     font-size: 0.75rem;
     color: var(--color-text-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .member_knowledge__written summary:hover {
+        color: var(--color-text);
+    }
 }
 
 .member_knowledge__written ul {

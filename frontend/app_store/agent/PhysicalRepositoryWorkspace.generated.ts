@@ -8,7 +8,6 @@ import { AgentTransport, callRpc } from "@/app_store/rpc/rpc";
 import { registerEntity, wrapEntity } from "@/app_store/rpc/entity";
 import { RepositoryChangeData, RepositoryChangeStore } from "./RepositoryChange.generated";
 import { FileConflictsData, FileConflictsStore } from "./FileConflicts.generated";
-import { TechDebtContextData, TechDebtContextStore } from "./TechDebtContext.generated";
 import { CodeSearchContextData, CodeSearchContextStore } from "./CodeSearchContext.generated";
 
 export interface PhysicalRepositoryWorkspaceData {
@@ -25,7 +24,6 @@ export interface PhysicalRepositoryWorkspaceData {
     pending_stash_merge: boolean;
     stash_conflict: boolean;
     can_commit: boolean;
-    tech_debt: TechDebtContextData;
     code_search: CodeSearchContextData;
 }
 
@@ -40,7 +38,6 @@ export class PhysicalRepositoryWorkspaceStore {
     pending_stash_merge: boolean;
     stash_conflict: boolean;
     can_commit: boolean;
-    tech_debt: TechDebtContextStore;
     code_search: CodeSearchContextStore;
     private _transport: AgentTransport;
     private _chainPath: string[];
@@ -57,7 +54,6 @@ export class PhysicalRepositoryWorkspaceStore {
         this.pending_stash_merge = wrapEntity(data.pending_stash_merge, transport, [...chainPath, "pending_stash_merge"]);
         this.stash_conflict = wrapEntity(data.stash_conflict, transport, [...chainPath, "stash_conflict"]);
         this.can_commit = wrapEntity(data.can_commit, transport, [...chainPath, "can_commit"]);
-        this.tech_debt = wrapEntity(data.tech_debt, transport, [...chainPath, "tech_debt"]);
         this.code_search = wrapEntity(data.code_search, transport, [...chainPath, "code_search"]);
         makeObservable(this, {
             name: observable,
@@ -69,7 +65,6 @@ export class PhysicalRepositoryWorkspaceStore {
             pending_stash_merge: observable,
             stash_conflict: observable,
             can_commit: observable,
-            tech_debt: observable,
             code_search: observable,
         });
     }

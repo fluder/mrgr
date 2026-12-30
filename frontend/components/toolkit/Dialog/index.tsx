@@ -11,6 +11,8 @@ export function Dialog(props: {
     wide?: boolean;
     /** Phone width: the box fills almost the whole screen (a body child may then use the height). */
     fillOnPhone?: boolean;
+    /** Wider than the phone layout: the box has a fixed size of most of the window, whatever its content. */
+    fillOnDesktop?: boolean;
     /** Phone width: the box stands at the top instead of the centre, above the on-screen keyboard. */
     topOnPhone?: boolean;
     /** Render in the body, above the settings overlay (z-index 2000) and outside the pane it is opened from. */
@@ -33,7 +35,7 @@ export function Dialog(props: {
             ref={overlayRef}
             onMouseDown={e => { if (e.target === overlayRef.current) props.onClose(); }}
         >
-            <DialogBox focusStart={props.focusStart} fieldEnter className={`dialog__box${props.wide ? " dialog__box--wide" : ""}${props.fillOnPhone ? " dialog__box--fill-phone" : ""}`}>
+            <DialogBox focusStart={props.focusStart} fieldEnter className={`dialog__box${props.wide ? " dialog__box--wide" : ""}${props.fillOnPhone ? " dialog__box--fill-phone" : ""}${props.fillOnDesktop ? " dialog__box--fill-desktop" : ""}`}>
                 <div className="dialog__header">
                     <span className="dialog__title">{props.title}</span>
                     <button className="dialog__close" onClick={props.onClose}>✕</button>

@@ -2,6 +2,8 @@ import { reaction, runInAction } from "mobx";
 
 export type SettingsTab = "appearance" | "tabs" | "ssh-keys" | "agents" | "language-servers" | "sandbox" | "notifications" | "teams";
 import { initComponentStore, noop } from "@/utils/mobx";
+import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
+import { t } from "@/i18n";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 import { appStore } from "@/app_store";
 import { THEMES, LANGUAGES, Theme, Language } from "@/app_store/settings";
@@ -19,12 +21,24 @@ const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)"
 
 const MENU_PROJECT_LIMIT = 5;
 
+// The sections of the website's page: its anchors, named by its headings.
+const WEBSITE_SECTIONS = [
+    { anchor: "team", title: "website_team" },
+    { anchor: "chat", title: "website_chat" },
+    { anchor: "board", title: "website_board" },
+    { anchor: "review", title: "website_review" },
+    { anchor: "code", title: "website_code" },
+    { anchor: "deploy", title: "website_deploy" },
+    { anchor: "phone", title: "website_phone" },
+] as const;
+
 export class ActivityBarStore {
     section: Section = "code";
     onSectionChange: (s: Section) => any = noop;
     isAgentOpen: boolean = false;
     onAgentToggle: () => any = noop;
     isAccountMenuOpen: boolean = false;
+    websiteMenu = new ContextMenuStore();
     isSettingsModalOpen: boolean = false;
     settingsTab: SettingsTab = "appearance";
     teamSettingsId: string | null = null;   // Team settings dialog (replaces the Settings dialog while open)
@@ -57,7 +71,9 @@ export class ActivityBarStore {
     }
 
     get account(): Account | null {
-        return appStore.account.account;
+        // The server's copy where it has arrived: name and email can be changed outside of the app.
+        const account = appStore.account.account;
+        return (account && appStore.account.repository.get(account.id)?.value) || account;
     }
 
     get projects(): Project[] {
@@ -114,6 +130,22 @@ export class ActivityBarStore {
 
     closeAccountMenu() {
         this.isAccountMenuOpen = false;
+    }
+
+    // Empty where there is no website service: nothing of it is shown then.
+    get websiteSections(): { anchor: string; title: string }[] {
+        if (!(window as any).config?.website_enabled) return [];
+        return WEBSITE_SECTIONS.map(s => ({ anchor: s.anchor, title: t(s.title) }));
+    }
+
+    openWebsiteMenu(x: number, y: number) {
+        const options = this.websiteSections.map(s => ({ value: s.anchor, title: s.title }));
+        this.websiteMenu.show(x, y, options, anchor => this.openWebsiteSection(anchor));
+    }
+
+    openWebsiteSection(anchor: string) {
+        this.isAccountMenuOpen = false;
+        window.location.assign(`/about#${anchor}`);
     }
 
     closeProject() {

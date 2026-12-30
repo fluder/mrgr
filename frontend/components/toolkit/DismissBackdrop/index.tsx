@@ -10,6 +10,7 @@ import React, { useEffect, useRef, useState } from "react";
  *  - touch: dismiss at touch start (so a scroll/drag outside also closes the popup), keep the layer
  *    mounted until the touch ends, and cancel the touch end so no click is synthesized for the
  *    element underneath.
+ *    With `tapOnly` a touch dismisses like a mouse, by the click: a swipe is not a press outside.
  *  - Esc: dismiss while open. Handled in the document capture phase and swallowed, so the same
  *    Esc does not also close a dialog/search pane/editor widget underneath. Focus is never moved
  *    by the popup, so it stays where it was when the popup opened.
@@ -18,6 +19,7 @@ export function DismissBackdrop(props: {
     open: boolean;
     onDismiss: () => void;
     className: string;
+    tapOnly?: boolean;
 }) {
     const [touching, setTouching] = useState(false);
     const dismissRef = useRef(props.onDismiss);
@@ -52,9 +54,9 @@ export function DismissBackdrop(props: {
             className={props.className}
             onClick={props.onDismiss}
             onContextMenu={(e) => { e.preventDefault(); props.onDismiss(); }}
-            onTouchStart={() => { setTouching(true); props.onDismiss(); }}
-            onTouchEnd={endTouch}
-            onTouchCancel={endTouch}
+            onTouchStart={props.tapOnly ? undefined : () => { setTouching(true); props.onDismiss(); }}
+            onTouchEnd={props.tapOnly ? undefined : endTouch}
+            onTouchCancel={props.tapOnly ? undefined : endTouch}
         />
     );
 }

@@ -91,8 +91,10 @@
 }
 
 .waiting_host.waiting_host--pinned > .waiting {
-    top: 1.875rem;  /* the bar's height, its border included: its line is the one between them */
-    max-height: calc(100% - var(--vkb-overlap, 0px) - 1.875rem);
+    /* One pixel over the bar, the same line drawn again: no seam for the chat to show through at a fractional scale */
+    top: calc(1.875rem - 1px);
+    max-height: calc(100% - var(--vkb-overlap, 0px) - var(--waiting-strip, 0px) - 1.875rem + 1px);
+    border-top: 1px solid var(--color-border);
 }
 
 .pin_error__unpin {

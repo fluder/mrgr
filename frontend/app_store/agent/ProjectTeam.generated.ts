@@ -116,6 +116,14 @@ export class ProjectTeamStore {
         return callRpc(this._transport, this._chainPath, "older_items", [member_id, before, limit], {});
     }
 
+    async newer_items(member_id: any, after: any, limit?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "newer_items", [member_id, after, limit], {});
+    }
+
+    async find_text(member_id: any, text: any, session?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "find_text", [member_id, text, session], {});
+    }
+
     async messages_since(seq: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "messages_since", [seq], {});
     }
@@ -314,6 +322,10 @@ export class ProjectTeamStore {
 
     async task_restore(actor: any, task_id: any, commits?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "task_restore", [actor, task_id, commits], {});
+    }
+
+    async task_history(task_id: any, before?: any, limit?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "task_history", [task_id, before, limit], {});
     }
 
     async task_info(task: any): Promise<any> {

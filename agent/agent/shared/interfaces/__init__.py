@@ -5,7 +5,6 @@ from .repository_engine import IRepositoryDescriptor, IRepositoryEngine, Reposit
 from .repository_workspace import IRepositoryWorkspace
 from .sandbox import ISandbox, ISandboxSession
 from .sandbox_engine import ISandboxEngine
-from .tech_debt_engine import ITechDebtEngine
 from .code_search_engine import ICodeSearchEngine
 from .vault import IVault
 
@@ -23,7 +22,6 @@ __all__ = [
     "ISandbox",
     "ISandboxSession",
     "ISandboxEngine",
-    "ITechDebtEngine",
     "ICodeSearchEngine",
     "IVault",
     "OptionsChanged",

@@ -397,6 +397,14 @@ class ManagedRepository:
             if ws is not None:
                 ws._schedule_refresh_soon()
 
+    @classmethod
+    def update_review_times(cls, url: str) -> None:
+        """Read the times the Review orders by again, in the open workspaces of url (its team was loaded)."""
+        for repo in cls._instances.values():
+            if repo.url == url:
+                for workspace in repo._workspaces.values():
+                    workspace._update_review_times()
+
     async def register_member(self, branch: str, member_session_id: str) -> str:
         """A team member's folder (its talker's working directory), created: a plain folder, no
         task worktree in it. Returns its path."""

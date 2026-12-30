@@ -3,8 +3,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from api.deps import account_required_dep
-from api.exceptions import InvalidFieldsException, UnauthorizedException
-from api.schemas.account import RegisterRequestSchema, SignInRequestSchema, AuthResponseSchema, StreamKeySchema, AgentStateSchema
+from api.exceptions import InvalidFieldsException, NoInputEchoRoute, UnauthorizedException
+from api.schemas.account import (
+    AccountProfileSchema, AgentStateSchema, AuthResponseSchema, ChangeEmailRequestSchema, ChangeNameRequestSchema,
+    ChangePasswordRequestSchema, ConfirmEmailRequestSchema, RegisterRequestSchema, SignInRequestSchema, StreamKeySchema,
+)
 from api_interface.schemas.auth import TokenIdentitySchema
 from app.entities import Account
 from app.exceptions import Forbidden, InvalidFields
@@ -13,6 +16,7 @@ from deps import accounts_service_dep, login_service_dep
 from infra.connection_manager import ws_connection_manager
 
 router = APIRouter()
+settings_router = APIRouter(route_class=NoInputEchoRoute)
 
 
 @router.post("/account/register/", tags=["account"], response_model=AuthResponseSchema)
@@ -90,3 +94,68 @@ async def agent_state_endpoint(account: Account = Depends(account_required_dep))
     if ws_connection_manager.get_agent(account.id) is not None:
         return AgentStateSchema(state="connected")
     return AgentStateSchema(state="offline" if account.agent_ever_connected else "never")
+
+
+def _profile(account: Account) -> AccountProfileSchema:
+    return AccountProfileSchema(id=account.id, email=account.email, full_name=account.full_name,
+                                can_change_email=AccountsService.can_change_email())
+
+
+@settings_router.get("/account/profile/", tags=["account"], response_model=AccountProfileSchema)
+async def profile_endpoint(account: Account = Depends(account_required_dep)):
+    return _profile(account)
+
+
+@settings_router.post("/account/name/", tags=["account"], response_model=AccountProfileSchema)
+async def change_name_endpoint(
+    data: ChangeNameRequestSchema,
+    account: Account = Depends(account_required_dep),
+    accounts: AccountsService = Depends(accounts_service_dep),
+):
+    try:
+        await accounts.change_full_name(account, data.full_name)
+    except InvalidFields as e:
+        raise InvalidFieldsException(e.reasons, e.code)
+    return _profile(account)
+
+
+@settings_router.post("/account/password/", tags=["account"], status_code=204)
+async def change_password_endpoint(
+    data: ChangePasswordRequestSchema,
+    account: Account = Depends(account_required_dep),
+    accounts: AccountsService = Depends(accounts_service_dep),
+):
+    """Other sign-ins and the agent stay signed in. A wrong old password is a 422 of its field, not a 401: the
+    session is still good."""
+    try:
+        await accounts.change_password(account, data.old_password, data.new_password)
+    except InvalidFields as e:
+        raise InvalidFieldsException(e.reasons, e.code)
+
+
+@settings_router.post("/account/email/", tags=["account"], status_code=204)
+async def change_email_endpoint(
+    data: ChangeEmailRequestSchema,
+    account: Account = Depends(account_required_dep),
+    accounts: AccountsService = Depends(accounts_service_dep),
+):
+    """Sends a link to the new address; the email changes when it is confirmed. Says nothing about a taken address."""
+    try:
+        await accounts.request_email_change(account, data.password, data.new_email)
+    except InvalidFields as e:
+        raise InvalidFieldsException(e.reasons, e.code)
+
+
+@settings_router.post("/account/email/confirm/", tags=["account"], status_code=204)
+async def confirm_email_endpoint(
+    data: ConfirmEmailRequestSchema,
+    accounts: AccountsService = Depends(accounts_service_dep),
+):
+    """Called by the page of the link, signed in or not. Every sign-in stays."""
+    try:
+        await accounts.confirm_email_change(data.token)
+    except InvalidFields as e:
+        raise InvalidFieldsException(e.reasons, e.code)
+
+
+router.include_router(settings_router)

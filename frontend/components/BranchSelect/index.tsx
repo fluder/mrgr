@@ -17,7 +17,6 @@ import "./s.branch_select.css";
 
 export const BranchSelect = container((props: {
     store: BranchSelectStore,
-    enableTechDebt?: boolean,
 }) => {
     const store = props.store;
     const triggerWrapRef = useRef<HTMLDivElement>(null);
@@ -68,11 +67,9 @@ export const BranchSelect = container((props: {
 
     const displayLabel = store.vaultSelected
         ? t("review_vault")
-        : store.techDebtSelected
-            ? t("tech_debt_title")
-            : store.overlayName
-                ? `${store.currentBranch ?? t("review_no_branch")}:${store.overlayName}`
-                : (store.currentBranch ?? t("review_no_branch"));
+        : store.overlayName
+            ? `${store.currentBranch ?? t("review_no_branch")}:${store.overlayName}`
+            : (store.currentBranch ?? t("review_no_branch"));
 
     return (
         <div className="branch_select">
@@ -81,12 +78,12 @@ export const BranchSelect = container((props: {
             <div ref={triggerWrapRef} className="branch_select__trigger_wrap">
                 <div className={"branch_select__trigger" + (store.isLoadingChanges ? " branch_select__trigger--disabled" : "")} onClick={handleTriggerClick}>
                     <span className="branch_select__trigger_label">{displayLabel}</span>
-                    {!store.virtualSelected && store.ahead > 0 && (
+                    {!store.vaultSelected && store.ahead > 0 && (
                         <span className="branch_select__divergence" title={t("review_commits_ahead")}>
                             ↑{store.ahead}
                         </span>
                     )}
-                    {!store.virtualSelected && store.behind > 0 && (
+                    {!store.vaultSelected && store.behind > 0 && (
                         <span className="branch_select__divergence" title={t("review_commits_behind")}>
                             ↓{store.behind}
                         </span>
@@ -119,7 +116,7 @@ export const BranchSelect = container((props: {
                             </div>
                             <div className="branch_select__list">
                                 {store.filteredBranches.map(branch => {
-                                    const isCurrent = !store.virtualSelected && store.currentBranch === branch;
+                                    const isCurrent = !store.vaultSelected && store.currentBranch === branch;
                                     return (
                                         <React.Fragment key={branch}>
                                             <div
@@ -163,14 +160,6 @@ export const BranchSelect = container((props: {
                             >
                                 {t("review_vault")}
                             </div>
-                            {store.techDebtAvailable && (
-                                <div
-                                    className={`branch_select__option branch_select__option--vault${store.techDebtSelected ? " active" : ""}`}
-                                    onClick={store.selectTechDebt}
-                                >
-                                    {t("tech_debt_title")}
-                                </div>
-                            )}
                             <div className="branch_select__divider" />
                             <div
                                 className="branch_select__option branch_select__option--create"

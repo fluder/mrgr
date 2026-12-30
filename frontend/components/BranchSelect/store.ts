@@ -2,7 +2,6 @@ import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { PhysicalRepositoryStore, ManagedRepositorySessionStore } from "@/app_store/agent";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
-import { activeTechDebt } from "@/app_store/tech_debt";
 import { t } from "@/i18n";
 
 export class BranchSelectStore {
@@ -16,21 +15,12 @@ export class BranchSelectStore {
     confirmBranch: string | null = null;
     resetDialogOpen: boolean = false;
     actionsMenuStore = new ContextMenuStore();
-    // Offer the "Tech debt" virtual item (only the code section's explorer can show it).
-    enableTechDebt: boolean = false;
 
     constructor() {
         initComponentStore(this);
     }
 
     get vaultSelected(): boolean { return appStore.state.vaultMode; }
-
-    get techDebtAvailable(): boolean { return this.enableTechDebt && activeTechDebt() !== null; }
-
-    get techDebtSelected(): boolean { return this.techDebtAvailable && appStore.state.techDebtMode; }
-
-    /** A virtual item (vault / tech debt) is selected instead of a branch. */
-    get virtualSelected(): boolean { return this.vaultSelected || this.techDebtSelected; }
 
     /** Name of the overlay shown instead of the branch (delivery short name or change id), or null. */
     get overlayName(): string | null { return appStore.overlay.name; }
@@ -61,15 +51,15 @@ export class BranchSelectStore {
 
     selectOverlay(sessionId: string, changeId: string = "") {
         appStore.state.vaultMode = false;
-        appStore.state.techDebtMode = false;
         appStore.overlay.set(sessionId, changeId);
+        // Choosing a change set here is a pick of Agent changes in Review.
+        appStore.state.reviewModeRequest = "agent";
         this.closeDropdown();
     }
 
     selectBranch(branch: string) {
         this.closeDropdown();
         appStore.state.vaultMode = false;
-        appStore.state.techDebtMode = false;
         appStore.overlay.reset();
         if (branch === this.currentBranch) return;
         const c = this.container;
@@ -85,14 +75,6 @@ export class BranchSelectStore {
     selectVault() {
         appStore.overlay.reset();
         appStore.state.vaultMode = true;
-        appStore.state.techDebtMode = false;
-        this.closeDropdown();
-    }
-
-    selectTechDebt() {
-        appStore.overlay.reset();
-        appStore.state.techDebtMode = true;
-        appStore.state.vaultMode = false;
         this.closeDropdown();
     }
 

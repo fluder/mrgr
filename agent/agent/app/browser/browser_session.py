@@ -5,7 +5,7 @@ import logging
 import math
 import time
 import uuid
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from common import Observable
 from pydantic import Field, PrivateAttr
@@ -14,6 +14,9 @@ import agent.settings as settings
 from agent.infra.browser.session import DEFAULT_SIZE, BrowserSessionManager, browser_size
 from agent.infra.logging import status_log
 from agent.shared.exposure import ui_exposed, cli_exposed
+
+if TYPE_CHECKING:
+    from agent.app.session import Session
 
 logger = logging.getLogger(__name__)
 
@@ -82,9 +85,14 @@ class BrowserSession(Observable):
     # Who opened it: None = the user (UI); else the team member / agent session (`mrgr browser open`).
     owner: Optional[str] = None
     owner_session_id: Optional[str] = None
+    # UTC epoch seconds when its card appeared for that agent (set once), None without an agent owner.
+    card_shown_at: Optional[float] = None
 
     _manager: object = PrivateAttr(default=None)
     _injector: object = PrivateAttr(default=None)
+    # Keys and mouse buttons down per viewer (id of its Session): (injector method, keysym or button)
+    _held: dict[int, set[tuple[str, int]]] = PrivateAttr(default_factory=dict)
+    _ended: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
     _rtsp_base_url: str = PrivateAttr(default="")
     _whep_base_url: str = PrivateAttr(default="")
     _small_task: Optional[asyncio.Task] = PrivateAttr(default=None)
@@ -122,6 +130,7 @@ class BrowserSession(Observable):
             name=name,
             owner=owner,
             owner_session_id=owner_session_id,
+            card_shown_at=time.time() if owner_session_id else None,
         )
         status_log.track(self, "browser")
         self._manager = manager
@@ -341,8 +350,9 @@ class BrowserSession(Observable):
 
     @ui_exposed
     @cli_exposed
-    def mouse_button(self, button: int, pressed: bool) -> None:
+    def mouse_button(self, button: int, pressed: bool, session: Session = None) -> None:
         if self._injector is not None:
+            self._track_held(session, ("mouse_button", button), pressed)
             self._injector.mouse_button(button, pressed)
 
     @ui_exposed
@@ -353,8 +363,9 @@ class BrowserSession(Observable):
 
     @ui_exposed
     @cli_exposed
-    def key(self, keysym: int, pressed: bool) -> None:
+    def key(self, keysym: int, pressed: bool, session: Session = None) -> None:
         if self._injector is not None:
+            self._track_held(session, ("key", keysym), pressed)
             self._injector.key(keysym, pressed)
 
     @ui_exposed
@@ -595,6 +606,25 @@ class BrowserSession(Observable):
         await self.cancel_tasks()
         await self._manager.destroy(self.id)
 
+    def _track_held(self, session: Session | None, press: tuple[str, int], pressed: bool) -> None:
+        """Note what a viewer holds down, to let it go when its session ends. A call without a session
+        (`mrgr browser`: a connection per call) is not noted."""
+        if not pressed:
+            for held in self._held.values():
+                held.discard(press)
+        elif session is not None:
+            viewer = id(session)
+            if viewer not in self._held:
+                self._held[viewer] = set()
+                # Cancelled with the viewer's session; ends by itself with the browser.
+                session.create_task(self._ended.wait()).add_done_callback(lambda _: self._release_held(viewer))
+            self._held[viewer].add(press)
+
+    def _release_held(self, viewer: int) -> None:
+        for method, code in self._held.pop(viewer):
+            if not any((method, code) in held for held in self._held.values()):
+                getattr(self._injector, method)(code, False)
+
     async def _run(self, url: str) -> None:
         try:
             await self._manager.navigate(self.id, url)
@@ -613,6 +643,7 @@ class BrowserSession(Observable):
             self.whep_url = None
             if self._small_task is not None:
                 self._small_task.cancel()
+            self._ended.set()
             if self._injector is not None:
                 self._injector.close()
 

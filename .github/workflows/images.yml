@@ -116,10 +116,22 @@ jobs:
             # Trial: the image goes only into the docker of this machine.
             OUTPUT="type=docker,name=mrgr-agent:trial"
           fi
-          docker buildx build --builder agent --provenance=false \
-            --build-context "mrgr_lib:latest=oci-layout:///tmp/mrgr-lib@${LIB}" \
-            --output "$OUTPUT" --metadata-file /tmp/agent-image.json \
-            -f agent/Dockerfile agent
+          build() {
+            docker buildx build --builder agent --provenance=false \
+              --build-context "mrgr_lib:latest=oci-layout:///tmp/mrgr-lib@${LIB}" \
+              --output "$OUTPUT" --metadata-file /tmp/agent-image.json \
+              -f agent/Dockerfile "$@" agent
+          }
+          if [ "$PUBLISH" = true ]; then
+            # Layers are cached in the registry, one tag per processor, so a release only adds what
+            # changed. A missing or broken cache only means a full build.
+            CACHE="type=registry,ref=${IMAGE}-cache:${ARCH}"
+            build --cache-from "$CACHE" \
+              --cache-to "${CACHE},mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
+              || build --no-cache
+          else
+            build
+          fi
           if [ "$PUBLISH" = true ]; then
             DIGEST="$(jq -er '."containerimage.digest"' /tmp/agent-image.json)"
             mkdir -p /tmp/digest && echo "$DIGEST" > "/tmp/digest/${ARCH}"
@@ -129,7 +141,17 @@ jobs:
           fi
           docker buildx rm agent   # frees the disk for the check
 
-      # The two checks stop a release on arm64. On amd64 they only report (red step, green job).
+      # Stops a release on both processors. Read from the finished image: the build's own check may
+      # come from the cache.
+      - name: Check the bubblewrap version
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c '
+            v="$(dpkg-query -W -f="\${Version}" bubblewrap)" && echo "bubblewrap $v" \
+              && dpkg --compare-versions "$v" ge "0.12.0~"'
+
+      # The two checks below stop a release on arm64. On amd64 they only report (red step, green job).
       - name: Check the programs in the image
         continue-on-error: ${{ matrix.arch == 'amd64' }}
         env:

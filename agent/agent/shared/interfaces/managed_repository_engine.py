@@ -246,14 +246,16 @@ class IManagedRepositoryWorkspaceDescriptor(ABC):
         """
 
     @abstractmethod
-    async def push(self, remote: str = "origin") -> None:
+    async def push(self, remote: str = "origin") -> Optional[int]:
         """Export the branch's user commits. Raises MergeRequiredError when the remote has
-        commits not here (pull first): the remote is never rewritten."""
+        commits not here (pull first): the remote is never rewritten.
+        Returns the number of commits that went out (None: not known)."""
 
     @abstractmethod
-    async def pull(self, remote: str = "origin") -> None:
+    async def pull(self, remote: str = "origin") -> Optional[int]:
         """Fetch and move all local work (commits, index, working copy) on top of the remote.
-        Conflicts are left as marks, not errors."""
+        Conflicts are left as marks, not errors.
+        Returns the number of commits that came in (None: not known)."""
 
 
 class IManagedRepositoryWorktreeDescriptor(ABC):

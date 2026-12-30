@@ -31,6 +31,9 @@ class DeploymentContext(Observable):
     envs: dict[str, DeploymentEnvironment] = Field(default_factory=dict)
     processes: DeploymentProcessManager
     terminal_sessions: dict[str, TerminalSession] = Field(default_factory=dict)
+    # Agent-opened terminals closed by the user or an agent, kept 60 s so their card stays readable
+    # (not tabs, no typing, not counted as open terminals).
+    closed_terminal_sessions: dict[str, TerminalSession] = Field(default_factory=dict)
     browser_sessions: dict[str, BrowserSession] = Field(default_factory=dict)
     # One list for the project: emulators started by the user (UI) and by agents (mrgr android).
     android_sessions: dict[str, AndroidSession] = Field(default_factory=dict)
@@ -268,7 +271,8 @@ class DeploymentContext(Observable):
         session = TerminalSession(id=str(uuid.uuid4()), shell=name, rows=24, cols=220, name=name,
                                   cwd=info["cwd"], cmd=info["cmd"], env_id=env.id,
                                   owner=self._session_label(caller) if caller else None,
-                                  owner_member=self._session_member(caller) if caller else None)
+                                  owner_member=self._session_member(caller) if caller else None,
+                                  owner_session_id=caller)
         self.terminal_sessions[session.id] = session
         return session
 
@@ -394,6 +398,10 @@ class DeploymentContext(Observable):
             raise PermissionError(f"terminal {session_id} was opened by the user; agents can close only "
                                   "terminals opened by agents (`mrgr terminal list`, OWNER column)")
         terminal_session = self.terminal_sessions.pop(session_id)
+        if terminal_session.owner_session_id and terminal_session.card_visible:
+            terminal_session._on_card_hidden = lambda: self.closed_terminal_sessions.pop(session_id, None)
+            self.closed_terminal_sessions[session_id] = terminal_session
+        terminal_session._mark_ended()
         await terminal_session.cancel_tasks()
 
     @ui_exposed

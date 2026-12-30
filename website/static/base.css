@@ -1,0 +1,260 @@
+:root {
+    /* the app's Darcula theme: frontend/styles/base.css */
+    color-scheme: dark; /* dark scrollbars and form controls */
+    --bg: #232425;
+    --panel: #2f3032;
+    --raised: #393a3c;
+    --line: #414245;
+    --text: #bbbbbb;
+    --strong: #ffffff;
+    --muted: #808080;
+    --accent: #2f65ca;
+    --accent-hover: #4e80d9;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-padding-top: 72px;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+}
+
+h1, h2, p, figure, ul {
+    margin: 0;
+    padding: 0;
+}
+
+img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+a {
+    color: inherit;
+}
+
+.wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 32px;
+}
+
+.button {
+    display: inline-block;
+    padding: 0 16px;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 34px;
+    font-family: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.button:hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+}
+
+.button__icon {
+    margin: -3px 4px 0 0;
+    vertical-align: middle;
+}
+
+.button--large {
+    padding: 0 28px;
+    font-size: 17px;
+    line-height: 46px;
+}
+
+.button--plain, .button--plain:hover {
+    border-color: var(--line);
+    background: var(--panel);
+}
+
+.button--plain:hover {
+    background: var(--raised);
+}
+
+.header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--strong);
+}
+
+.header__inner {
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    max-width: 1240px;
+    height: 72px;
+    margin: 0 auto;
+    padding: 0 32px;
+}
+
+.header__logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: auto;
+    font-size: 24px;
+    font-weight: 800;
+    text-decoration: none;
+}
+
+.header__nav {
+    display: flex;
+    gap: 32px;
+}
+
+.header__nav a, .header__menu_list a, .footer a {
+    text-decoration: none;
+}
+
+.header__nav a:hover, .footer a:hover {
+    text-decoration: underline;
+}
+
+.header__menu {
+    display: none;
+}
+
+.footer {
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+}
+
+.footer__inner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 40px 32px;
+}
+
+.footer__logo {
+    margin-right: auto;
+    color: #fff;
+    font-weight: 800;
+}
+
+@media (max-width: 860px) {
+    html {
+        scroll-padding-top: 60px;
+    }
+
+    .wrap {
+        padding: 0 20px;
+    }
+
+    .header__inner {
+        gap: 8px;
+        height: 60px;
+        padding: 0 8px 0 16px;
+    }
+
+    .header__nav {
+        display: none;
+    }
+
+    .header__button {
+        padding: 0 14px;
+        font-size: 14px;
+        line-height: 36px;
+    }
+
+    .header__menu {
+        display: block;
+    }
+
+    .header__menu summary {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        list-style: none;
+        cursor: pointer;
+    }
+
+    .header__menu summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .header__menu summary span, .header__menu summary span::before, .header__menu summary span::after {
+        display: block;
+        width: 22px;
+        height: 2px;
+        background: #fff;
+    }
+
+    .header__menu summary span {
+        position: relative;
+    }
+
+    .header__menu summary span::before, .header__menu summary span::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: -7px;
+    }
+
+    .header__menu summary span::after {
+        top: 7px;
+    }
+
+    .header__menu[open] summary span {
+        background: transparent;
+    }
+
+    .header__menu[open] summary span::before {
+        top: 0;
+        transform: rotate(45deg);
+    }
+
+    .header__menu[open] summary span::after {
+        top: 0;
+        transform: rotate(-45deg);
+    }
+
+    .header__menu_list {
+        position: absolute;
+        top: 60px;
+        left: 0;
+        right: 0;
+        padding: 8px 20px 20px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+    }
+
+    .header__menu_list a {
+        display: block;
+        font-size: 22px;
+        font-weight: 600;
+        line-height: 56px;
+        border-top: 1px solid var(--line);
+    }
+}

@@ -15,6 +15,7 @@ import {
     sashVerticalClassName,
     assertsSize
 } from './base';
+import { PULL_OPEN_PX } from '@/utils/panes';
 import { IAxis, ISplitProps, IPaneConfigs, ICacheSizes } from './types';
 
 const renderSash = (active: boolean) => <SashContent active={active} type='vscode' />;
@@ -30,6 +31,7 @@ const Split = ({
     onChange = () => null,
     onDragStart = () => null,
     onDragEnd = () => null,
+    onNoRoom,
     ...others
 }: ISplitProps) => {
     const axis = useRef<IAxis>({ x: 0, y: 0 });
@@ -73,7 +75,12 @@ const Split = ({
         return limits;
     }), [children, wrapSize]);
 
-    const sizes = useMemo(function () {
+    const paneConfig = (i: number): IPaneConfigs => children[i].type === Pane ? children[i].props as IPaneConfigs : {};
+    const dragMin = (i: number) => paneConfig(i).dragMinSize ?? paneLimitSizes[i][0];
+    // Closed by its owner: the size given is 0, so no minimum applies.
+    const isClosed = (i: number) => !!paneConfig(i).collapsible && assertsSize(propSizes[i], wrapSize) === 0;
+
+    const fitted = useMemo(function () {
         let count = 0;
         let curSum = 0;
         const res = children.map((child, index) => {
@@ -83,7 +90,7 @@ const Split = ({
             // Skip when wrapSize is 0 (container not yet measured) to avoid bogus overflow.
             if (size !== Infinity && wrapSize > 0 && child.type === Pane) {
                 const { minSize } = child.props as IPaneConfigs;
-                if (minSize !== undefined) {
+                if (minSize !== undefined && !isClosed(index)) {
                     const minPx = assertsSize(minSize, wrapSize, 0);
                     if (size < minPx) size = minPx;
                 }
@@ -134,12 +141,14 @@ const Split = ({
             const result = res.map(size => {
                 return size === Infinity ? 0 : size - size * cacheNum;
             });
-            // Scaling down must not undo a minimum: the largest pane gives the difference.
+            // Scaling down must not undo a minimum: the largest other pane gives the difference.
+            // When the minimums do not all fit, the later pane keeps its own.
             result.forEach((size, i) => {
-                const missing = paneLimitSizes[i][0] - size;
+                const missing = (isClosed(i) ? 0 : paneLimitSizes[i][0]) - size;
                 if (missing <= 0) return;
                 result[i] += missing;
-                result[result.indexOf(Math.max(...result))] -= missing;
+                const others = result.map((other, j) => j === i ? -Infinity : other);
+                result[others.indexOf(Math.max(...others))] -= missing;
             });
             return result;
         }
@@ -152,7 +161,26 @@ const Split = ({
         }
 
         return res;
-    }, [...propSizes, children.length, wrapSize]);
+    }, [...propSizes, ...paneLimitSizes.map(limits => limits[0]), children.length, wrapSize]);
+
+    // A pinned collapsible pane takes what the other pane's minimum leaves, and closes under its own
+    // minimum. This is for display only, so it comes back when the container grows.
+    const sizes = useMemo(() => {
+        const i = children.findIndex((_, index) => paneConfig(index).collapsible && paneConfig(index).pinned);
+        if (i < 0 || children.length !== 2 || wrapSize <= 0) return fitted;
+        const j = 1 - i;
+        const wanted = assertsSize(propSizes[i], prevWrapSize.current || wrapSize);
+        let size = Math.min(wanted === Infinity ? fitted[i] : wanted, wrapSize - paneLimitSizes[j][0]);
+        if (isClosed(i) || size < paneLimitSizes[i][0]) size = 0;
+        const result = [...fitted];
+        result[i] = size;
+        result[j] = wrapSize - size;
+        return result;
+    }, [fitted]);
+
+    // The last open width of each pane: the content of a closed one keeps it.
+    const openSizes = useRef<number[]>([]);
+    sizes.forEach((size, i) => { if (size > 0 && wrapSize > 0) openSizes.current[i] = size; });
 
     useEffect(() => {
         prevWrapSize.current = wrapSize;
@@ -185,14 +213,36 @@ const Split = ({
         // The distance is measured from the drag start, so it is applied to the sizes of the drag start
         // (the sizes of the current render already include the previous moves).
         const startSizes = cacheSizes.current.sizes as number[];
-        const leftBorder = -Math.min(
-            startSizes[i] - paneLimitSizes[i][0],
+        const c = [i, i + 1].find(index => paneConfig(index).collapsible);
+        if (c !== undefined) {
+            const o = c === i ? i + 1 : i;
+            const [min, max] = paneLimitSizes[c];
+            const start = startSizes[c];
+            const pulled = start + (c === i ? distanceX : -distanceX);
+            const room = start + startSizes[o] - dragMin(o);
+            let size = 0;
+            if (pulled >= (start === 0 ? PULL_OPEN_PX : min)) {
+                size = Math.min(Math.max(pulled, min), Math.max(min, room), max);
+            }
+            // A press on the grip of a closed pane changes nothing.
+            if (size === 0 && sizes[c] === 0) return;
+            if (size > 0 && start === 0 && room < min) onNoRoom?.();
+            const next = [...startSizes];
+            next[c] = size;
+            next[o] = startSizes[c] + startSizes[o] - size;
+            onChange(next);
+            return;
+        }
+
+        // Never positive / negative: a pane already under its minimum is not moved by the limit.
+        const leftBorder = Math.min(0, -Math.min(
+            startSizes[i] - dragMin(i),
             paneLimitSizes[i + 1][1] - startSizes[i + 1]
-        );
-        const rightBorder = Math.min(
-            startSizes[i + 1] - paneLimitSizes[i + 1][0],
+        ));
+        const rightBorder = Math.max(0, Math.min(
+            startSizes[i + 1] - dragMin(i + 1),
             paneLimitSizes[i][1] - startSizes[i]
-        );
+        ));
 
         if (distanceX < leftBorder) {
             distanceX = leftBorder;
@@ -206,7 +256,7 @@ const Split = ({
         nextSizes[i + 1] -= distanceX;
 
         onChange(nextSizes);
-    }, [paneLimitSizes, onChange]);
+    }, [paneLimitSizes, onChange, onNoRoom, sizes]);
 
     // The sashes get handlers that never change, so a memoised Sash is not re-rendered by each Split
     // render; they call the handlers of the latest render.
@@ -238,21 +288,33 @@ const Split = ({
                 const isPane = childNode.type === Pane;
                 const paneProps = isPane ? childNode.props : {};
 
+                const collapsible = !!paneProps.collapsible;
+                const closed = collapsible && wrapSize > 0 && paneSizes[childIndex] === 0;
+                const kept = openSizes.current[childIndex];
+                const content = isPane ? paneProps.children : childNode;
+
                 return (
                     <Pane
                         key={childIndex}
-                        className={classNames(paneClassName, paneProps.className)}
+                        className={classNames(paneClassName, paneProps.className, closed && 'split__pane--closed')}
                         style={{
                             ...paneProps.style,
                             [sizeName]: paneSizes[childIndex],
                             [splitPos]: panePoses[childIndex]
                         }}
                     >
-                        {isPane ? paneProps.children : childNode}
+                        {collapsible ? (
+                            <div className="split__keep" style={{ "--split-kept": kept ? `${kept}px` : "100%" } as React.CSSProperties}>
+                                {content}
+                            </div>
+                        ) : content}
                     </Pane>
                 );
             })}
-            {sashPosSizes.slice(1, -1).map((posSize, index) => (
+            {sashPosSizes.slice(1, -1).map((posSize, index) => {
+                // The divider of a closed pane is its grip, kept inside the container.
+                const closedAt = [index, index + 1].find(i => paneConfig(i).collapsible && wrapSize > 0 && paneSizes[i] === 0);
+                return (
                 <Sash
                     key={index}
                     index={index}
@@ -260,18 +322,20 @@ const Split = ({
                         !allowResize && sashDisabledClassName,
                         split === 'vertical'
                             ? sashVerticalClassName
-                            : sashHorizontalClassName
+                            : sashHorizontalClassName,
+                        closedAt !== undefined && (closedAt === index ? 'react-split__sash--closed-start' : 'react-split__sash--closed-end')
                     )}
-                    style={{
+                    style={closedAt !== undefined ? {} : {
                         [sizeName]: resizerSize,
-                        [splitPos]: posSize- resizerSize / 2 - 6
+                        [splitPos]: (posSize as number) - resizerSize / 2 - 6
                     }}
                     render={renderSash}
                     onDragStart={sashHandlers.onDragStart}
                     onDragging={sashHandlers.onDragging}
                     onDragEnd={sashHandlers.onDragEnd}
                 />
-            ))}
+                );
+            })}
         </div>
     );
 };

@@ -77,6 +77,8 @@ export class StateStore {
     sectionRequest: { section: Section } | null = null;
     // Show this browser in Deploy (a card of the agent pane); taken by DeploymentSectionStore.
     browserRequest: { id: string } | null = null;
+    // A deploy, log read or terminal to show in Deploy.
+    deployToolRequest: { kind: "process" | "terminal"; id: string } | null = null;
     // Task open in the Team section (null = the board). Set from anywhere via showTeamTask().
     teamTaskId: string | null = null;
     teamChangesRequest: { task: string } | null = null;
@@ -99,8 +101,6 @@ export class StateStore {
     currentSection: Section = "code";
     mobileAccordionIndex: number = 0;
     vaultMode: boolean = false;
-    // Code section explorer shows the tech debt list instead of the file tree (BranchSelect's "Tech debt" item).
-    techDebtMode: boolean = false;
     // What this tab shows, reported to the backend as presence (notifications): the agent
     // session open in AgentPane and whether the agent pane is open (AppViewStore).
     activeAgentSessionId: string | null = null;
@@ -312,6 +312,13 @@ export class StateStore {
         this.activeAgentSessionId = id;
     }
 
+    // A section needs the agent pane's room.
+    agentCloseRequest: number = 0;
+
+    requestAgentClose() {
+        this.agentCloseRequest += 1;
+    }
+
     setAgentPaneOpen(open: boolean) {
         this.isAgentPaneOpen = open;
     }
@@ -371,6 +378,11 @@ export class StateStore {
 
     requestBrowser(id: string) {
         this.browserRequest = { id };
+        this.requestSection("deploy");
+    }
+
+    requestDeployTool(kind: "process" | "terminal", id: string) {
+        this.deployToolRequest = { kind, id };
         this.requestSection("deploy");
     }
 

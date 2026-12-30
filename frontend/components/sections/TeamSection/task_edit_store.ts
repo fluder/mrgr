@@ -6,6 +6,7 @@ import type { Node } from "@milkdown/kit/prose/model";
 import { MAX_FILE_BYTES, MAX_FILES, formatSize, uniqueName } from "@/components/AgentPane/attachments/files";
 import { uploadAttachment } from "@/components/AgentPane/attachments/api";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
+import { isTaskStub } from "./task_history_store";
 import type { AttachmentData } from "@/components/AgentPane/attachments/api";
 import { attachmentIdsIn, attachmentSrc, resolveAttachmentImage } from "@/components/AgentPane/attachments/store";
 
@@ -125,6 +126,7 @@ export interface DescriptionVersion {
 // Versions of the description, oldest first: the text given at creation, the first set and every edit
 // (all kept in the task's history). A description with no such entry is one version by the owner.
 export function descriptionVersions(task: TeamTaskData): DescriptionVersion[] {
+    if (isTaskStub(task)) return task.description_versions;
     const found = task.history
         .filter(h => h.event === "described" || h.event === "edited" || (h.event === "created" && !!h.text.trim()))
         .map((h, i) => ({ n: i + 1, at: h.at, who: h.actor, text: h.text, attachments: h.attachments ?? [] }));
@@ -146,9 +148,12 @@ export class TaskEditStore {
     // Tags being added (true) or removed (false) right now, by tag.
     tagSaves: Map<string, boolean> = new Map();
     tagError: string | null = null;
+    // The description texts the editor's content may replace: the one it was opened on, and after a
+    // save the one sent (with the one before it, until the task update arrives).
+    private _bases: string[] = [];
 
     constructor(private _team: ProjectTeamStore, readonly taskId: string) {
-        makeAutoObservable<TaskEditStore, "_team">(this, { _team: false, comment: false, description: false });
+        makeAutoObservable<TaskEditStore, "_team" | "_bases">(this, { _team: false, _bases: false, comment: false, description: false });
     }
 
     get task(): TeamTaskData | undefined {
@@ -174,7 +179,9 @@ export class TaskEditStore {
     }
 
     get edited(): boolean {
-        return !!this.task?.history.some(h => h.event === "edited");
+        const task = this.task;
+        if (!task) return false;
+        return isTaskStub(task) ? task.description_edited : task.history.some(h => h.event === "edited");
     }
 
     // The old version being read; null while the current text is shown (or the version is gone).
@@ -235,6 +242,7 @@ export class TaskEditStore {
         this.error = null;
         this.viewedVersion = null;
         this.description.reset(current);
+        this._bases = [current];
         this.editingDescription = true;
     }
 
@@ -247,11 +255,31 @@ export class TaskEditStore {
     async saveDescription() {
         if (!this.canSaveDescription) return;
         this.error = null;
+        // Changed by somebody else since: say so and keep the text; the next save replaces theirs.
+        const current = this.task?.description ?? "";
+        if (!this._bases.includes(current)) {
+            this._bases = [current];
+            this.error = t("team_task_description_conflict");
+            return;
+        }
         this.saving = true;
         try {
+            const sent = this.description.editor.snapshot();
+            if (sent) this.description.setText(sent.markdown);
+            const saved = this.description.text.trim();
             const { text, files } = this.description.payload;
             await this._team.ui_set_task_description(this.taskId, text, files);
-            runInAction(() => { this.editingDescription = false; this.description.reset(); });
+            runInAction(() => {
+                this._bases = [saved, current];
+                // Typed or added during the save: the editor stays, the next save takes it.
+                const now = this.description.editor.snapshot();
+                if (sent && now && (!now.doc.eq(sent.doc) || this.description.uploading)) {
+                    this.description.setText(now.markdown);
+                    return;
+                }
+                this.editingDescription = false;
+                this.description.reset();
+            });
         } catch (e: any) {
             runInAction(() => { this.error = e?.message ?? String(e); });
         } finally {

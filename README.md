@@ -4,7 +4,10 @@
 
 Make a team of agents that build and maintain your codebase. Message them in the app or from Telegram, the way you would message colleagues. They plan the work, write the code, test it and report back. Nothing reaches your branch until you have reviewed it.
 
-![Pizza demo film](docs/assets/pizza-film.gif)
+<p>
+  <img src="docs/assets/game-desktop.gif" width="520" align="top" alt="mrgr on desktop: one wish to the Lead, the team fixes a bug in a small game, adds a blue second player, you review, send one change back, land, and Devops deploys">
+  <img src="docs/assets/game-phone.gif" width="300" align="top" alt="the same story on a phone: board, bug, wish, review with a send-back, deploy, QA, two players">
+</p>
 
 **How it runs.** The app at [mrgr.io](https://mrgr.io) (or self hosted) is where you talk to the team and review their work. It is a web app (PWA) that installs from the browser on iPhone, Android and desktop, with push notifications. The work itself happens on your own machine, in a runner container that you start with Docker.
 
@@ -14,7 +17,7 @@ Make a team of agents that build and maintain your codebase. Message them in the
 
 - **Memory** for your rules, your preferences and what they learned, per member and project
 - **Task board** that shows who is doing what
-- **Managed repository** built on jj, so parallel agents do not step on each other’s changes
+- **Managed repository** built on [jj](docs/projects-and-review.md), so parallel agents do not step on each other’s changes
 - **Code review** where you approve, reject or comment before anything lands
 - **Deploys** to your environments, with status and logs to check their own work
 - **Live terminals and browsers** you can watch and take over
@@ -33,7 +36,7 @@ Make a team of agents that build and maintain your codebase. Message them in the
 
 ## Quickstart
 
-You need a Linux machine (or a VPS) with Docker.
+You need a Linux machine (or a VPS) with Docker, or a Mac with an Apple chip and Podman. What is tried and what is not: [Which machines](docs/agent-container.md#which-machines).
 
 1. Sign up at [mrgr.io](https://mrgr.io) and open **Account → Setup agent** to get your token.
 

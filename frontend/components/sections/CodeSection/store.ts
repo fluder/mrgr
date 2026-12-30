@@ -5,12 +5,12 @@ import { appStore } from "@/app_store";
 import { t } from "@/i18n";
 import { SandboxStore, SandboxSessionStore } from "@/app_store/agent";
 import { isImagePath, MAX_IMAGE_BYTES } from "@/components/toolkit/ImagePreview/store";
+import { imageResolver, type ImageResolver } from "@/components/toolkit/ImagePreview/project_image";
 import { activeCodeSearch } from "@/app_store/code_search";
 import { CodeLink } from "@/app_store/code_links";
 import { Tab, evictAndAddTab } from "@/components/toolkit/Tabs/store";
 import { RpcError } from "@/app_store/rpc_error";
 
-import { TechDebtDialogStore } from "@/components/TechDebtDialog/store";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { TOUCH_MEDIA_QUERY, isTouchDevice } from "@/utils/device";
 import { LineDecoration, MonacoEditorStore } from "@/components/toolkit/MonacoEditor/store";
@@ -84,7 +84,7 @@ export class CodeSectionStore {
 
     constructor() {
         initComponentStore(this, {
-            contextMenuStore: false, _recordedEditorStore: false, _blockedEditorStore: false, techDebtDialogStore: false,
+            contextMenuStore: false, _recordedEditorStore: false, _blockedEditorStore: false,
             _vaultSessionSource: false, _containerSessionSource: false,
         });
         this._tabsLoaded = false;
@@ -307,8 +307,7 @@ export class CodeSectionStore {
     savingPaths: Set<string> = new Set();
     // Numbers are pixels. Same default as the Review tab, which shares the saved width.
     get splitSizes(): (number | string)[] {
-        const s = appStore.account.sizes("ui_split_sizes");
-        return s && s.length > 0 ? s : ["340px", "auto"];
+        return appStore.account.listSplitSizes;
     }
     get mobileAccordionIndex() { return appStore.state.mobileAccordionIndex; }
     editModes: Set<string> = new Set();
@@ -350,7 +349,6 @@ export class CodeSectionStore {
     createFileError: string | null = null;
     // Shown in a dialog when a file operation (save, delete, create, download) fails.
     fileError: string | null = null;
-    techDebtDialogStore: TechDebtDialogStore = new TechDebtDialogStore();
     changedLineRanges: Map<string, LineDecoration[]> = new Map();
     pendingScrollToLine: number | null = null;
     mdPreviewActive: boolean = false;
@@ -382,9 +380,23 @@ export class CodeSectionStore {
     /** Reads the active image's bytes: the overlay's version, else through the sandbox session; null while there is no session. */
     get activeImageLoader(): (() => Promise<any> | null) | null {
         const path = this.activeTabPath;
-        if (path && this.overlayActive) return appStore.overlay.imageLoader(path, MAX_IMAGE_BYTES);
-        const session = path ? this._sessionForPath(path) : null;
-        if (!path || !session) return null;
+        return path ? this._imageLoader(path, path) : null;
+    }
+
+    /** Loads the project pictures named in the active file (markdown Preview and Edit). */
+    get activeImageResolver(): ImageResolver | undefined {
+        const file = this.activeTabPath;
+        if (!file) return undefined;
+        // Read here so that a new resolver (with an empty cache) follows a change of what is read from.
+        void [this.overlayActive, appStore.overlay.currentRev, this._sessionForPath(file)];
+        return imageResolver(file, path => this._imageLoader(path, file));
+    }
+
+    /** Reads `path` as the tab `tab` sees the files. */
+    private _imageLoader(path: string, tab: string): (() => Promise<any>) | null {
+        if (this.overlayActive) return appStore.overlay.imageLoader(path, MAX_IMAGE_BYTES);
+        const session = this._sessionForPath(tab);
+        if (!session) return null;
         return () => session.read_file(path, MAX_IMAGE_BYTES, true);
     }
 
@@ -424,13 +436,6 @@ export class CodeSectionStore {
         return this.changedLineRanges.get(path) ?? EMPTY_DECORATIONS;
     }
 
-    /** A project (non-vault) file is open and its container tracks tech debt. */
-    get canAddTechDebt(): boolean {
-        if (!this.activeTabPath) return false;
-        if (this.openTabs.find(t => t.path === this.activeTabPath)?.isVault) return false;
-        return this.techDebtDialogStore.isAvailable;
-    }
-
     get isMarkdown(): boolean {
         return this.activeTabPath ? getLanguage(this.activeTabPath) === "markdown" : false;
     }
@@ -447,10 +452,7 @@ export class CodeSectionStore {
     /** In the branch, the active file exists only in an overlay (added by a delivery, not landed). */
     get isActiveFileNotInBranch(): boolean {
         const path = this.activeTabPath;
-        // A missing file reads as empty content, so "empty and not the user's own new file" counts as missing.
-        if (!path || this.overlayActive || !appStore.overlay.isAddedInAnyOverlay(path)) return false;
-        if (appStore.git.changes?.some(e => e.path === path)) return false;
-        return (this.fileContents.get(path) ?? "") === "";
+        return !!path && appStore.overlay.isOnlyInOverlay(path, this.fileContents.get(path));
     }
 
     /** Content of the active file is there to show (or the file is gone in the overlay). */
@@ -600,7 +602,7 @@ export class CodeSectionStore {
     }
 
     setSplitSizes(sizes: number[]) {
-        appStore.account.setSizesDraft("ui_split_sizes", sizes);
+        appStore.account.setListSplitSizes(sizes);
     }
 
     get selectedProjectName() {
@@ -804,6 +806,15 @@ export class CodeSectionStore {
     closeAllTabsExceptActive() {
         if (!this.activeTabPath) return;
         this.openTabs = this.openTabs.filter(t => t.path === this.activeTabPath);
+        this._updateFileWatches();
+    }
+
+    // Only `path` stays and becomes the open tab. activeTabPath is set here: the context menu runs
+    // this as one action, so the activeFilePath reaction comes only after the tabs are filtered.
+    closeOtherTabs(path: string) {
+        this.openTabs = this.openTabs.filter(t => t.path === path);
+        this.activeTabPath = path;
+        this.setActiveTab(path);
         this._updateFileWatches();
     }
 

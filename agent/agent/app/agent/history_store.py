@@ -165,6 +165,24 @@ def prompts_before(root: str, session_id: str, seq: int) -> Iterator[dict]:
                 yield line
 
 
+def prompts_from(root: str, session_id: str, seq: int) -> Iterator[dict]:
+    """The prompt lines of the log with this seq or a higher one, oldest first."""
+    with open(log_path(root, session_id), "rb") as f:
+        f.seek(find_line(f, seq))
+        kept: Optional[dict] = None
+        for raw in f:
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if kept is not None and line["seq"] > kept["seq"]:  # appended twice: the newest one only
+                yield kept
+            if line["seq"] >= (kept["seq"] if kept is not None else seq):
+                kept = line
+        if kept is not None:
+            yield kept
+
+
 def _read_tail(path: str, enough: Callable[[list[dict]], bool]) -> tuple[list[dict], Optional[int]]:
     """Prompt lines from the end of the log (oldest first) until enough(lines) holds, and the
     seq of the very last line (None for an empty log). A torn last line (crash mid-append) is

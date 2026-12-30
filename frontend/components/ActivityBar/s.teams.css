@@ -223,6 +223,14 @@
     cursor: pointer;
 }
 
+@media (hover: hover) and (pointer: fine) {
+    /* Both kinds of text link in Team: underlined, like links in text. */
+    .teams_settings__link:not(:disabled):hover,
+    .teams_settings__crumb--link:hover {
+        text-decoration: underline;
+    }
+}
+
 .teams_settings__actions {
     display: flex;
     flex-wrap: wrap;

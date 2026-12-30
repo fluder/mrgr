@@ -106,7 +106,7 @@ class DeploymentService(Observable):
         self._check_agent(session_id)
         self._refuse_during_bootstrap()
         vault_data = await self._vault_data()  # before begin(): an error here must not leave a process that never ends
-        process = self._process_manager.begin(self._process_name("Deploy"))
+        process = self._process_manager.begin_owned(self._process_name("Deploy"), caller=session_id)
         self._attach_finish_callback(process, session_id)
         run = self._deploy_run("branch")
         lines = self._engine.stream_deploy([self.name], vault_data, env=self._env_name, phases=run)
@@ -277,7 +277,7 @@ class DeploymentService(Observable):
         engine = self._build_worktree_engine(path)
         vault_data = await self._vault_data(engine)
         name = self._process_name("Deploy") + worktree_process_suffix(session_id)
-        process = self._process_manager.begin(name)
+        process = self._process_manager.begin_owned(name, caller=session_id)
         self._attach_finish_callback(process, session_id)
         for note in notes or []:
             process.output_lines.append(note)

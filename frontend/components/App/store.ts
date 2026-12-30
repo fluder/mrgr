@@ -2,16 +2,14 @@ import { reaction, runInAction, when } from "mobx";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import type { Section } from "@/app_store/state";
+import { MAIN_MIN_PX, PHONE_QUERY } from "@/utils/panes";
 
-const MOBILE_QUERY = "(max-width: 768px)";
-// The narrowest agent pane at which the composer's row of controls still fits on one line.
-export const AGENT_PANE_MIN_PX = 340;
 
 export class AppViewStore {
     authMode: "sign-in" | "sign-up" = "sign-in";
     section: Section = "code";
     isAgentOpen: boolean = false;
-    isMobile: boolean = window.matchMedia(MOBILE_QUERY).matches;
+    isMobile: boolean = window.matchMedia(PHONE_QUERY).matches;
     isLandscape: boolean = window.matchMedia("(orientation: landscape)").matches;
 
     constructor() {
@@ -39,6 +37,11 @@ export class AppViewStore {
         );
 
         reaction(
+            () => appStore.state.agentCloseRequest,
+            () => { if (this.isAgentOpen) this.closeAgent(); },
+        );
+
+        reaction(
             () => appStore.state.sectionRequest,
             (req) => { if (req) this.setSection(req.section); }
         );
@@ -56,7 +59,7 @@ export class AppViewStore {
             }
         );
 
-        const mq = window.matchMedia(MOBILE_QUERY);
+        const mq = window.matchMedia(PHONE_QUERY);
         mq.addEventListener("change", (e) => {
             runInAction(() => { this.isMobile = e.matches; });
         });
@@ -73,8 +76,22 @@ export class AppViewStore {
         return s && s.length > 0 ? s : ["auto", "340px"];
     }
 
-    setAgentSizes(sizes: number[]) {
-        appStore.account.setSizesDraft("ui_agent_sizes", sizes);
+    // The narrowest the sections are fitted to beside the agent pane: it wins over a saved agent width,
+    // so a shrinking window narrows the agent pane before the list. A divider dragged further than that
+    // saved narrower sections, and those are kept: the list gave way. In a window too narrow for both,
+    // the agent pane keeps its minimum.
+    get sectionsMinPx(): number {
+        if (this.section === "deploy" || appStore.account.isListClosed) return MAIN_MIN_PX;
+        const dragged = appStore.account.sizes("ui_agent_sizes")?.[0] ?? Infinity;
+        return Math.min(appStore.account.listWidth + MAIN_MIN_PX, Math.max(MAIN_MIN_PX, dragged));
+    }
+
+    // From the divider: width 0 is the closed pane, the same state as the Agent button off.
+    dragAgentSizes(sizes: number[]) {
+        const open = sizes[1] > 0;
+        if (open !== this.isAgentOpen) this.toggleAgent();
+        if (open) appStore.account.setSizesDraft("ui_agent_sizes", sizes);
+        else appStore.account.dropSizesDraft("ui_agent_sizes");
     }
 
     setAuthMode(mode: "sign-in" | "sign-up") {

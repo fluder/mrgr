@@ -136,6 +136,14 @@ export class AgentSessionStore {
         return callRpc(this._transport, this._chainPath, "older_items", [before, limit], {});
     }
 
+    async newer_items(after: number, limit?: number): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "newer_items", [after, limit], {});
+    }
+
+    async find_text(text: string, session?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "find_text", [text, session], {});
+    }
+
     async restore_history(history: PromptData[], done_count: number, saved: number): Promise<any> {
         return callRpc(this._transport, this._chainPath, "restore_history", [history, done_count, saved], {});
     }

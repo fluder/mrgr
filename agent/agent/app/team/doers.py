@@ -382,19 +382,17 @@ class DoerOps:
 
     def _doer_files(self, item: QueueItem, folder: str) -> list[dict]:
         """Read-only copies of the item's files in the doer's task folder, `inbox/<item-id>/`
-        (an `inbox/.gitignore` of `*` keeps them out of handed-in changes); template rows.
+        (never handed in: attachments deliver()); template rows.
         Blocking (file copies)."""
         if not item.files or not folder:
             return []
         from agent.app import attachments as attachments_store
         from agent.app.agent.agent_session import PromptFile
-        from .tasks import _ignore_inbox
-        if not _ignore_inbox(folder):
-            return []
         store, out = self._attachments(), []
+        names = attachments_store.inbox_names(item.files)
         for a in item.files:
             try:
-                path = store.deliver(a, folder, item.id)
+                path = store.deliver(a, folder, item.id, names[a.id])
             except (OSError, ValueError):
                 logger.warning("team: copying attachment %s for item %s failed", a.id, item.id, exc_info=True)
                 continue

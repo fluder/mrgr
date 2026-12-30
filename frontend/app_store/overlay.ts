@@ -75,8 +75,10 @@ export class OverlayStore {
     private goneListeners: ((files: GoneFile[]) => void)[] = [];
 
     /** Calls back with the files no delivery has any more (and whether the delivery added them). */
-    onFilesGone(listener: (files: GoneFile[]) => void): void {
+    onFilesGone(listener: (files: GoneFile[]) => void): () => void {
         this.goneListeners.push(listener);
+        const added = this.goneListeners[this.goneListeners.length - 1];  // MobX stores a wrapped function
+        return () => { this.goneListeners = this.goneListeners.filter(l => l !== added); };
     }
 
     /** Files of the handed-in deliveries by session; null: its changes are not loaded (unknown). */
@@ -163,6 +165,14 @@ export class OverlayStore {
     /** Some overlay adds the file (so the branch does not have it yet). */
     isAddedInAnyOverlay(path: string): boolean {
         return this.handedIn.some(c => c.files.some(f => f.path === path && f.entries[0]?.type === "added"));
+    }
+
+    /** Shown in the branch, the file exists only in an overlay (added by a delivery, not landed). */
+    isOnlyInOverlay(path: string, branchContent: string | undefined): boolean {
+        // A missing file reads as empty content, so "empty and not the user's own new file" counts as missing.
+        if (this.current || !this.isAddedInAnyOverlay(path)) return false;
+        if (this.app.git.changes?.some((e: { path: string }) => e.path === path)) return false;
+        return (branchContent ?? "") === "";
     }
 
     /** Name shown after the branch: the delivery short name or the short change id. */

@@ -123,6 +123,31 @@ class AuthResponseSchema(BaseModel):
     full_name: str
 
 
+class AccountProfileSchema(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    can_change_email: bool
+
+
+class ChangeNameRequestSchema(BaseModel):
+    full_name: str
+
+
+class ChangePasswordRequestSchema(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class ChangeEmailRequestSchema(BaseModel):
+    password: str
+    new_email: str
+
+
+class ConfirmEmailRequestSchema(BaseModel):
+    token: str
+
+
 class StreamKeySchema(BaseModel):
     account_id: str
     key: str

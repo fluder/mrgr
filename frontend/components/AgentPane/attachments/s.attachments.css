@@ -234,11 +234,45 @@
     cursor: move;
 }
 
+/* Boxes only for a tall image (below); otherwise the image is laid out by the stage itself. */
+.attachments__viewer_scroll,
+.attachments__viewer_sheet {
+    display: contents;
+}
+
+/* The shared preloader, over the stage only: the arrows and swipe stay usable. It dims a previous picture. */
+.attachments__viewer_stage .loading_overlay {
+    z-index: 1;  /* above the box of a desktop carousel, which is positioned too */
+    pointer-events: none;
+}
+
+/* Nothing to dim yet. */
+.attachments__viewer_stage:not(:has(img:not(.attachments__viewer_room))) .loading_overlay {
+    background: none;
+}
+
+/* Over the picture, so it takes no room and nothing moves when it goes. */
+.attachments__viewer_loading {
+    position: absolute;
+    bottom: 0.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text);
+    background-color: var(--color-bg-2);
+    border-radius: 1rem;
+    opacity: 0.85;
+    pointer-events: none;
+}
+
 .attachments__viewer_nav {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
-    z-index: 1;
+    z-index: 2;  /* above the preloader's dimming */
     width: 2.5rem;
     height: 2.5rem;
     padding: 0;
@@ -255,6 +289,27 @@
 .attachments__viewer_nav--prev { left: 0.5rem; }
 .attachments__viewer_nav--next { right: 0.5rem; }
 
+@media (min-width: 769px) {
+    .attachments__viewer_stage--fill {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    .attachments__viewer_stage--fill .attachments__viewer_img {
+        max-width: 100%;
+        max-height: 100%;
+    }
+
+    /* Several pictures: a lane at each side is the buttons' own; the picture, zoomed too, stays between them. */
+    .attachments__viewer_stage--lanes .attachments__viewer_scroll {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+}
+
 @media (max-width: 768px) {
     .attachments__viewer_stage--big {
         flex: 1 1 auto;
@@ -264,5 +319,57 @@
     .attachments__viewer_stage--big .attachments__viewer_img {
         max-width: 100%;
         max-height: 100%;
+    }
+}
+
+/* A tall picture, at every width: after the size rules above, which it overrides. */
+/* The buttons stay in place: only the box inside the stage scrolls. */
+.attachments__viewer_stage--tall .attachments__viewer_scroll {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* The browser scrolls with the finger; sideways is left to the viewer, for the swipe. */
+    touch-action: pan-y;
+}
+
+/* Zoomed, it is moved by the transform; the scroll position is kept. */
+.attachments__viewer_stage--tall.attachments__viewer_stage--zoomed .attachments__viewer_scroll {
+    overflow-y: hidden;
+    touch-action: none;
+}
+
+/* Auto margins centre a short image and keep the top of a long one reachable. */
+.attachments__viewer_stage--tall .attachments__viewer_sheet {
+    display: block;
+    flex-shrink: 0;
+    margin: auto;
+    max-width: 100%;
+}
+
+.attachments__viewer_stage--tall .attachments__viewer_img {
+    max-height: none;
+}
+
+@media (min-width: 769px) {
+    .attachments__viewer_stage--tall .attachments__viewer_scroll {
+        scrollbar-gutter: stable both-edges;
+    }
+
+    /* After the rules of a tall picture, whose box it narrows too. A button and its two gaps: 0.5 + 2.5 + 0.5rem. */
+    .attachments__viewer_stage--lanes .attachments__viewer_scroll {
+        inset: 0 3.5rem;
+    }
+}
+
+@media (max-width: 768px) {
+    /* A finger needs no scrollbar, and the picture gets the whole width. */
+    .attachments__viewer_stage--tall .attachments__viewer_scroll {
+        scrollbar-width: none;
     }
 }

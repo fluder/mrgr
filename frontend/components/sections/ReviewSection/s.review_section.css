@@ -288,10 +288,6 @@
     margin-top: 0.5rem;
 }
 
-.review_section__identity_input {
-    max-width: 17.5rem;
-}
-
 .review_section__commit_btn {
     align-self: flex-end;
     padding: 0.25rem 0.9375rem;
@@ -457,14 +453,6 @@
     min-width: 0;
 }
 
-.review_section__file_flag {
-    font-size: 0.6875rem;
-    color: var(--color-warning);
-    flex-shrink: 0;
-    padding: 0 0.125rem;
-    opacity: 0.75;
-}
-
 /* Own column at the end of the row: the path ellipsizes before the buttons. */
 .review_section__file_actions {
     display: flex;
@@ -587,6 +575,13 @@
     transition: background 0.1s, color 0.1s, border-color 0.1s;
 }
 
+/* Touch: left of the diff's 30px overview slider, so a finger on the slider reaches it. */
+@media (pointer: coarse) {
+    .review_section__context_btn {
+        right: 34px;
+    }
+}
+
 .review_section__context_btn--active {
     background: color-mix(in srgb, var(--color-accent) 20%, var(--color-bg-2));
     border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
@@ -702,6 +697,13 @@
     padding-left: 0.375rem;
 }
 
+@media (hover: hover) and (pointer: fine) {
+    /* The accordion's own header hover, which the tint above would cover. */
+    .review_section__mode_accordion .review_section__mode_header:hover {
+        background-color: var(--color-bg-3);
+    }
+}
+
 .accordion__section.active > .review_section__mode_header {
     border-left-color: var(--color-accent);
 }
@@ -752,7 +754,8 @@
 }
 
 /* The [n] is a label, not a control: a click on it is a click on the header. */
-.review_section__mode_header > .accordion__controls > .review_section__mode_count {
+.review_section__mode_header > .accordion__controls > .review_section__mode_count,
+.review_section__mode_header > .accordion__controls > .review_section__mode_count_slot {
     pointer-events: none;
 }
 
@@ -813,9 +816,21 @@
     height: 2rem;
 }
 
+/* Room for three digits around the pill: the header buttons beside it stay still when the number changes. */
+.review_section__mode_count_slot {
+    display: inline-flex;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    min-width: calc(3ch + 0.5rem);
+    letter-spacing: 0;
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+}
+
 .review_section__mode_count {
     display: inline-block;
     min-width: 0.875rem;
+    font-variant-numeric: tabular-nums;
     padding: 0 0.25rem;
     flex-shrink: 0;
     border-radius: 0.4375rem;
@@ -933,6 +948,13 @@
     padding: 0.25rem 0.5rem;
     min-width: 0;
     cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .review_section__agent_row:hover {
+        border-radius: 0.1875rem;
+        background-color: var(--color-bg-3);
+    }
 }
 
 .review_section__agent_title {
@@ -1159,7 +1181,7 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 3rem;
+    bottom: max(3rem, var(--vkb-overlap, 0px));
     z-index: 3;
     display: flex;
     flex-direction: column;
@@ -1176,6 +1198,45 @@
 
 .review_section__notices > .review_section__error_banner {
     background: color-mix(in srgb, var(--color-error) 10%, var(--color-bg-2));
+}
+
+/* The identity form wears the message look; its close mark stays at the top. */
+.review_section__identity_banner {
+    position: relative;
+}
+
+/* Only the title leaves room for the close mark: the fields and the button take the whole width. */
+.review_section__identity_banner .review_section__error_banner_title {
+    padding-right: 1.5rem;
+}
+
+.review_section__identity_banner .review_section__error_banner_dismiss {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.625rem;
+}
+
+.review_section__identity_banner .review_section__identity_input {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.review_section__identity_banner .review_section__commit_btn {
+    align-self: stretch;
+}
+
+/* A form to fill in is not cut to half of the pane: with a phone keyboard open the pane is short. */
+.review_section__notices:has(> .review_section__identity_banner) {
+    max-height: calc(100% - max(3rem, var(--vkb-overlap, 0px)));
+}
+
+/* Room after the end of the list, so its last rows can be scrolled out from under the notices. */
+.review_section__pane--sidebar > .review_section__file_list::after,
+.review_section__pane--sidebar .review_section__mode_accordion .accordion__section.active > .accordion__content::after {
+    content: "";
+    display: block;
+    flex-shrink: 0;
+    height: var(--notices-room, 0px);
 }
 
 /* Never let a wide row shift the sidebar (overflow:hidden still scrolls on focus/scrollIntoView). */
@@ -1198,10 +1259,13 @@
     opacity: 0.6;
 }
 
-.review_section__agent_badge--reworking {
+.review_section__agent_badge--reworking,
+.review_section__agent_badge--failed {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+    /* The same height with the word, the spinner alone or an icon alone. */
+    min-height: 1.125rem;
 }
 
 .review_section__agent_status--instructions { color: var(--color-warning); border-color: color-mix(in srgb, var(--color-warning) 40%, transparent); }
@@ -1212,6 +1276,42 @@
     padding-left: 0; /* last item of the header row, after the badges; the title button takes the free width */
     font-size: 0.6875rem;
     color: var(--color-text-muted, #888);
+}
+
+/* A narrow list: the name keeps at least its beginning, the state word gives way to its spinner or icon (word in the tooltip). */
+.review_section__agent_session {
+    container: review-set-head / inline-size;
+}
+
+.review_section__agent_session .review_section__agent_title {
+    min-width: 3.5rem;
+}
+
+.review_section__agent_session .review_section__agent_badge {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.review_section__agent_session .review_section__agent_badge--reworking,
+.review_section__agent_session .review_section__agent_badge--failed {
+    flex-shrink: 0;
+}
+
+.review_section__agent_badge .review_section__agent_badge_icon {
+    display: none;
+}
+
+@container review-set-head (max-width: 16rem) {
+    .review_section__agent_badge_word {
+        display: none;
+    }
+
+    .review_section__agent_badge .review_section__agent_badge_icon {
+        display: inline;
+    }
 }
 
 /* The delivery's loading spinner: in its header, at the right (no layout change when it appears). */
@@ -1368,6 +1468,12 @@
 .review_section__submit_do--land { background-color: var(--color-accent); }
 .review_section__submit_do--warn { background-color: var(--color-warning); }
 .review_section__submit_do--danger { background-color: var(--color-danger); }
+
+@media (hover: hover) and (pointer: fine) {
+    .review_section__submit_do--land:not(:disabled):hover { background-color: var(--color-accent-hover); }
+    .review_section__submit_do--warn:not(:disabled):hover { background-color: color-mix(in srgb, var(--color-warning) 85%, black); }
+    .review_section__submit_do--danger:not(:disabled):hover { background-color: color-mix(in srgb, var(--color-danger) 85%, black); }
+}
 .review_section__submit_do .review_section__file_action_spinner { border-color: var(--color-on-accent); border-top-color: transparent; }
 
 /* Task link at the right end of the first zone's label row (approved/unapproved/rejected) of the open change set;
@@ -1406,4 +1512,26 @@
 
 .review_section__task_link:hover .review_section__task_link_icon {
     opacity: 1;
+}
+
+.review_section__agent_badge--failed {
+    border: 0;
+    background: none;
+    color: var(--color-error);
+    cursor: pointer;
+}
+
+.review_section__agent_fx:disabled,
+.review_section__agent_tg_cell:disabled,
+.review_section__agent_link:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.review_section__failure_text {
+    max-height: 50vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0;
 }

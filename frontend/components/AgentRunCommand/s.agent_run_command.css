@@ -5,6 +5,10 @@
     flex-shrink: 0;
 }
 
+.agent_run_command__engines {
+    align-self: flex-start;
+}
+
 /* The copy button stands beside the command (or under it), so it never covers the text. */
 .agent_run_command__row {
     display: flex;
@@ -56,6 +60,60 @@
     max-width: 100%;
     text-indent: 0;
     vertical-align: top;
+}
+
+.agent_run_command__spare {
+    display: block;
+    visibility: hidden;
+    user-select: none;
+}
+
+.agent_run_command__check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: fit-content;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--color-text);
+    cursor: pointer;
+    user-select: none;
+}
+
+/* The box in the middle of the first text line. */
+.agent_run_command__check input {
+    flex-shrink: 0;
+    width: 0.8125rem;
+    height: 0.8125rem;
+    margin: 0.203125rem 0 0;
+    cursor: pointer;
+}
+
+@media (pointer: fine) {
+    .agent_run_command__check:hover {
+        color: var(--color-accent-hover);
+    }
+}
+
+/* Under the checkbox's text: the box, then the gap. */
+.agent_run_command__hints {
+    display: grid;
+    padding-left: 1.3125rem;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--color-text-muted);
+}
+
+.agent_run_command__security {
+    display: grid;
+}
+
+.agent_run_command__hint {
+    grid-area: 1 / 1;
+}
+
+.agent_run_command__hint--off {
+    visibility: hidden;
 }
 
 .agent_run_command__row > .copy_button:not(.copy_button--wide) {

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Confirm your email - mrgr{% endblock %}
+{% block head %}
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+<script src="{{ url_for('static', filename='account.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="account account--confirm" data-api="">
+    <h1>Confirm your email</h1>
+    <form class="account__form" data-form="confirm" method="post">
+        <button class="button button--large" type="submit" disabled>Confirm the new email</button>
+        <p class="account__answer" role="status"></p>
+        <noscript><p class="account__answer account__answer--error">This page needs JavaScript.</p></noscript>
+    </form>
+</div>
+{% endblock %}

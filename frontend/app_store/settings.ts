@@ -79,6 +79,9 @@ function storedUiScale(mobile: boolean): number {
 }
 
 const MOBILE_QUERY = "(max-width: 768px)";
+// Size of the 100% UI scale relative to plain 16px CSS; the phone default is 90% of the desktop one.
+const BASE_FACTOR_DESKTOP = 1.1;
+const BASE_FACTOR_MOBILE = 0.99;
 
 export class SettingsStore {
     root: any;
@@ -96,10 +99,10 @@ export class SettingsStore {
 
         autorun(() => setInertiaParams(this.touchInertia));
 
-        // UI scale as a factor in --ui-scale on <html>; the font size built on it comes with the size units.
+        // fontFactor goes to --ui-scale on <html>; the root font size (and so every rem) is built on it.
         autorun(() => {
             const scale = this.uiScale;
-            document.documentElement.style.setProperty("--ui-scale", String(scale / 100));
+            document.documentElement.style.setProperty("--ui-scale", String(this.fontFactor));
             // Remember only a loaded account's value (a draft preview is stored too; Cancel brings the saved one back).
             if (this.currentSettings) localStorage.setItem(SCALE_KEY(this.isMobile), String(scale));
         });
@@ -129,9 +132,9 @@ export class SettingsStore {
         return storedUiScale(this.isMobile);
     }
 
-    // Factor from a base font size in the account/code to real pixels: the default look (1.1) times the UI scale.
+    // Factor from a base font size in the account/code to real pixels: the device's default look times the UI scale.
     get fontFactor(): number {
-        return 1.1 * this.uiScale / 100;
+        return (this.isMobile ? BASE_FACTOR_MOBILE : BASE_FACTOR_DESKTOP) * this.uiScale / 100;
     }
 
     // Base font size (as stored, 100% scale) -> pixels for JS driven sizes (editors, terminal, logs).

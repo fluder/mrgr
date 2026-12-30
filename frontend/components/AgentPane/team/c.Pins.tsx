@@ -4,6 +4,7 @@ import { observer } from "mobx-react-lite";
 import { ProjectMemberStore } from "@/app_store/agent/ProjectMember.generated";
 import { TeamMessageData } from "@/app_store/agent/TeamMessage.generated";
 import { t } from "@/i18n";
+import { markdownPreviewText } from "@/utils/plain_text";
 import { AgentPaneStore } from "../store";
 import { PinBar, PinButton, PinError } from "../pins";
 import { MAX_PINS, shownPin } from "../pins/model";
@@ -34,7 +35,7 @@ export const MemberPins = observer(function MemberPins(props: { store: AgentPane
     const shown = shownPin(member.pins ?? [], store.pins.shownFrom(id));
     if (!shown) return null;
     return (
-        <PinBar loading={store.pins.seeking?.memberId === id} text={shown.pin.text} index={shown.index} total={member.pins.length}
+        <PinBar loading={store.pins.seeking?.memberId === id && !store.pins.seeking.context} text={markdownPreviewText(shown.pin.text, true) || shown.pin.text} index={shown.index} total={member.pins.length}
                 onPress={() => {
                     store.questions.closeList();  // it would cover the message
                     store.pins.press(id, shown.pin.id, shown.pin.n, shown.older?.n ?? null);

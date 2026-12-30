@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set is_sign_up = mode == "sign-up" %}
+{% block title %}{{ "Sign up" if is_sign_up else "Sign in" }} - mrgr{% endblock %}
+{% block head %}
+{# Signed in already: to the app, at the place the link names. Only if the cookie can be set, else "/" is not the app. #}
+<script>
+    try {
+        if (localStorage.getItem("token") && localStorage.getItem("account")) {
+            document.cookie = "mrgr_signed_in=1; Path=/; Max-Age=31536000; SameSite=Lax" +
+                (location.protocol === "https:" ? "; Secure" : "");
+            if (/(^|; )mrgr_signed_in=1/.test(document.cookie)) {
+                location.replace("/" + location.hash);
+            }
+        }
+    } catch (err) {}
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
+<script src="{{ url_for('static', filename='auth.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<section class="auth" data-api="" data-mode="{{ mode }}">
+    <div class="auth__inner">
+        <h1>{{ "Sign up" if is_sign_up else "Sign in" }}</h1>
+        <p class="auth__text">{{ "Create an account and set up your first team." if is_sign_up else "Welcome back." }}</p>
+        <nav class="auth__modes" aria-label="Sign in or sign up">
+            <a href="/sign-in"{% if not is_sign_up %} class="active" aria-current="page"{% endif %}>Sign in</a>
+            <a href="/sign-up"{% if is_sign_up %} class="active" aria-current="page"{% endif %}>Sign up</a>
+        </nav>
+        <form class="auth__form" method="post">
+            {% if is_sign_up %}
+            <label>Full name
+                <input type="text" name="full_name" autocomplete="name" required>
+            </label>
+            {% endif %}
+            <label>Email
+                <input type="email" name="email" autocomplete="email" required>
+            </label>
+            <label>Password
+                <input type="password" name="password" autocomplete="{{ 'new-password' if is_sign_up else 'current-password' }}" required>
+            </label>
+            <button class="button button--large" type="submit" disabled>{{ "Create account" if is_sign_up else "Sign in" }}</button>
+            <p class="auth__error" role="alert"></p>
+            <noscript><p class="auth__error">Sign in and sign up need JavaScript.</p></noscript>
+        </form>
+    </div>
+</section>
+{% endblock %}

@@ -11,13 +11,42 @@
     height: 1.75rem;
 }
 
-.agent_tools--slide {
-    animation: agent_tools_slide 150ms ease-out;
+/* The row opens and closes, a card widens and narrows. A closed row also takes back the gap of the input area
+   (0.4375rem), a gone card that of the strip (0.5rem). */
+.agent_tools--opening {
+    animation: agent_tools_open 150ms ease-out;
     overflow: hidden;
 }
 
-@keyframes agent_tools_slide {
-    from { height: 0; }
+.agent_tools--closing {
+    animation: agent_tools_close 150ms ease-out forwards;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+@keyframes agent_tools_open {
+    from { height: 0; margin-bottom: -0.4375rem; }
+}
+
+@keyframes agent_tools_close {
+    to { height: 0; margin-bottom: -0.4375rem; }
+}
+
+.agent_tools__card--coming {
+    animation: agent_tools_card_in 150ms ease-out;
+}
+
+.agent_tools__card--leaving {
+    animation: agent_tools_card_out 150ms ease-out forwards;
+    pointer-events: none;
+}
+
+@keyframes agent_tools_card_in {
+    from { max-width: 0; margin-right: -0.5rem; border-right-width: 0; border-left-width: 0; }
+}
+
+@keyframes agent_tools_card_out {
+    to { max-width: 0; margin-right: -0.5rem; border-right-width: 0; border-left-width: 0; }
 }
 
 .agent_tools__strip {
@@ -40,6 +69,7 @@
     display: flex;
     flex-direction: column;
     width: 13.5rem;
+    max-width: 13.5rem;  /* what a coming or leaving card animates */
     height: 9.125rem;
     padding: 0;
     border: 1px solid var(--color-border);
@@ -53,8 +83,8 @@
     cursor: pointer;
 }
 
-.agent_tools__card:hover {
-    border-color: var(--color-text-muted);
+@media (hover: hover) {  /* a tap would leave the hover stuck */
+    .agent_tools__card:hover { border-color: var(--color-text-muted); }
 }
 
 .agent_tools__card--folded {
@@ -90,6 +120,53 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     color: var(--color-text);
+}
+
+.agent_tools__state {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.25rem;
+    margin-left: auto;
+}
+
+.agent_tools__state--running { color: var(--color-accent); }
+.agent_tools__state--passed { color: var(--color-success); }
+.agent_tools__state--failed { color: var(--color-error); }
+
+.agent_tools__dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+/* Lines are cut at the right, never wrapped; the oldest leave at the top. */
+.agent_tools__text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 0;
+    padding: 0 0.375rem 0.25rem;
+    overflow: hidden;
+    background: var(--color-terminal-bg);
+    color: var(--color-terminal-text);
+    font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;  /* as the log pane */
+    font-size: 0.6875rem;
+    line-height: 0.875rem;
+}
+
+.agent_tools__line {
+    flex: none;
+    height: 0.875rem;
+    overflow: hidden;
+    white-space: pre;
+    text-overflow: ellipsis;
+}
+
+.agent_tools__text--terminal .agent_tools__line {
+    text-overflow: clip;
 }
 
 .agent_tools__screen {

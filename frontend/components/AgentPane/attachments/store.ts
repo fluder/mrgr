@@ -1,5 +1,6 @@
 import { makeAutoObservable, observable, runInAction } from "mobx";
 import { t } from "@/i18n";
+import { attachmentFiles } from "@/app_store/attachment_files";
 import { MAX_FILE_BYTES, MAX_FILES, formatSize, isImage, uniqueName } from "./files";
 import { AttachmentData, downloadAttachment, fetchThumbnail, uploadAttachment } from "./api";
 
@@ -102,6 +103,8 @@ export class AttachmentDraft {
 class AttachmentCache {
     thumbnails = observable.map<string, string>();
     failed = observable.map<string, string>();
+    // Natural sizes of the thumbnails on screen: a picture too small to be scaled down has its own.
+    readonly thumbnailSizes = new Map<string, { w: number; h: number }>();
     private _loading = new Set<string>();
 
     thumbnail(a: AttachmentData): string | null {
@@ -126,7 +129,8 @@ const FILE_URL_TTL_MS = 60_000;
 export async function openAttachment(a: AttachmentData, mode: "open" | "save") {
     const tab = mode === "open" ? window.open("", "_blank") : null;
     try {
-        const url = URL.createObjectURL(await downloadAttachment(a.id));
+        const file = attachmentFiles.hold(a.id, downloadAttachment);
+        const url = URL.createObjectURL(await file.done.finally(() => attachmentFiles.release(file)));
         setTimeout(() => URL.revokeObjectURL(url), FILE_URL_TTL_MS);
         if (tab) {
             tab.location.href = url;

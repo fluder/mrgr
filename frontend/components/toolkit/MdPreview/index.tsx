@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { container } from "@/utils/mobx";
 import { useInputEvent } from "@/components/toolkit/InputProvider";
 import { SWIPE_GUARD_CLASS } from "@/utils/swipe";
 import { MIN_FONT_SIZE, MAX_FONT_SIZE } from "@/components/toolkit/MonacoEditor/store";
+import { isExternalImage, type ImageResolver } from "@/components/toolkit/ImagePreview/project_image";
 import { MdPreviewStore } from "./store";
 import "./s.md_preview.css";
 
@@ -11,6 +12,7 @@ export const MdPreview = container((props: {
     html: string;
     fontSize: number;
     onFontSizeChange: (size: number) => void;
+    resolveImage?: ImageResolver;
 }) => {
     const store = props.store;
     const previewRef = useRef<HTMLDivElement | null>(null);
@@ -41,12 +43,27 @@ export const MdPreview = container((props: {
         return () => el.removeEventListener('touchmove', preventDefault);
     }, []);
 
+    const { html, resolveImage } = store;
+    useLayoutEffect(() => {
+        // A template loads nothing, so project pictures get their address before the browser asks for one.
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        if (resolveImage) {
+            template.content.querySelectorAll("img").forEach(img => {
+                const src = img.getAttribute("src");
+                if (!src || isExternalImage(src)) return;
+                img.removeAttribute("src");
+                resolveImage(src).then(url => { img.src = url; });
+            });
+        }
+        previewRef.current?.replaceChildren(template.content);
+    }, [html, resolveImage]);
+
     return (
         <div
             ref={previewRef}
             className={`md_preview ${SWIPE_GUARD_CLASS}`}
             style={{ fontSize: store.fontSize }}
-            dangerouslySetInnerHTML={{ __html: store.html }}
         />
     );
 }, MdPreviewStore);

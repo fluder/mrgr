@@ -4,7 +4,6 @@ from .context_ref import ContextRef, ContextRefType
 from .harness import HarnessAuthMethod, HarnessEnvVar, HarnessInfo
 from .language_server import LanguageServerInfo
 from .prompt_event import IncomingItem, PromptEventType, PromptEvent
-from .tech_debt import TECH_DEBT_TAGS, TechDebtItem
 from .code_search import CodeLink, CodeSearchResult, TextMatch
 from .repository import (
     ChangeEntry,
@@ -35,8 +34,6 @@ __all__ = [
     "HarnessEnvVar",
     "HarnessInfo",
     "LanguageServerInfo",
-    "TECH_DEBT_TAGS",
-    "TechDebtItem",
     "CodeLink",
     "CodeSearchResult",
     "TextMatch",

@@ -30,7 +30,7 @@ export function pinToBottom(scroller: HTMLElement | null | undefined) {
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
 }
 
-// Following the bottom is done by size observers on the list content: they run after a new row has been measured.
+// Following the bottom is done by observers on the list content: they run after a new row has been measured.
 // A follow on the row itself runs before that, scrolls by the height the list guessed for it and scrolls back: rows
 // jump, and the top of the view is left blank for a moment. So `follow` is called only where no size change may come:
 // the last row changed without the list growing (a capped history swaps the oldest row for the new one), or another
@@ -98,7 +98,7 @@ export type VirtualListHandle<T = any> = {
     scrollToEnd: () => void;  // jump to the bottom and follow again, like the button
     // Stop following and put the row at the top of the view, `offset` px further down the list (negative: the row
     // ends up that far below the top). No-op for a key the list does not hold.
-    scrollToItem: (key: string, options?: { offset?: number; smooth?: boolean }) => void;
+    scrollToItem: (key: string, options?: { offset?: number; smooth?: boolean }) => boolean;
     // Whether the whole row is in the view, less `insetPx` at its top.
     isRowInView: (key: string, insetPx?: number) => boolean;
     // The rows in the view less `insetPx` at its top and at its bottom; null while the list is hidden.
@@ -125,6 +125,11 @@ export type VirtualListProps<T> = {
     alignEnd?: boolean;  // rows that do not fill the view lie at its bottom, not at its top
     // Earlier rows are on their way: a spinner in that room, or without one over a list that is at its first row.
     loadingStart?: boolean;
+    // Rows after the last one are not here: the list never counts as at its end, asks for them as the last row comes near
+    // (`onNearEnd`), and its way to the end is `onEnd`, which the owner answers with other rows.
+    endOpen?: boolean;
+    onNearEnd?: (gesture: number) => void;
+    onEnd?: () => void;
     classNames?: ListClassNames;
     active?: boolean;  // false for a list beside the one in use: the find key is not meant for it
     // Rows may be wider than the view: the list scrolls sideways too, with a horizontal bar of the browser.
@@ -149,7 +154,9 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     const listRef = React.useRef<VListHandle>(null);
     const hostRef = React.useRef<HTMLDivElement>(null);
     useKeyboardOverlap(hostRef);  // the list ends above the on-screen keyboard
-    const atBottom = React.useRef(memo?.stuck ?? true);
+    const endOpen = React.useRef(!!props.endOpen);  // read by the observers set up once
+    endOpen.current = !!props.endOpen;
+    const atBottom = React.useRef((memo?.stuck ?? true) && !props.endOpen);
     const [stuck, setStuck] = React.useState(atBottom.current);  // atBottom for rendering: shows the scroll-to-bottom button
     const lastOffset = React.useRef(-1);
     const dragging = React.useRef(false);  // the mouse is held on the list or on the scrollbar thumb: the moves are the user's
@@ -275,6 +282,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         remember();
     };
     const jumpToEnd = () => {
+        if (props.endOpen && props.onEnd) { props.onEnd(); return; }
         acted.current = true;
         finding.current = false;
         leaving.current = false;
@@ -297,7 +305,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     };
     const scrollToItem = (key: string, options: { offset?: number; smooth?: boolean } = {}) => {
         const h = listRef.current, index = rowKeys.current.indexOf(key);
-        if (!h || index < 0) return;
+        if (!h || index < 0) return false;
         const { offset = 0, smooth = false } = options;
         acted.current = true;
         restoring.current = false;
@@ -307,6 +315,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         anchor.current = { key, inset: Math.max(0, offset) };
         remember();
         h.scrollToIndex(index, { align: "start", offset, smooth });
+        return true;
     };
     const isRowInView = (key: string, insetPx = 0) => {
         const el = scrollerOf(), row = el?.querySelector(`[data-key="${CSS.escape(key)}"]`);
@@ -351,10 +360,13 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
             ? measured() && h.scrollSize <= h.viewportSize + 1
             : distance < NEAR_START_SCREENS * h.viewportSize;
         if (near) props.onNearStart(byUser, gesture.current);
+        if (!endOpen.current) return;
+        const below = h.scrollSize - (offset ?? el?.scrollTop ?? scrollerOf()?.scrollTop ?? 0) - h.viewportSize;
+        if (below < NEAR_START_SCREENS * h.viewportSize) props.onNearEnd?.(gesture.current);
     };
     const startCheck = React.useRef(checkStart);  // the current one, for the observers set up once
     startCheck.current = checkStart;
-    React.useEffect(() => startCheck.current(false), [listRows.length, rowKeys.current[0], !!props.onNearStart, !!props.loadingStart]);
+    React.useEffect(() => startCheck.current(false), [listRows.length, rowKeys.current[0], !!props.onNearStart, !!props.loadingStart, props.endOpen ? rowKeys.current[rowKeys.current.length - 1] : undefined, !!props.endOpen]);
     // A list that was scrolled up comes back at its anchor row. virtua ignores scroll commands until it has measured
     // rows, so the restore is repeated on the size changes of the list content (see the observer below) until the
     // anchor holds, or the user acts on the list.
@@ -381,7 +393,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     // height and reads as at the bottom.
     const syncBottom = () => {
         const el = scrollerOf();
-        if (leaving.current || !el || !laidOut() || el.scrollHeight - el.clientHeight - el.scrollTop > atEndEps()) return;
+        if (endOpen.current || leaving.current || !el || !laidOut() || el.scrollHeight - el.clientHeight - el.scrollTop > atEndEps()) return;
         atBottom.current = true;
         setStuck(true);
         remember();
@@ -409,7 +421,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         // A following list reads the DOM: its content can shrink a lot at once (folded lines), leaving the cached height stale.
         const far = !atBottom.current && d.sh - d.ch - h.scrollOffset > 400;  // far from the bottom by the cached sizes: no DOM read
         const el = far ? null : hostRef.current!.querySelector<HTMLElement>(".virtual_list__scroller");
-        const at = far ? false : el ? el.scrollHeight - el.clientHeight - el.scrollTop <= atEndEps() : h.scrollOffset + h.viewportSize >= h.scrollSize - atEndEps();
+        const at = far || endOpen.current ? false : el ? el.scrollHeight - el.clientHeight - el.scrollTop <= atEndEps() : h.scrollOffset + h.viewportSize >= h.scrollSize - atEndEps();
         const height = el ? el.scrollHeight : d.sh, shrunk = height < lastHeight.current;
         lastHeight.current = height;
         const up = h.scrollOffset < before;
@@ -511,20 +523,27 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         return () => document.removeEventListener("keydown", onFindKey, true);
     }, []);
     React.useLayoutEffect(viewChanged, [stuck]);
-    // The end of a fresh list, before anything is painted: at the mount, and again when virtua has measured the rows and
-    // set the list's real height. The size observer below hears of that one frame late (it watches an element above the
-    // rows virtua observes), and that frame would show an older place and then an empty one. virtua hides a row until it
-    // is measured: with none hidden the list is in place and the size observer takes over.
+    // The end of a following list, before anything is painted. virtua writes the list's height as soon as it has measured
+    // a new or grown row; the size observer below hears of that one frame late (it watches an element above the rows
+    // virtua observes), and that frame would show a gap under the last row. A fresh list is pinned on every style change
+    // of its rows too: virtua hides a row until it is measured, and with none hidden the list is in place. From then on
+    // only a change of the height counts (virtua also writes other styles of the same element while it scrolls).
     React.useLayoutEffect(() => {
         const inner = hostRef.current?.querySelector<HTMLElement>(".virtual_list__scroller > div");
-        if (!inner || !(atBottom.current || placing.current)) return;
+        if (!inner) return;
         followEnd();
+        let placed = false, height = inner.style.height;
         const mo = new MutationObserver(() => {
-            followEnd();
+            const grown = inner.style.height !== height;
+            height = inner.style.height;
+            if (!placed || grown) followEnd();
+            if (placed) return;
             const rows = Array.from(inner.children) as HTMLElement[];
             if (rows.length && rows.every(row => row.style.visibility !== "hidden")) {
+                placed = true;
                 placing.current = false;
                 mo.disconnect();
+                mo.observe(inner, { attributes: true, attributeFilter: ["style"] });
             }
         });
         mo.observe(inner, { subtree: true, attributes: true, attributeFilter: ["style"] });

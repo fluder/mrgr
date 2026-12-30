@@ -1,10 +1,12 @@
 import asyncio
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Union
 
 from Xlib import X, XK, display as xdisplay
+from Xlib.error import ConnectionClosedError
 from Xlib.ext import xtest
 
 from agent.log import browser as logger
@@ -73,6 +75,7 @@ class InputInjector:
 
     async def _worker(self) -> None:
         pending: _Event | None = None
+        failed = False
         while True:
             event = pending if pending is not None else await self._queue.get()
             pending = None
@@ -89,7 +92,14 @@ class InputInjector:
                     except asyncio.QueueEmpty:
                         break
 
-            await self._loop.run_in_executor(self._executor, self._dispatch, event)
+            try:
+                await self._loop.run_in_executor(self._executor, self._dispatch, event)
+            except ConnectionClosedError as e:
+                logger.warning("input: the display is gone: %s", e)
+                return
+            except Exception as e:  # noqa: BLE001 - one bad event must not end all input
+                logger.log(logging.DEBUG if failed else logging.WARNING, "input: %s failed: %r", event, e)
+                failed = True
 
     def _dispatch(self, event: _Event) -> None:
         t0 = time.monotonic()

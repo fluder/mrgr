@@ -13,9 +13,7 @@ from common import Observable
 from ...sandbox import Sandbox
 from asyncio import sleep
 from agent.infra.engines.code_search import get_code_search_engine
-from agent.infra.engines.tech_debt import get_tech_debt_engine
 from ...code_search.code_search_context import CodeSearchContext
-from ...tech_debt.tech_debt_context import TechDebtContext
 from agent.shared.exposure import ui_exposed, cli_exposed
 
 
@@ -30,7 +28,6 @@ class PhysicalRepositoryWorkspace(Observable, IRepositoryWorkspace):
     can_commit: bool = False
     ahead: int = 0
     behind: int = 0
-    tech_debt: TechDebtContext
     code_search: CodeSearchContext
 
     _sandbox: Sandbox = PrivateAttr()
@@ -44,12 +41,10 @@ class PhysicalRepositoryWorkspace(Observable, IRepositoryWorkspace):
         engine: IRepositoryEngine,
         sandbox: Sandbox,
     ) -> None:
-        super().__init__(name=branch, tech_debt=TechDebtContext(get_tech_debt_engine(descriptor.path), sandbox),
-                         code_search=CodeSearchContext(get_code_search_engine(descriptor.path)))
+        super().__init__(name=branch, code_search=CodeSearchContext(get_code_search_engine(descriptor.path)))
         self._sandbox = sandbox
         self._descriptor = descriptor
         self._engine = engine
-        self.tech_debt._start()
         logger.debug("physical_repo workspace created name=%s path=%s", branch, descriptor.path)
 
     @ui_exposed
@@ -128,29 +123,28 @@ class PhysicalRepositoryWorkspace(Observable, IRepositoryWorkspace):
         return await self._descriptor.diff_file(path, a=a, staged=staged)
 
     @ui_exposed
-    async def push(self, remote: str = "origin") -> None:
+    async def push(self, remote: str = "origin") -> Optional[int]:
         logger.debug("physical_repo push name=%s remote=%s", self.name, remote)
         async with self._engine.lock(self._descriptor.path):
             try:
-                await self._descriptor.push(remote)
+                return await self._descriptor.push(remote)
             finally:
                 await self._do_refresh()
 
     @ui_exposed
-    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> None:
+    async def pull(self, remote: str = "origin", allow_merge: bool = False) -> Optional[int]:
         logger.debug("physical_repo pull name=%s remote=%s allow_merge=%s", self.name, remote, allow_merge)
         async with self._engine.lock(self._descriptor.path):
             try:
                 if not allow_merge:
-                    await self._descriptor.pull(remote, allow_merge=False)
-                    return
+                    return await self._descriptor.pull(remote, allow_merge=False)
                 # Merge pull: snapshot initial changes into _BACKUP_STASH_NAME without
                 # clearing the WC, then stash into _MERGE_STASH_NAME to clean the
                 # tree for the merge. _do_refresh uses _BACKUP_STASH_NAME as the
                 # merging-state marker and re-applies _MERGE_STASH_NAME after.
                 await self._descriptor.save_stash(self._BACKUP_STASH_NAME, keep=True)
                 await self._descriptor.save_stash(self._MERGE_STASH_NAME)
-                await self._descriptor.pull(remote, allow_merge=True)
+                return await self._descriptor.pull(remote, allow_merge=True)
             finally:
                 await self._do_refresh()
 

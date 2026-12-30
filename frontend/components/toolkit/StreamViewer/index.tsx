@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
-import { keyToKeysym } from "@/utils/keysym";
+import { forwardHeldInput } from "./held_input";
 import { useWhepVideo } from "./useWhepVideo";
 import "./s.stream_viewer.css";
 
@@ -429,49 +429,26 @@ export const StreamViewer = observer(function StreamViewer(props: {
                 pendingMoveTimer = setTimeout(() => { pendingMoveTimer = null; sendMove(captured); }, MOVE_INTERVAL - elapsed);
             }
         };
-        const onMouseDown = (e: MouseEvent) => {
-            el.focus();
-            void sessionRef.current?.mouse_button(e.button, true);
-        };
-        const onMouseUp = (e: MouseEvent) => {
-            void sessionRef.current?.mouse_button(e.button, false);
-        };
         const onWheel = (e: WheelEvent) => {
             e.preventDefault();
             void sessionRef.current?.scroll(e.deltaY);
         };
-        const onKeyDown = (e: KeyboardEvent) => {
-            e.preventDefault();
-            const keysym = keyToKeysym(e);
-            if (keysym) void sessionRef.current?.key(keysym, true);
-        };
-        const onKeyUp = (e: KeyboardEvent) => {
-            e.preventDefault();
-            const keysym = keyToKeysym(e);
-            if (keysym) void sessionRef.current?.key(keysym, false);
-        };
 
+        const stopHeldInput = forwardHeldInput(el, () => sessionRef.current);
         el.addEventListener("touchstart", onTouchStart, { passive: true });
         el.addEventListener("touchmove", onTouchMove, { passive: false });
         el.addEventListener("touchend", onTouchEnd, { passive: false });
         el.addEventListener("mousemove", onMouseMove);
-        el.addEventListener("mousedown", onMouseDown);
-        el.addEventListener("mouseup", onMouseUp);
         el.addEventListener("wheel", onWheel, { passive: false });
-        el.addEventListener("keydown", onKeyDown);
-        el.addEventListener("keyup", onKeyUp);
         return () => {
             if (pendingMoveTimer !== null) { clearTimeout(pendingMoveTimer); pendingMoveTimer = null; }
             clearPress();
+            stopHeldInput();
             el.removeEventListener("touchstart", onTouchStart);
             el.removeEventListener("touchmove", onTouchMove);
             el.removeEventListener("touchend", onTouchEnd);
             el.removeEventListener("mousemove", onMouseMove);
-            el.removeEventListener("mousedown", onMouseDown);
-            el.removeEventListener("mouseup", onMouseUp);
             el.removeEventListener("wheel", onWheel);
-            el.removeEventListener("keydown", onKeyDown);
-            el.removeEventListener("keyup", onKeyUp);
         };
     }, [active, viewMode, streamKey]);
 
@@ -511,45 +488,22 @@ export const StreamViewer = observer(function StreamViewer(props: {
                 pendingMoveTimer = setTimeout(() => { pendingMoveTimer = null; sendMove(captured); }, MOVE_INTERVAL - elapsed);
             }
         };
-        const onMouseDown = (e: MouseEvent) => {
-            el.focus();
-            void sessionRef.current?.mouse_button(e.button, true);
-        };
-        const onMouseUp = (e: MouseEvent) => {
-            void sessionRef.current?.mouse_button(e.button, false);
-        };
         const onWheel = (e: WheelEvent) => {
             e.preventDefault();
             void sessionRef.current?.scroll(e.deltaY);
         };
-        const onKeyDown = (e: KeyboardEvent) => {
-            e.preventDefault();
-            const keysym = keyToKeysym(e);
-            if (keysym) void sessionRef.current?.key(keysym, true);
-        };
-        const onKeyUp = (e: KeyboardEvent) => {
-            e.preventDefault();
-            const keysym = keyToKeysym(e);
-            if (keysym) void sessionRef.current?.key(keysym, false);
-        };
         const onMouseLeave = () => { el.style.cursor = ""; };
 
+        const stopHeldInput = forwardHeldInput(el, () => sessionRef.current);
         el.addEventListener("mousemove", onMouseMove);
-        el.addEventListener("mousedown", onMouseDown);
-        el.addEventListener("mouseup", onMouseUp);
         el.addEventListener("wheel", onWheel, { passive: false });
-        el.addEventListener("keydown", onKeyDown);
-        el.addEventListener("keyup", onKeyUp);
         el.addEventListener("mouseleave", onMouseLeave);
 
         return () => {
             if (pendingMoveTimer !== null) { clearTimeout(pendingMoveTimer); pendingMoveTimer = null; }
+            stopHeldInput();
             el.removeEventListener("mousemove", onMouseMove);
-            el.removeEventListener("mousedown", onMouseDown);
-            el.removeEventListener("mouseup", onMouseUp);
             el.removeEventListener("wheel", onWheel);
-            el.removeEventListener("keydown", onKeyDown);
-            el.removeEventListener("keyup", onKeyUp);
             el.removeEventListener("mouseleave", onMouseLeave);
         };
     }, [active, viewMode, streamKey]);

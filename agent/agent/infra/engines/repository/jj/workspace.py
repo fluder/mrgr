@@ -272,10 +272,11 @@ class JJManagedRepositoryWorkspaceDescriptor(_Base, IManagedRepositoryWorkspaceD
             return BranchStatus(branch=self.branch)
 
     @_live_only
-    async def push(self, remote: str = "origin") -> None:
+    async def push(self, remote: str = "origin") -> Optional[int]:
         await self._require_remote("push to")
         await self._record_folders()
-        if await self._remote_exists(remote):
+        exists = await self._remote_exists(remote)
+        if exists:
             behind = await self._count(f"{remote_bookmark(self.branch, remote)} ~ ::{self.BASE}")
             if behind:
                 # Never rewrite the remote: local commits must sit on top of it first.
@@ -283,23 +284,29 @@ class JJManagedRepositoryWorkspaceDescriptor(_Base, IManagedRepositoryWorkspaceD
         if not await self._count(f"{self.BASE} ~ root()"):
             # Empty repository: nothing committed yet (pushing the root commit would delete the remote branch).
             raise RuntimeError("nothing to push: commit something first")
+        known = remote_bookmark(self.branch, remote) if exists else "(remote_bookmarks() | root())"
+        outgoing = await self._count_moved(f"{known}..{self.BASE}")
         # Only the user's commits (up to the index's parent) are exported.
         await self.jj.bookmark_set(self.branch, self.BASE, wc=True)
         await self.repo._repair_branch_bookmark(self.branch)  # a fetch may have moved it meanwhile
         await self.repo.exchange.push(self.repo, self.path, self.branch, remote)
+        # A new branch without commits of its own was still pushed: no number, not "nothing".
+        return outgoing if exists else outgoing or None
 
     @_live_only
-    async def pull(self, remote: str = "origin") -> None:
+    async def pull(self, remote: str = "origin") -> Optional[int]:
         await self._require_remote("pull from")
         await self._record_folders()
         await self.repo.fetch(remote)
         if not await self._remote_exists(remote):
-            return
+            return 0
+        incoming = await self._count_moved(f"{self.BASE}..{remote_bookmark(self.branch, remote)}")
         # Move all local work (unpushed user commits, index, working copy)
         # on top of the remote branch; conflicts stay as marks on the moved commits.
         await self.jj.rebase(branch=self.W, onto=remote_bookmark(self.branch, remote), wc=True)
         await self.jj.bookmark_set(self.branch, f"{self.S}-", wc=True)
         await self.repo._repair_branch_bookmark(self.branch)  # a fetch may have moved it meanwhile
+        return incoming
 
     async def _after_integrate(self) -> None:
         await self.repo._repair_branch_bookmark(self.branch)
@@ -332,5 +339,13 @@ class JJManagedRepositoryWorkspaceDescriptor(_Base, IManagedRepositoryWorkspaceD
 
     async def _count(self, revset: str) -> int:
         return await self.jj.count(revset)
+
+    async def _count_moved(self, revset: str) -> Optional[int]:
+        """The count a pull or push reports; None when it fails: it must not fail them."""
+        try:
+            return await self._count(revset)
+        except JJError as e:
+            logger.debug("jj count of a pull or push failed: %s", e)
+            return None
 
 

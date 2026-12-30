@@ -6,14 +6,14 @@ import { Router } from "@/api/router";
 import { SessionStore, ProjectStore, ProjectTeamStore } from "@/app_store/agent";
 import type { SessionData } from "@/app_store/agent";
 import { recordRpcIn, recordRpcOut } from "@/recorder/events";
-import { RpcError } from "@/app_store/rpc_error";
+import { RpcError, isUnknownAgentCall } from "@/app_store/rpc_error";
 import "@/app_store/errors"; // side-effect: registers generated typed RPC errors
 
 // What the agent's reconcile reads from the snapshot sent on (re)connect: Session.reconcile
-// the selected project's path / managed_repo_url, Sandbox.reconcile the watched directory and
+// the lazy task history opt-in and the selected project's path / managed_repo_url, Sandbox.reconcile the watched directory and
 // file paths of each sandbox session (keys only). Everything else (file contents, listings,
 // change lists, ...) is rebuilt by the agent and streamed back, so it is not uploaded.
-const RECONCILE_FIELDS: Record<string, string[]> = { Project: ["path", "managed_repo_url"] };
+const RECONCILE_FIELDS: Record<string, string[]> = { Session: ["task_history_lazy"], Project: ["path", "managed_repo_url"] };
 
 function _keysOnly(value: any): Record<string, null> {
     return Object.fromEntries(Object.keys(value ?? {}).map(k => [k, null]));
@@ -335,6 +335,16 @@ export class AgentStore {
             conn.abort();
         }
         return result === "pong";
+    }
+
+    // Ask before a project is opened: its tasks then come without their histories (read per opened
+    // task). An older agent has no such call and sends them as before.
+    async useLazyTaskHistory() {
+        try {
+            await this.session.set_task_history_lazy(true);
+        } catch (e) {
+            if (!isUnknownAgentCall(e, "set_task_history_lazy")) throw e;
+        }
     }
 
     getProjectRoot(): string | undefined {

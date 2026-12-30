@@ -8,13 +8,11 @@
 .milkdown_editor__toolbar {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     gap: 0.125rem;
     padding: 0.25rem 0.5rem;
-    /* Keep clear of the Raw/Preview/Edit/Save overlay floating over the top-right corner. */
-    padding-right: 14.375rem;
     background: var(--color-bg-2);
     border-bottom: 1px solid var(--color-border);
-    overflow-x: auto;
 }
 
 .milkdown_editor__tool_btn {
@@ -107,10 +105,6 @@
     border: 1px solid var(--color-border);
     border-radius: 0.25rem;
     overflow: hidden;
-}
-
-.milkdown_editor--compact .milkdown_editor__toolbar {
-    padding-right: 0.5rem;
 }
 
 .milkdown_editor--compact .milkdown_editor__scroll {

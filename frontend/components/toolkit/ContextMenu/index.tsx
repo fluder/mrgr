@@ -11,7 +11,8 @@ export type { ContextMenuOption };
 
 export const ContextMenu = container((props: {
     store: ContextMenuStore;
-    options: ContextMenuOption[];
+    /** Fixed entries. Leave out when the entries come with `show()`: a passed list replaces them on every render. */
+    options?: ContextMenuOption[];
     isVisible?: boolean;
     onClose?: () => any;
     onSelect?: (value: string) => any;

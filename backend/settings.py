@@ -62,6 +62,12 @@ APP_TOKEN_ISSUER = os.getenv("APP_TOKEN_ISSUER", "mrgr")
 # Signs the per-account media stream keys; empty = no stream keys (publishing with a key is refused).
 STREAM_KEY_SECRET = os.getenv("STREAM_KEY_SECRET", "")
 
+# Mail through the Resend HTTP API (infra/mailer.py). Any of the three empty = no mail: emails can not be changed.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+MAIL_FROM = os.getenv("MAIL_FROM", "").strip()
+APP_PUBLIC_URL = os.getenv("APP_PUBLIC_URL", "").rstrip("/")  # base of the links in mails
+MAIL_TIMEOUT = float(os.getenv("MAIL_TIMEOUT", "5"))  # seconds, for the whole call
+
 MONGO_PATH = os.getenv("MONGO_PATH", "mongodb://mongo:27017/")
 MONGO_DB = os.getenv("MONGO_DB", "mrgr")
 MONGO_REPLICA_SET = os.getenv("MONGO_REPLICA_SET", None)

@@ -228,8 +228,8 @@ Team members:
   reminder when your turn ends, then is sent as it is; `--urgent` interrupts its turn; `--file <path>`, repeatable, attaches files: max 10,
   20 MB each; files you got are in `inbox/<message-id>/` of your folder, read-only);
   `msg send project:<name> <text>` writes to the contact of a linked project (only for this project's
-  contact; `team list` shows the linked ones; text only, at most 4000 characters, no `--file`, no `--urgent`;
-  refused while that project is not loaded); `msg ack <id>` marks a message shown during your
+  contact; `team list` shows the linked ones; at most 4000 characters, no `--urgent`;
+  `--file` as above, the contact there gets a copy; refused while that project is not loaded); `msg ack <id>` marks a message shown during your
   turn as handled (otherwise it is delivered again after the turn), or a message you got that needs no
   answer (a turn that ends without answering a person who wrote to you gets one reminder; the user or a Telegram
   person whose message you ack without a reaction and don't write to after it sees a ✅ on it when your turn ends); `msg react <id> <emoji>` puts one emoji on a message you sent or got (the same again removes it): use it instead of Ok/thanks messages; on a message you got it counts as `msg ack` (no ack after it; it stays handled if you remove the emoji); it never wakes anyone, the other side sees it with its next turn (a reaction of the user or a Telegram person on your messages does wake you: answer it only if it needs an answer); on a Telegram person's message it shows in Telegram too (an emoji Telegram does not allow as a reaction shows as 👍, the output says so); `msg ask user <text>` asks the user a question that waits in the chat until it is answered (only what stops your work or what only the user can decide; held as a draft like `msg send`, and in the same place: a held message or question to the user is replaced by the next `msg send` or `msg ask`, the output names it; a Telegram person gets it as plain text, without a state; not for teammates); `msg questions` lists your open ones; `msg change <id>` changes an open question: it replaces the text or options you give and keeps the rest (`--advice=` or one `--answer=` left empty takes them off, `--stops-work` can't be taken off); `msg withdraw <id>` takes a question off; `msg reopen <id>` opens an answered or withdrawn one again (refused while an answer you have not read waits); `notes write <text>` replaces your whole state note, `notes set <section> <text>` replaces one `## <section>` of it (created if missing, empty text removes it), `notes append <section> <line>` adds a line to one; the state note holds only the present and has a size limit (over it a write is refused, unless it makes the note no longer than it is); `notes log <line>` adds one UTC-stamped line to your notes log, `notes history [--search=<words>] [--since=<day>]` reads the newest log lines (oldest first within the selection, output limited), and the latest log lines come back in your seed after a restart; `notes` prints your state note; `inbox list`
@@ -265,6 +265,7 @@ Team members:
   `new` is refused while a similar task exists (open or closed; its id and title against their
   id, title and description; its story does not count): it lists them; look at them
   (`show <id>`), and add `--force` only if yours is new work.
+  Each closed one stands there with the reason it was closed for.
   `list` shows open tasks, `list --closed` closed (landed) ones too; `search <words>` looks
   through all tasks (id, title, description, tags; closed ones too, marked), most similar first;
   tasks with the searched tag come before the others.
@@ -286,6 +287,8 @@ Team members:
   as it is. Its recipients are told; `show` marks an edited comment (edited <time>).
   `note <id> [<text>]` shows the task note, or replaces it with <text>: state, findings and what is
   left, kept for whoever works on the task next (a fresh doer starts from it; about 10k tokens max by default, see `mrgr team settings`).
+  `close <id> --note=<reason>` closes a task without waiting changes (its owner or its holder); the
+  reason is required and stays in the task's history (`show`).
   `pause <id> --note=<reason>` parks a task until the user's go (its owner, its holder or the
   user; `resume <id>` ends it): while paused, `queue add`, `queue release` of its items, `start`,
   `assign` and `transfer` are refused, its queued items wait; `list` / `show` mark it paused.

@@ -1,3 +1,5 @@
+import { attachmentFiles } from "./attachment_files";
+import { setSignedInCookie } from "@/app_store/signed_in_cookie";
 import { makeAutoObservable } from "mobx";
 import { ApiServerError, performApiRequest } from "@/utils/api";
 import { CustomTheme } from "@/app_store/themes";
@@ -111,6 +113,30 @@ export class AccountStore {
         this.sizesDraft = { ...this.sizesDraft, [key]: sizes };
     }
 
+    dropSizesDraft(key: SizesKey) {
+        const { [key]: _, ...rest } = this.sizesDraft;
+        this.sizesDraft = rest;
+    }
+
+    // ui_split_sizes is [list width, rest] with a third value 1 while the user has the list closed:
+    // the width stays, 0 is never saved.
+    get isListClosed(): boolean {
+        return this.sizes("ui_split_sizes")?.[2] === 1;
+    }
+
+    get listWidth(): number {
+        return this.sizes("ui_split_sizes")?.[0] ?? 340;
+    }
+
+    // The split of the list and the main pane, shared by Code, Review and Team.
+    get listSplitSizes(): (number | string)[] {
+        return [this.isListClosed ? 0 : this.listWidth, "auto"];
+    }
+
+    setListSplitSizes([list, rest]: number[]) {
+        this.setSizesDraft("ui_split_sizes", list > 0 ? [list, rest] : [this.settings?.ui_split_sizes?.[0] ?? 340, rest, 1]);
+    }
+
     setToken(token: string | null) {
         if (token !== this.token) {
             if (this.token) {
@@ -118,6 +144,7 @@ export class AccountStore {
             }
             this.token = token;
             if (token) {
+                setSignedInCookie(true);
                 this.root.openStream();
             }
         }
@@ -154,8 +181,10 @@ export class AccountStore {
 
     signOut() {
         this.account = null;
+        attachmentFiles.clear();
         localStorage.removeItem("token");
         localStorage.removeItem("account");
+        setSignedInCookie(false);
         this.setToken(null);
     }
 

@@ -7,7 +7,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Iterable, Optional
+from typing import TYPE_CHECKING, Iterable, Iterator, Optional
 
 from common import Observable
 from pydantic import BaseModel, Field, PrivateAttr
@@ -20,6 +20,7 @@ from agent.infra.engines import jail as jail_engines
 from agent.infra.engines.agent.acp.acp import AcpAgentEngine
 from agent.shared.interfaces.agent_engine import ContextUsageChanged, EngineCrashed, EngineNotice, EngineOptions, IAgentEngine, OptionsChanged, SelfStartedTurn, ToolCallFinished
 from . import history_store, prompts
+from .find_text import find_text
 from agent.app import attachments as attachments_store
 from agent.shared.types import AgentOption, Attachment, ContextRef, ContextRefType, IncomingItem, PromptEvent, PromptEventType
 from agent.shared.types.repository import ConflictMarkersError, SyncConflictError
@@ -62,7 +63,8 @@ class Prompt(Observable):
     @ui_exposed
     def user_item(self) -> PromptEvent:
         """The prompt's USER timeline item, rebuilt from history."""
-        return PromptEvent(type=PromptEventType.USER, content=self.text, sent=self.sent, composed=self.composed, incoming=list(self.incoming),
+        return PromptEvent(type=PromptEventType.USER, content=self.text, attachments=list(self.attachments), sent=self.sent,
+                           composed=self.composed, incoming=list(self.incoming),
                            n=self._seq * history_store.PROMPT_STEP, **({"event_datetime": self.sent_at} if self.sent_at else {}))
 
     @ui_exposed
@@ -371,6 +373,32 @@ class AgentSession(Observable):
         return {"items": found[:limit][::-1], "more": len(found) > limit}
 
     @ui_exposed
+    async def newer_items(self, after: int, limit: int = history_store.WINDOW) -> dict:
+        """Up to `limit` timeline items numbered over `after`, as older_items gives them, and whether there are
+        newer ones; if not, the last item is the newest of the session."""
+        await self._history_ready.wait()
+        limit = min(max(limit, 1), history_store.WINDOW)
+        in_log = self._prompts[0]._seq if self._prompts else self._done_count
+        found: list[dict] = []  # one more than asked for: is there more?
+        if in_log and after < in_log * history_store.PROMPT_STEP:
+            found = await asyncio.to_thread(self._read_newer, after, in_log, limit + 1)
+        # Nothing is awaited from here on: what comes after the answer reaches the page as a change.
+        for prompt in self._prompts:
+            if len(found) > limit:
+                break
+            if prompt._seq >= max(in_log, after // history_store.PROMPT_STEP):
+                items = [i for i in prompt.items() if i.n > after]
+                found += [_plain(i) for i in items[:limit + 1 - len(found)]]
+        return {"items": found[:limit], "more": len(found) > limit}
+
+    @ui_exposed
+    async def find_text(self, text: str, session: "Session" = None) -> Optional[dict]:
+        """The numbers (PromptEvent.n) of the timeline items that show `text`, newest first, and whether there
+        are more: {"hits": [...], "more": bool}; None if a newer search ended this one (find_text.py)."""
+        await self._history_ready.wait()
+        return await find_text(session, self.id, self._rows_back(self._prompts[self._saved:], self._done_count), text)
+
+    @ui_exposed
     def restore_history(self, history: list[Prompt], done_count: int, saved: int) -> None:
         """Put in the history of a session restored with loaded=False (arguments as in __init__);
         prompts and items that came meanwhile stay after it. The restored items are shown, not
@@ -523,19 +551,48 @@ class AgentSession(Observable):
         found: list[dict] = []
         step = history_store.PROMPT_STEP
         for line in history_store.prompts_before(self._storage_session._engine.cwd, self.id, -(-before // step)):
-            try:
-                first = line["seq"] * step
-                events = [{**e, "n": first + i} for i, e in enumerate(line.pop("events"), 1)
-                          if first + i < before and e["type"] not in _NOT_SHOWN]
-                prompt = Prompt.model_validate(line)
-                prompt._seq = line["seq"]
-                items = [_plain(PromptEvent.model_validate(e)) for e in reversed(events[-count:])]
-                found += [*items, _plain(prompt.user_item())]
-            except Exception:
-                logger.warning("Failed to parse prompt in agent session %s", self.id, exc_info=True)
+            rows = [r for r in self._log_rows(line) if r[0] < before]
+            found += self._log_items(rows[-(count - len(found)):])[::-1]
             if len(found) >= count:
                 break
-        return found[:count]
+        return found
+
+    def _read_newer(self, after: int, end: int, count: int) -> list[dict]:
+        """Up to `count` items of the log numbered over `after`, of prompts under the seq `end`, oldest first (blocking)."""
+        found: list[dict] = []
+        for line in history_store.prompts_from(self._storage_session._engine.cwd, self.id, max(after, 0) // history_store.PROMPT_STEP):
+            if line["seq"] >= end or len(found) >= count:
+                break
+            rows = [r for r in self._log_rows(line) if r[0] > after]
+            found += self._log_items(rows[:count - len(found)])
+        return found
+
+    def _log_rows(self, line: dict) -> list[tuple[int, dict]]:
+        """The timeline items of a line of the log with their numbers, as stored, oldest first; none if it is damaged."""
+        try:
+            first = line["seq"] * history_store.PROMPT_STEP
+            events = [(first + i, e) for i, e in enumerate(line.pop("events"), 1) if e["type"] not in _NOT_SHOWN]
+            return [(first, _plain(Prompt.model_validate(line).user_item())), *events]
+        except Exception:
+            logger.warning("Failed to parse prompt in agent session %s", self.id, exc_info=True)
+            return []
+
+    def _log_items(self, rows: list[tuple[int, dict]]) -> list[dict]:
+        try:
+            return [_plain(PromptEvent.model_validate({**row, "n": n})) for n, row in rows]
+        except Exception:
+            logger.warning("Failed to parse prompt in agent session %s", self.id, exc_info=True)
+            return []
+
+    def _rows_back(self, unsaved: list[Prompt], done_count: int) -> Iterator[tuple[int, dict]]:
+        """All timeline items with their numbers, newest first: the prompts not in the log yet, then the log
+        under `done_count` (blocking)."""
+        for prompt in reversed(unsaved):
+            yield from ((i.n, _plain(i)) for i in reversed(prompt.items()))
+        if not done_count:
+            return
+        for line in history_store.prompts_before(self._storage_session._engine.cwd, self.id, done_count):
+            yield from reversed(self._log_rows(line))
 
     async def _persist(self) -> None:
         """Save what changed since the last save. A task of its own: a cancelled caller doesn't stop it halfway."""

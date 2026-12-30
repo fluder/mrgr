@@ -3,10 +3,11 @@
 # syntax=docker/dockerfile:1
 #
 # Build context: agent/ (docker build -f agent/Dockerfile agent)
+# The base image is pinned by digest (the same in every FROM): a moved tag would void all cached layers.
 # Requires the mrgr_lib base image to be built first: docker build -t mrgr_lib _lib
 #
 # ── nsjail (agent sandbox; not packaged in bookworm) ─────────────────────────
-FROM python:3.12-slim-bookworm AS nsjail-build
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS nsjail-build
 ARG NSJAIL_VERSION=3.4
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git ca-certificates make g++ pkg-config bison flex protobuf-compiler libprotobuf-dev libnl-route-3-dev \
@@ -14,10 +15,42 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && make -C /src/nsjail -j2 \
     && strip /src/nsjail/nsjail
 
-FROM python:3.12-slim-bookworm
+# ── git from source ─────────────────────────────────────────────────────────
+#    jj's git backend needs git >= 2.42; bookworm (and its backports) ship 2.39.
+#    Primary source: the GitHub tag archive (fast from CI runners); fallback: the
+#    kernel.org release tarball. They are different files, each pinned by sha256.
+#    The GitHub archive has no generated version file, so it is written below.
+#    Built without debug symbols. /out/git is the one real program that is restricted to the
+#    mrgr group in the final image; the builtin commands are links to it.
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS git-build
+ARG GIT_VERSION=2.47.1
+ARG GIT_SHA256_GITHUB=30654cc6c0142fa68050cc7b0ee6a2a65944288b907821781112efaf24293b23
+ARG GIT_SHA256_KERNEL=f4c4e98667800585d218dfdf415eb72f73baa7abcac4569e2ce497970f8d6665
+RUN set -e; apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl gcc make libc6-dev \
+        libcurl4-gnutls-dev libexpat1-dev zlib1g-dev libssl-dev \
+    && fetch() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o /tmp/git.tar.gz "$1" \
+                 && echo "$2  /tmp/git.tar.gz" | sha256sum -c -; } \
+    && { fetch "https://github.com/git/git/archive/refs/tags/v${GIT_VERSION}.tar.gz" "${GIT_SHA256_GITHUB}" \
+         || fetch "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" "${GIT_SHA256_KERNEL}" \
+         || fetch "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" "${GIT_SHA256_KERNEL}"; } \
+    && tar -xzf /tmp/git.tar.gz -C /tmp \
+    && echo "${GIT_VERSION}" > /tmp/git-${GIT_VERSION}/version \
+    && build() { make -C /tmp/git-${GIT_VERSION} -j"$(nproc)" prefix=/usr/local CFLAGS="-O2 -Wall" LDFLAGS=-s \
+                 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 INSTALL_SYMLINKS=1 "$@"; } \
+    && build all && build DESTDIR=/out/root install \
+    && mv /out/root/usr/local/bin/git /out/git && chmod 0750 /out/git
+
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+
+# ── renewal date ──────────────────────────────────────────────────────────────
+# Release builds reuse cached layers, so system packages stay as old as this date. Raising it
+# builds every step below new, with current packages. Raise the digest of the base image with it.
+ARG PACKAGES_DATE=2026-12-27
 
 # ── system deps ──────────────────────────────────────────────────────────────
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN echo "system packages of ${PACKAGES_DATE}" \
+    && apt-get update && apt-get install -y --no-install-recommends \
     # X11 virtual display (Xvfb + xrandr for per-session displays)
     xvfb \
     x11-utils \
@@ -31,6 +64,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     supervisor \
     build-essential \
     libgit2-dev \
+    # headers for Python / npm packages that compile against curl or expat
+    libcurl4-gnutls-dev \
+    libexpat1-dev \
     pkg-config \
     # X11 C libs used by python-xlib / ctypes XFixes cursor calls
     libx11-dev \
@@ -42,11 +78,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     gnupg \
     lsb-release \
-    # SSH / Git
+    # SSH / Git (git itself is built from source; these are its runtime libs)
     openssh-client \
-    git \
+    libcurl3-gnutls \
+    libexpat1 \
+    libssl3 \
+    zlib1g \
     rsync \
-    # Code search (tech debt TODO/FIXME scanning)
+    # Code search
     ripgrep \
     # Debugging / network utils
     net-tools \
@@ -78,12 +117,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxdamage1 \
     libxcomposite1 \
     libdbus-1-3 \
+    && rm -rf /var/lib/apt/lists/* \
+    # 30 MB debugging tool of gcc, not needed to compile
+    && rm -f /usr/bin/*lto-dump*
+
+# ── agent sandbox: bubblewrap >= 0.12.0 ─
+# Renewed with PACKAGES_DATE. The version is checked in the agent step at the end, which
+# does not come from the cache when the agent changed.
+RUN echo "bubblewrap of ${PACKAGES_DATE}" \
+    && apt-get update && apt-get install -y --no-install-recommends bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 
 # ── node.js 22.x (LTS) — ACP adapters / npx at runtime; pi needs >=22.19 ─────
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
-    && rm -rf /var/lib/apt/lists/*
+    # headers: node-gyp downloads its own copy
+    && rm -rf /var/lib/apt/lists/* /usr/include/node /root/.npm \
+    && node --version | grep '^v22\.'
 
 # ── docker cli + daemon (docker-in-docker support) ────────────────────────────
 # Two runtime modes selected automatically in entrypoint.sh:
@@ -98,34 +148,11 @@ RUN curl -fsSL https://download.docker.com/linux/debian/gpg \
         docker-ce \
         docker-ce-cli \
         containerd.io \
-    && rm -rf /var/lib/apt/lists/*
-
-# ── jj (Jujutsu) — drives managed repositories. Its git backend needs git >= 2.42;
-#    bookworm (and its backports) ship 2.39, so git is built from source into
-#    /usr/local, which shadows /usr/bin/git on PATH ─────────────────────────────
-#    Primary source: the GitHub tag archive (fast from CI runners); fallback: the
-#    kernel.org release tarball. They are different files, each pinned by sha256.
-#    The GitHub archive has no generated version file, so it is written below.
-ARG GIT_VERSION=2.47.1
-ARG GIT_SHA256_GITHUB=30654cc6c0142fa68050cc7b0ee6a2a65944288b907821781112efaf24293b23
-ARG GIT_SHA256_KERNEL=f4c4e98667800585d218dfdf415eb72f73baa7abcac4569e2ce497970f8d6665
-ARG JJ_VERSION=0.47.1
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        libcurl4-gnutls-dev libexpat1-dev zlib1g-dev libssl-dev \
-    && fetch() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o /tmp/git.tar.gz "$1" \
-                 && echo "$2  /tmp/git.tar.gz" | sha256sum -c -; } \
-    && { fetch "https://github.com/git/git/archive/refs/tags/v${GIT_VERSION}.tar.gz" "${GIT_SHA256_GITHUB}" \
-         || fetch "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" "${GIT_SHA256_KERNEL}" \
-         || fetch "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.gz" "${GIT_SHA256_KERNEL}"; } \
-    && tar -xzf /tmp/git.tar.gz -C /tmp \
-    && echo "${GIT_VERSION}" > /tmp/git-${GIT_VERSION}/version \
-    && make -C /tmp/git-${GIT_VERSION} -j"$(nproc)" prefix=/usr/local NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 all \
-    && make -C /tmp/git-${GIT_VERSION} prefix=/usr/local NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 install \
-    && rm -rf /tmp/git.tar.gz /tmp/git-${GIT_VERSION} /var/lib/apt/lists/* \
-    && /usr/local/bin/git --version
-RUN curl -fsSL "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-$(uname -m)-unknown-linux-musl.tar.gz" \
-        | tar -xz -C /usr/local/bin ./jj \
-    && /usr/local/bin/jj --version
+        docker-compose-plugin \
+        docker-buildx-plugin \
+    && rm -rf /var/lib/apt/lists/* /usr/bin/ctr \
+    && docker compose version \
+    && docker buildx version
 
 # ── mrgr user (runs mrgr-agent; remapped to host UID/GID at runtime) ─────────
 # kvm group: GID 994 is a common host default; entrypoint.sh re-syncs it at runtime from
@@ -139,6 +166,19 @@ RUN groupadd -g 994 kvm \
 RUN groupadd -g 1001 agent \
     && useradd -u 1001 -g 1001 -m -s /bin/bash agent
 
+# ── git + jj (Jujutsu, drives managed repositories) ───────────────────────────
+# Restricted to the mrgr group (jails run as mrgr and may use them; .git/.jj stay read-only
+# there). The rights are set where the files are made: a later chown would store them twice.
+COPY --from=git-build /out/root/usr/local/ /usr/local/
+COPY --from=git-build --chown=root:mrgr /out/git /usr/local/bin/git
+RUN set -e; [ "$(stat -c '%U:%G %a' /usr/local/bin/git)" = "root:mrgr 750" ]; \
+    git --version; ldd /usr/local/libexec/git-core/git-remote-https > /tmp/ldd; \
+    if grep "not found" /tmp/ldd; then exit 1; fi; rm /tmp/ldd
+ARG JJ_VERSION=0.47.1
+RUN set -e; curl -fsSL -o /tmp/jj.tgz "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-$(uname -m)-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/jj.tgz -C /tmp ./jj; install -o root -g mrgr -m 0750 /tmp/jj /usr/local/bin/jj; \
+    rm -f /tmp/jj.tgz /tmp/jj; jj --version
+
 # ── log directory ─────────────────────────────────────────────────────────────
 RUN mkdir -p /var/log/mrgr && chown mrgr:mrgr /var/log/mrgr
 
@@ -146,24 +186,8 @@ RUN mkdir -p /var/log/mrgr && chown mrgr:mrgr /var/log/mrgr
 RUN printf "Host *\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n" \
     >> /etc/ssh/ssh_config
 
-# ── chromium policy: explicitly allow CDP / DevTools ─────────────────────────
-RUN mkdir -p /etc/chromium/policies/managed
-COPY docker/chromium-policies.json /etc/chromium/policies/managed/policies.json
-
-# ── supervisord ───────────────────────────────────────────────────────────────
-COPY docker/supervisord.conf /etc/supervisor/supervisord.conf
-
 # ── agent sandbox: nsjail + the root jail launcher ─
 COPY --from=nsjail-build /src/nsjail/nsjail /usr/local/bin/nsjail
-
-# ── agent sandbox: bubblewrap >= 0.12.0 ─
-# Own step: the big apt step above may come from an old build cache with an older bubblewrap.
-# "0.12.0~" sorts before every Debian revision of 0.12.0 (e.g. 0.12.0-1~deb12u1).
-RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap \
-    && rm -rf /var/lib/apt/lists/* \
-    && v="$(dpkg-query -W -f='${Version}' bubblewrap)" \
-    && { dpkg --compare-versions "$v" ge "0.12.0~" \
-         || { echo "ERROR: bubblewrap $v is too old, 0.12.0 or newer is needed" >&2; exit 1; }; }
 
 # ── agent sandbox: Fence, pinned + checksum ─
 # bwrap must not be setuid: bubblewrap >= 0.12 refuses to start then. It uses unprivileged user
@@ -182,26 +206,28 @@ RUN set -e; arch="$(uname -m)"; \
 # CLI of its own @anthropic-ai/claude-agent-sdk dependency, fetched by npx into ~/.npm (home volume).
 
 # ── pi CLI, spawned by the registry's pi-acp adapter (backend "acp-pi-acp") ───
-RUN npm install -g @earendil-works/pi-coding-agent@1.7.0
+RUN npm install -g @earendil-works/pi-coding-agent@1.7.0 && rm -rf /root/.npm
 
 ENV LC_ALL=C.UTF-8
 ENV LANG=C.UTF-8
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 
+# ── fonts ─────────────────────────────────────────────────────────────────────
+# The ones playwright's install-deps wants; here they do not depend on requirements.txt.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji \
+        fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei xfonts-scalable \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── bytecode of the Python stdlib ─────────────────────────────────────────────
+# The base image ships almost none and /usr/local is read-only in the jails, so without
+# this every command there compiles the stdlib modules it imports again.
+RUN python3 -m compileall -q /usr/local/lib/python3.12
+
 # ── python virtualenv ─────────────────────────────────────────────────────────
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-
-# ── d (deploy tool, public dtool repo, pinned commit) ────────────────────────
-RUN pip install --no-cache-dir "git+https://github.com/fluder/dtool@49dffc70363d7ffd80e60aaa59804d22668b39ce"
-
-# ── shared libraries (baked into the mrgr_lib base image — see _lib/Dockerfile) ─
-COPY --from=mrgr_lib:latest /_lib/common        /opt/mrgr/_lib/common
-COPY --from=mrgr_lib:latest /_lib/api_interface /opt/mrgr/_lib/api_interface
-RUN pip install --no-cache-dir \
-    /opt/mrgr/_lib/common \
-    /opt/mrgr/_lib/api_interface
 
 # ── agent python dependencies ─────────────────────────────────────────────────
 # Installed before the agent source is copied so that agent code changes don't
@@ -211,10 +237,14 @@ WORKDIR /opt/mrgr/agent
 COPY requirements.txt /tmp/agent-requirements.txt
 # The _lib entries are editable paths for local dev; they're installed above.
 RUN sed -i '/^-e /d' /tmp/agent-requirements.txt \
- && pip install --no-cache-dir -r /tmp/agent-requirements.txt
-# Install playwright system deps (fonts, nss, etc.) then tell playwright to use
+ && pip install --no-cache-dir -r /tmp/agent-requirements.txt \
+ # Playwright bundles a second Node.js: link the image's one in its place (a link, because
+ # jailed sessions do not get PLAYWRIGHT_NODEJS_PATH).
+ && node_bin="$(python -c 'import pathlib, playwright; print(pathlib.Path(playwright.__file__).parent / "driver" / "node")')" \
+ && test -f "$node_bin" && ln -sf /usr/bin/node "$node_bin" && playwright --version
+# Install what is still missing of playwright's system deps, then tell playwright to use
 # the system Chromium binary instead of downloading its own.
-RUN playwright install-deps chromium
+RUN playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
 ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 
 # ── mrgr home — one volume for all CLI state (~/.claude, ~/.claude.json, ~/.pi,
@@ -237,12 +267,22 @@ VOLUME ["/mrgr"]
 # Its overlay storage can't sit on the container's own overlay layer, so it needs a volume.
 VOLUME ["/var/lib/docker"]
 
-# ── restrict git/jj to the mrgr group (jails run as mrgr and may use them; .git/.jj stay
-# read-only there) ─────────────────────────────────────────────────────────────
-# Debian's git (2.39, shadowed by /usr/local/bin/git) is removed so only one git is on the image.
-RUN rm -rf /usr/bin/git /usr/bin/git-* /usr/lib/git-core \
-    && chown root:mrgr /usr/local/bin/git && chmod 0750 /usr/local/bin/git \
-    && chown root:mrgr /usr/local/bin/jj && chmod 0750 /usr/local/bin/jj
+# ── d (deploy tool, public dtool repo, pinned commit) ────────────────────────
+RUN pip install --no-cache-dir "git+https://github.com/fluder/dtool@49dffc70363d7ffd80e60aaa59804d22668b39ce"
+
+# ── shared libraries (baked into the mrgr_lib base image — see _lib/Dockerfile) ─
+COPY --from=mrgr_lib:latest /_lib/common        /opt/mrgr/_lib/common
+COPY --from=mrgr_lib:latest /_lib/api_interface /opt/mrgr/_lib/api_interface
+RUN pip install --no-cache-dir \
+    /opt/mrgr/_lib/common \
+    /opt/mrgr/_lib/api_interface
+
+# ── chromium policy: explicitly allow CDP / DevTools ─────────────────────────
+RUN mkdir -p /etc/chromium/policies/managed
+COPY docker/chromium-policies.json /etc/chromium/policies/managed/policies.json
+
+# ── supervisord ───────────────────────────────────────────────────────────────
+COPY docker/supervisord.conf /etc/supervisor/supervisord.conf
 
 # ── entrypoint — runtime UID/GID remapping + DinD ────────────────────────────
 # Set PUID/PGID to your host user's UID/GID (default: 1000).
@@ -273,25 +313,16 @@ ENV MRGR_DATA_ROOT=/mrgr
 ENV MRGR_AGENT_SESSIONS_PATH=/mrgr/agent_sessions
 ENV MRGR_LOCAL_STORAGE_FOLDER=/mrgr/local_storage
 
-# ── docker compose + buildx plugins (Docker Compose deployments) ──────────────
-# From the docker apt repo added above. Own late step, so adding them keeps the cached layers above.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        docker-compose-plugin \
-        docker-buildx-plugin \
-    && rm -rf /var/lib/apt/lists/* \
-    && docker compose version \
-    && docker buildx version
-
-# ── bytecode of the Python stdlib ─────────────────────────────────────────────
-# The base image ships almost none and /usr/local is read-only in the jails, so without
-# this every command there compiles the stdlib modules it imports again.
-RUN python3 -m compileall -q /usr/local/lib/python3.12
-
 # ── agent ─────────────────────────────────────────────────────────────────────
 COPY . /opt/mrgr/agent
 # Strip local editable paths before building the wheel (setup.py passes
 # requirements.txt to install_requires and setuptools rejects -e entries).
-RUN sed -i '/^-e /d' requirements.txt \
+# The bubblewrap check is here because this step is new with every agent change, while the
+# bubblewrap step may come from an old cache. "0.12.0~" sorts before every Debian revision of 0.12.0.
+RUN v="$(dpkg-query -W -f='${Version}' bubblewrap)" \
+ && { dpkg --compare-versions "$v" ge "0.12.0~" \
+      || { echo "ERROR: bubblewrap $v is too old, 0.12.0 or newer is needed: raise PACKAGES_DATE" >&2; exit 1; }; } \
+ && sed -i '/^-e /d' requirements.txt \
  && pip install --no-cache-dir --no-deps .
 
 # ── supervisord agent config ──────────────────────────────────────────────────

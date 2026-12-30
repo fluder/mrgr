@@ -1,6 +1,7 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import { AgentPaneStore, clampOverlayWidth } from "../store";
 import { t } from "@/i18n";
 import { SWIPE_GUARD_CLASS, useSwipe } from "@/utils/swipe";
@@ -94,12 +95,12 @@ const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
                     <span className="team_sidebar__title">{store.hasTeam ? team!.team_name || t("team_title") : t("team_title")}</span>
                     {store.hasTeam && (
                         <Clickable stopPropagation onClick={() => store.setUsageOpen(true)}>
-                            <button className="team_sidebar__settings" title={t("team_usage")} data-testid="team-usage-btn">Σ</button>
+                            <button className="team_sidebar__settings" title={t("team_usage")} data-testid="team-usage-btn"><Icon name="sum" /></button>
                         </Clickable>
                     )}
                     {store.hasTeam && (
                         <Clickable stopPropagation onClick={() => store.setTeamDialogOpen(true)}>
-                            <button className="team_sidebar__settings" title={t("team_settings")} data-testid="team-settings-btn">⚙</button>
+                            <button className="team_sidebar__settings" title={t("team_settings")} data-testid="team-settings-btn"><Icon name="gear" /></button>
                         </Clickable>
                     )}
                 </div>

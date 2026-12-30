@@ -5,19 +5,22 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import heapq
+import itertools
 import json
 import logging
 import os
 import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Iterator, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr
 
 from common import Observable, mask_url_credentials
 from agent.app.agent import prompts
 from agent.app.agent.agent_session import AgentSession, PromptFile, TabSettings
+from agent.app.agent.find_text import find_text
 from agent.app.agent.history_store import WINDOW
 from agent.shared.types import Attachment, ContextRef, ContextRefType, IncomingItem, PromptEventType
 from agent.app import attachments as attachments_store
@@ -390,8 +393,11 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         team._refresh_links()
         _catalog_listeners.append(team._refresh_members)
         _live_teams.append(team)
+        from agent.app.repository.managed.managed_repository import ManagedRepository
         from agent.app.repository.managed import managed_repository_workspace as mrw
         mrw.review_listeners.append(team._on_review)
+        mrw.delivery_times.append(team._delivered_at)
+        ManagedRepository.update_review_times(project.managed_repo_url)  # opened before the tasks were loaded
         try:
             for member_id, session_id in list(team._sessions.items()):
                 session = team._session(session_id)
@@ -425,6 +431,8 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         from agent.app.repository.managed import managed_repository_workspace as mrw
         if self._on_review in mrw.review_listeners:
             mrw.review_listeners.remove(self._on_review)
+        if self._delivered_at in mrw.delivery_times:
+            mrw.delivery_times.remove(self._delivered_at)
         if self._refresh_members in _catalog_listeners:
             _catalog_listeners.remove(self._refresh_members)
         if self in _live_teams:
@@ -445,6 +453,26 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         limit = min(max(limit, 1), WINDOW)
         found = await asyncio.to_thread(self._read_older, member_id, before, limit + 1)
         return {"items": [m.model_dump(mode="json") for m in found[:limit][::-1]], "more": len(found) > limit}
+
+    @ui_exposed
+    async def newer_items(self, member_id: str, after: int, limit: int = WINDOW) -> dict:
+        """Up to `limit` messages of the member's chat numbered over `after`, as older_items gives them, and
+        whether there are newer ones; if not, the last one is the newest of the chat."""
+        self._member(member_id)
+        limit = min(max(limit, 1), WINDOW)
+        found = await asyncio.to_thread(self._read_newer, member_id, after, limit + 1)
+        # Not stored yet. Nothing is awaited from here on: what comes after the answer reaches the page as a change.
+        after = found[-1].n if found else after
+        found += sorted((m for m in self.all_messages if m.n > after and in_member_chat(m, member_id)), key=lambda m: m.n)
+        return {"items": [m.model_dump(mode="json") for m in found[:limit]], "more": len(found) > limit}
+
+    @ui_exposed
+    async def find_text(self, member_id: str, text: str, session: "Session" = None) -> Optional[dict]:
+        """The numbers (TeamMessage.n) of the messages of the member's chat that show `text`, newest first, and
+        whether there are more: {"hits": [...], "more": bool}; None if a newer search ended this one (find_text.py)."""
+        self._member(member_id)
+        live = [m for m in self.all_messages if in_member_chat(m, member_id)]
+        return await find_text(session, member_id, self._rows_back(member_id, live), text)
 
     @ui_exposed
     def messages_since(self, seq: int) -> list[TeamMessage]:
@@ -617,7 +645,7 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             raise ValueError("empty message")
         party = self._send_party(member_id, to)
         if is_project(party):
-            self._check_project_message(member_id, to, text, urgent, files)
+            self._check_project_message(member_id, to, text, urgent)
         await self._check_member_files(member_id, files)
         return await self._hold_or_send(member_id, party, to, text, urgent, files)
 
@@ -655,7 +683,13 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         del rt.drafts[party]
         rt.cleared.add(party)
         self._log(member_id, "draft_confirmed", draft=draft.id)
-        return await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files, draft.question)
+        try:
+            return await self._send_now(member_id, draft.to, draft.text, draft.urgent, draft.files, draft.question)
+        except ValueError:
+            if is_project(party):  # nothing went out: it can be confirmed again
+                rt.cleared.discard(party)
+                rt.drafts.setdefault(party, draft)
+            raise
 
     async def _send_drafts(self, member_id: str, why: str) -> None:
         """Its held drafts go out as they are (a held message is never lost)."""
@@ -774,8 +808,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
 
     # -- mid-turn messages (members, via the CLI facade) --------------------------------
 
+    _PREVIEW_COPY_WAIT = 1.5  # seconds: the `mrgr` command waits 2 s for its preview
+
     @ui_exposed
-    def preview(self, member_id: str) -> str:
+    async def preview(self, member_id: str) -> str:
         """Appended to the output of each `mrgr` command the member runs during its turn: messages
         queued for it since, each shown once. They stay queued (delivered after the turn) unless
         it acks them or replies to their sender."""
@@ -787,9 +823,20 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
         new = [m for m in self._queued(member_id) if m.id not in rt.previewed]
         if not new:
             return ""
+        files: dict[str, list[PromptFile]] = {}
+        if any(m.attachments for m in new):
+            try:
+                files = await asyncio.wait_for(asyncio.to_thread(
+                    self._member_files, member_id, [m for m in new if m.attachments]), self._PREVIEW_COPY_WAIT)
+            except TimeoutError:
+                return ""  # the copy goes on: a later command shows them, or the delivery after the turn
+            # Meanwhile the turn may have ended, or they were acked or shown by another command.
+            ids = {m.id for m in new}
+            new = [m for m in self._queued(member_id) if m.id in ids and m.id not in rt.previewed]
+            if not new or not session.is_streaming:
+                return ""
         rt.previewed |= {m.id for m in new}
         self._log(member_id, "preview", items=len(new))
-        files = self._member_files(member_id, [m for m in new if m.attachments])
         notice = self._inbox_notice(new, files, member_id)
         self._guard_items(member_id, "mid_turn", len(notice), new)
         return notice
@@ -1285,9 +1332,10 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
             return out
         store = self._attachments()
         for m in msgs:
+            names = attachments_store.inbox_names(m.attachments)
             for a in m.attachments:
                 try:
-                    path = store.deliver(a, folder, m.id)
+                    path = store.deliver(a, folder, m.id, names[a.id])
                 except (OSError, ValueError):
                     logger.warning("team: copying attachment %s to %s failed", a.id, member_id, exc_info=True)
                     continue
@@ -1683,17 +1731,30 @@ class ProjectTeam(TaskOps, DoerOps, KnowledgeOps, KnowledgeImportOps, ReminderOp
 
     def _read_older(self, member_id: str, before: int, count: int) -> list[TeamMessage]:
         """Up to `count` stored messages of the member's chat under `before`, newest first (blocking)."""
-        out: list[TeamMessage] = []
-        for d in message_log.read_back(self._root, before, member_id):
+        return list(itertools.islice(self._chat_of(member_id, message_log.read_back(self._root, before, member_id)), count))
+
+    def _read_newer(self, member_id: str, after: int, count: int) -> list[TeamMessage]:
+        """Up to `count` stored messages of the member's chat over `after`, oldest first (blocking)."""
+        return list(itertools.islice(self._chat_of(member_id, message_log.read_on(self._root, after, member_id)), count))
+
+    def _chat_of(self, member_id: str, stored: Iterator[dict]) -> Iterator[TeamMessage]:
+        for d in stored:
             try:
                 m = TeamMessage(**d)
             except Exception:
                 continue
             if in_member_chat(m, member_id):
-                out.append(m)
-                if len(out) >= count:
-                    break
-        return out
+                yield m
+
+    def _rows_back(self, member_id: str, live: list[TeamMessage]) -> Iterator[tuple[int, dict]]:
+        """The member's chat with its numbers, newest first: the stored messages and those of `live` that are
+        not stored yet (blocking)."""
+        stored = self._chat_of(member_id, message_log.read_back(self._root, self._seq + 1, member_id))
+        last = None
+        for m in heapq.merge(sorted(live, key=lambda m: -m.n), stored, key=lambda m: -m.n):
+            if m.n != last:
+                yield m.n, m.model_dump(mode="json")
+            last = m.n
 
     async def _disk_messages(self, match, limit: int = 0) -> list[TeamMessage]:
         """Stored messages that match (dicts), newest first, up to `limit` (0: all): for the rare

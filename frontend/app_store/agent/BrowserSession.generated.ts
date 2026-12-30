@@ -36,6 +36,7 @@ export interface BrowserSessionData {
     attached_label: string | null;
     owner: string | null;
     owner_session_id: string | null;
+    card_shown_at: number | null;
 }
 
 export class BrowserSessionStore {
@@ -64,6 +65,7 @@ export class BrowserSessionStore {
     attached_label: string | null;
     owner: string | null;
     owner_session_id: string | null;
+    card_shown_at: number | null;
     private _transport: AgentTransport;
     private _chainPath: string[];
 
@@ -94,6 +96,7 @@ export class BrowserSessionStore {
         this.attached_label = wrapEntity(data.attached_label, transport, [...chainPath, "attached_label"]) ?? null;
         this.owner = wrapEntity(data.owner, transport, [...chainPath, "owner"]) ?? null;
         this.owner_session_id = wrapEntity(data.owner_session_id, transport, [...chainPath, "owner_session_id"]) ?? null;
+        this.card_shown_at = wrapEntity(data.card_shown_at, transport, [...chainPath, "card_shown_at"]) ?? null;
         makeObservable(this, {
             id: observable,
             cwd: observable,
@@ -119,6 +122,7 @@ export class BrowserSessionStore {
             attached_label: observable,
             owner: observable,
             owner_session_id: observable,
+            card_shown_at: observable,
         });
     }
 
@@ -182,16 +186,16 @@ export class BrowserSessionStore {
         return callRpc(this._transport, this._chainPath, "mouse_move", [x, y], {});
     }
 
-    async mouse_button(button: any, pressed: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "mouse_button", [button, pressed], {});
+    async mouse_button(button: any, pressed: any, session?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "mouse_button", [button, pressed, session], {});
     }
 
     async scroll(dy: any, dx?: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "scroll", [dy, dx], {});
     }
 
-    async key(keysym: any, pressed: any): Promise<any> {
-        return callRpc(this._transport, this._chainPath, "key", [keysym, pressed], {});
+    async key(keysym: any, pressed: any, session?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "key", [keysym, pressed, session], {});
     }
 
     async key_tap(keysym: any): Promise<any> {

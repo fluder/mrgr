@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
+_CLAIMED_STAYS = 10.0  # seconds a claimed done clone stays listed, for the claims of other open pages
+
 
 def _shown(text: str) -> str:
     """text without the login and the query of the URLs in it (either may hold a token)."""
@@ -38,6 +40,7 @@ class CloneJob(Observable):
 
     _pid: Optional[int] = PrivateAttr(default=None)  # the jj process (leader of its process group)
     _cancelled: bool = PrivateAttr(default=False)
+    _claimed: bool = PrivateAttr(default=False)
 
     @ui_exposed
     def cancel(self) -> bool:
@@ -51,10 +54,15 @@ class CloneJob(Observable):
     @ui_exposed
     def claim(self) -> bool:
         """Take a finished clone off the list. True only for the first caller: the one that
-        creates the project entry of a done clone."""
-        if self.status == "cloning" or self.id not in clone_catalog.jobs:
+        creates the project entry of a done clone. A done clone leaves the list a moment later:
+        other open pages report it too and get False."""
+        if self.status == "cloning" or self._claimed:
             return False
-        clone_catalog.jobs = {k: v for k, v in clone_catalog.jobs.items() if k != self.id}
+        self._claimed = True
+        if self.status == "done":
+            asyncio.get_running_loop().call_later(_CLAIMED_STAYS, clone_catalog._remove, self)
+        else:
+            clone_catalog._remove(self)
         return True
 
     def _kill(self) -> bool:
@@ -72,10 +80,16 @@ class CloneCatalog(ObservableRoot):
         """Await opening (opening the managed repository of repo_url); a clone of repo_url running
         meanwhile (whoever started it) shows here as a job until claimed. The opening goes on
         when the caller is gone (page reload)."""
+        for earlier in list(self.jobs.values()):
+            if earlier._claimed and earlier.repo_url == repo_url:  # must not answer for this opening
+                self._remove(earlier)
         job = CloneJob(id=uuid.uuid4().hex, repo_url=repo_url)
         task = asyncio.ensure_future(self._follow(job, opening))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())  # nobody may await it
         return await asyncio.shield(task)
+
+    def _remove(self, job: CloneJob) -> None:
+        self.jobs = {k: v for k, v in self.jobs.items() if k != job.id}
 
     def _report(self, job: CloneJob, pid: int, phase: str, percent: Optional[int]) -> None:
         job._pid = pid

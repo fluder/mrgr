@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% if is_about or is_auth or not search_indexing %}<meta name="robots" content="noindex">{% endif %}
+    <title>{% block title %}{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
+    <script src="{{ url_for('static', filename='main.js') }}" defer></script>
+    {% block head %}
+    {% endblock %}
+</head>
+<body>
+{# The sections are on the first page: from the sign-in page the links lead back to it. #}
+{% set home = "/" if is_auth else "" %}
+<header class="header">
+    <div class="header__inner">
+        <a class="header__logo" href="{{ '/' if is_auth else '#top' }}">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="" width="32" height="32">
+            <span>mrgr</span>
+        </a>
+        <nav class="header__nav" aria-label="Main">
+            <a href="{{ home }}#features">Features</a>
+            <a href="https://github.com/fluder/mrgr/tree/main/docs">Docs</a>
+            <a href="https://github.com/fluder/mrgr">GitHub</a>
+            {% if not is_about %}<a href="/sign-in">Sign in</a>{% endif %}
+        </nav>
+        {% if is_about %}<a class="button header__button" href="/">Back to the app</a>
+        {% else %}<a class="button header__button" href="/sign-up">Try it</a>{% endif %}
+        <details class="header__menu">
+            <summary aria-label="Menu"><span></span></summary>
+            <nav class="header__menu_list" aria-label="Menu">
+                <a href="{{ home }}#features">Features</a>
+                <a href="https://github.com/fluder/mrgr/tree/main/docs">Docs</a>
+                <a href="https://github.com/fluder/mrgr">GitHub</a>
+                {% if not is_about %}<a href="/sign-in">Sign in</a>{% endif %}
+            </nav>
+        </details>
+    </div>
+</header>
+<main id="top">
+    {% block content %}{% endblock %}
+</main>
+{% block footer %}
+<footer class="footer">
+    <div class="footer__inner">
+        <span class="footer__logo">mrgr</span>
+        <a href="https://github.com/fluder/mrgr/tree/main/docs">Docs</a>
+        <a href="https://github.com/fluder/mrgr">GitHub</a>
+        <a href="https://github.com/fluder/mrgr/issues">Issues</a>
+    </div>
+</footer>
+{% endblock %}
+</body>
+</html>

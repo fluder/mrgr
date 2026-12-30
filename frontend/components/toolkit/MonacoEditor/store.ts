@@ -10,12 +10,6 @@ export interface LineDecoration {
     type: 'added' | 'modified';
 }
 
-export interface EditorContextMenuAction {
-    id: string;
-    label: string;
-    run: (line: number) => void;
-}
-
 export const BASE_FONT_SIZE = 13;
 export const BASE_LINE_HEIGHT = 20;
 export const MIN_FONT_SIZE = 8;
@@ -46,8 +40,6 @@ export class MonacoEditorStore {
 
     scrollToLine: number | null = null;
     onCtrlClickSymbol: (symbol: string, line: number, col: number) => void = noop;
-    // Extra items in Monaco's context menu (modified side in diff mode); `run` gets the cursor line.
-    contextMenuActions: EditorContextMenuAction[] = [];
     onScrollToLineDone: () => void = noop;
 
     // Merge-conflict CodeLens: enabled for the code editor; a provider renders
@@ -249,10 +241,6 @@ export class MonacoEditorStore {
         if (value !== undefined) this.onCtrlClickSymbol = value;
     }
 
-    setContextMenuActions(value: EditorContextMenuAction[] | undefined) {
-        if (value !== undefined) this.contextMenuActions = value;
-    }
-
     setValueReady(value: boolean | undefined) {
         if (value !== undefined) this.valueReady = value;
     }
@@ -302,11 +290,6 @@ export class MonacoEditorStore {
         return this.diff
             ? (this.editor as monaco.editor.IStandaloneDiffEditor).getModifiedEditor()
             : (this.editor as monaco.editor.IStandaloneCodeEditor);
-    }
-
-    /** 1-based cursor line of `codeEditor` (1 when there's no editor/cursor). */
-    getCursorLine(): number {
-        return this.codeEditor?.getPosition()?.lineNumber ?? 1;
     }
 
     // Returns the find widget's textarea if the find widget is currently open.

@@ -1,5 +1,6 @@
 import { autorun, comparer, reaction, runInAction, untracked, when } from "mobx";
 import { isImagePath, MAX_IMAGE_BYTES } from "@/components/toolkit/ImagePreview/store";
+import { imageResolver, type ImageResolver } from "@/components/toolkit/ImagePreview/project_image";
 import { initComponentStore } from "@/utils/mobx";
 import { appStore } from "@/app_store";
 import { t, type TranslationKey } from "@/i18n";
@@ -10,11 +11,11 @@ import type { GitStatusEntry } from "@/app_store/git";
 import { type Tab, evictAndAddTab } from "@/components/toolkit/Tabs/store";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { MonacoEditorStore } from "@/components/toolkit/MonacoEditor/store";
-import { TechDebtDialogStore } from "@/components/TechDebtDialog/store";
-import { PhysicalRepositoryStore, PhysicalRepositoryWorkspaceStore, ManagedRepositorySessionStore, ManagedRepositoryWorkspaceStore, ChangeEntryStore, RepositoryChangeStore, SandboxSessionStore, SandboxStore, ManagedRepositoryChangeSetStore, ManagedRepositoryCommitStore, ReturnedChangeStore, ReviewDecisionStore, ResetApprovalStore } from "@/app_store/agent";
+import { PhysicalRepositoryStore, PhysicalRepositoryWorkspaceStore, ManagedRepositorySessionStore, ManagedRepositoryWorkspaceStore, ChangeEntryStore, RepositoryChangeStore, SandboxSessionStore, SandboxStore, ManagedRepositoryChangeSetStore, ManagedRepositoryCommitStore, ReturnedChangeStore, ResetApprovalStore } from "@/app_store/agent";
 import { MergeConflictError, MergeRequiredError, IdentityRequiredError } from "@/app_store/errors";
 import type { AgentSessionStore } from "@/app_store/agent";
 import { deliveryCommits } from "@/app_store/overlay";
+import { memberState } from "@/components/AgentPane/team/member";
 
 
 export interface DiffContent {
@@ -108,8 +109,18 @@ function asManagedWorkspace(container: unknown): ManagedRepositoryWorkspaceStore
     return null;
 }
 
-// How long the summary of a submitted review stays shown.
+// How long the summary of a submitted review, a pull or a push stays shown.
 const SUBMIT_TOAST_MS = 10_000;
+// The toast of a finished pull or push. `count`: commits that came in / went out; an agent that
+// reports none gives null or undefined.
+function syncToastText(action: "pull" | "push", count: number | null | undefined): string {
+    if (count === null || count === undefined) return t(action === "pull" ? "review_pulled" : "review_pushed");
+    if (count === 0) return t(action === "pull" ? "review_pull_up_to_date" : "review_push_nothing");
+    const lang = appStore.settings.currentSettings?.language ?? "en";
+    const cat = new Intl.PluralRules(lang === "ua" ? "uk" : lang).select(count);
+    const form = cat === "one" ? "one" : cat === "few" ? "few" : "many";
+    return t(`review_${action === "pull" ? "pulled" : "pushed"}_${form}`).replace("{n}", String(count));
+}
 // How long Reject all / Drop all waits for the decisions to arrive before leaving Submit to the user.
 const SUBMIT_REPLAN_TIMEOUT_MS = 10_000;
 
@@ -165,7 +176,7 @@ export interface ReviewSessionGroup {
     // Returned at the last submit; the agent is reworking them (section locked until it hands in).
     returned: ReturnedChangeStore[];
     // The user's decisions in the combined view (each file's final diff), kept apart from the per-change ones.
-    combined: ReviewDecisionStore[];
+    combined: { path: string; decision: string; reason: string }[];
     // Changes whose kept approval was reset by a rework that changed their own diff.
     resetApprovals: ResetApprovalStore[];
 }
@@ -180,6 +191,22 @@ export interface RejectTarget {
 }
 
 // Asking for changes without rejecting a file: a comment for the agent, the delivery goes back as it is.
+type Decision = { decision: string; reason: string } | null;
+
+// A decision of the user that the server has not answered yet.
+interface PendingDecision {
+    id: number;
+    value: Decision;
+    // What the server may show until it has this one: its data at the click and the user's earlier
+    // unanswered decisions. Anything else is somebody else's newer decision, which wins.
+    known: string[];
+}
+
+const decisionSig = (d: Decision): string => d ? `${d.decision}\n${d.reason}` : "";
+
+export type SetRun = "landing" | "returning" | "dropping";
+export type SetAction = SetRun | "reworking" | "returned";
+
 export class ReviewSectionStore {
     contextMenuStore = new ContextMenuStore();
     // One editor store per pane kind, as in the Code section (see CodeSectionStore).
@@ -188,7 +215,6 @@ export class ReviewSectionStore {
     get monacoEditorStore(): MonacoEditorStore {
         return appStore.state.vaultMode ? this._blockedEditorStore : this._recordedEditorStore;
     }
-    techDebtDialogStore = new TechDebtDialogStore();
     openTabs: Tab[] = [];
     // Tabs were just restored from the project: the stale ones are closed once the changes are known.
     private _pruneRestoredTabs = false;
@@ -225,6 +251,9 @@ export class ReviewSectionStore {
     // --- managed repo: handed-in agent changes ---
     // The section the user picked; null until then (the default applies: Agent changes if there are any).
     reviewMode: ReviewMode | null = null;
+    // The section of this visit of Review, decided once its lists are known: it holds until Review
+    // is left or the user picks another one. Null before that.
+    openMode: ReviewMode | null = null;
     // "Show all" in the Agent changes header: also the deliveries that are not delivered (withdrawn).
     showAllSets: boolean = false;
     // The search box under the Agent changes header: shown, its text, and focus due (once, on opening).
@@ -238,9 +267,16 @@ export class ReviewSectionStore {
     // the delivery's files combined. Kept while the page lives.
     changeTreeSessions: Set<string> = new Set();
     submittingSession: string | null = null;
-    // Decisions / actions waiting for the server's answer (spinners): "<changeId or session>|<path>",
-    // "change|<changeId>" and "<sessionId>|reject-all" / "<sessionId>|drop-all".
+    // Actions on a whole delivery waiting for the server's answer (spinners):
+    // "<sessionId>|reject-all" / "<sessionId>|drop-all".
     pendingKeys: Set<string> = new Set();
+    // Decisions laid over the server's data, so that a file moves to its group at the click:
+    // "c|<changeId>|<path>" (one change) and "s|<sessionId>|<path>" (combined view).
+    pendingDecisions: Map<string, PendingDecision> = new Map();
+    private _decisionId = 0;
+    // Per delivery: the decisions are sent one after the other, in click order. Resolves to false
+    // if one of them failed.
+    private _decisionQueue: Map<string, Promise<boolean>> = new Map();
     // The Submit review modal (null = closed). squashDescription is the user's edit (null = follow the agent's).
     submitModal: SubmitModalState | null = null;
     rejectTarget: RejectTarget | null = null;
@@ -248,6 +284,14 @@ export class ReviewSectionStore {
     // Summary shown after a submit.
     submitToast: { text: string } | null = null;
     private _submitTimer: ReturnType<typeof setTimeout> | null = null;
+    // The action running on a change set, per set. Answered, it shows until the set's data has moved.
+    actionRuns = new Map<string, { kind: SetRun; sig: string; answered: boolean }>();
+    // Team sets just returned whose holder hasn't started yet: the server answers before its team
+    // hands the return to the member.
+    reworkHandoffs = new Set<string>();
+    actionFailures = new Map<string, { kind: SetRun; text: string }>();
+    failureShown: string | null = null;
+
     private _pendingSubmit: { sessionId: string; opts: SubmitOpts } | null = null;
     // Lazily-created sandbox session used to write edited files back to the repo
     // working tree; the workspace watcher then refreshes `changes`.
@@ -265,17 +309,31 @@ export class ReviewSectionStore {
     vaultSaved: Map<string, string> = new Map();
     isSavingVault: boolean = false;
 
+    private _disposers: (() => void)[] = [];
+    private _disposed = false;
+
     constructor() {
-        initComponentStore(this, { _recordedEditorStore: false, _blockedEditorStore: false, techDebtDialogStore: false });
+        initComponentStore(this, { _recordedEditorStore: false, _blockedEditorStore: false, _disposers: false, _disposed: false, _decisionId: false, _decisionQueue: false });
         this._tabsLoaded = false;
 
         // Every expanded delivery has its full data loaded: also one published anew (a new set
         // object after a submit, a branch switch, a reconnect) while it stays expanded here.
-        reaction(
+        this._disposers.push(reaction(
             () => this.allChangeSets.filter(s => !s.loaded && this.expandedSessions.has(s.session_id)),
             pending => pending.forEach(s => this._setLoaded(s.session_id, true)),
             { fireImmediately: true },
-        );
+        ));
+
+        // Reworked changes come back open for the review (also after a reload, where nobody opened them).
+        this._disposers.push(reaction(
+            () => this.reviewSessions.filter(g => this.setAction(g) === "reworking").map(g => g.id),
+            (now, before) => before.filter(id => !now.includes(id)).forEach(id => {
+                const g = this.reviewSessions.find(x => x.id === id);
+                if (!g || g.returned.length > 0 || this.expandedSessions.has(id)) return;
+                this.toggleSessionCollapsed(id);
+            }),
+            { equals: comparer.structural },
+        ));
 
         // A store created while an overlay is already selected (e.g. the Team section opened after the
         // Review's store was released) opens that overlay's delivery / change in its list too.
@@ -284,7 +342,7 @@ export class ReviewSectionStore {
 
         // The overlay changed (select, branch select, landing): show the active file in the new
         // version, and fetch its content there.
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.overlay.current,
             (overlay, prev) => {
                 // Dropped because its delivery / change is gone (landed, returned, dropped): the
@@ -296,28 +354,40 @@ export class ReviewSectionStore {
                     this.closeTabs(this.openTabs.map(t => t.path).filter(p => !this._inBranchStatus(p)));
                     return;
                 }
-                // The agent changes list follows the overlay; the branch shows the changes list.
-                this.setReviewMode(overlay ? "agent" : "changes");
                 if (overlay) this._revealOverlay(overlay.sessionId, overlay.changeId);
                 const path = this.activeTabPath ?? this.syncedFileWithNoChanges ?? appStore.state.activeFilePath;
                 if (!path) return;
                 runInAction(() => { this.activeTabPath = null; this.syncedFileWithNoChanges = null; });
                 this._showPath(path);
             }
-        );
+        ));
         // A file leaves every delivery (also while another view is shown): its tab closes unless the
         // branch itself changes it.
-        appStore.overlay.onFilesGone(files => {
+        this._disposers.push(appStore.overlay.onFilesGone(files => {
             runInAction(() => this.closeTabs(files.map(f => f.path).filter(p => !this._inBranchStatus(p))));
-        });
-        autorun(() => {
+        }));
+        this._disposers.push(autorun(() => {
             const path = this.activeTabPath;
             // The overlay commit is read here so a new hand-in of the overlay reloads the file.
             if (path && appStore.overlay.currentRev) appStore.overlay.loadFile(path);
-        });
+        }));
+
+        // Each opening of Review (and of a project in it) decides the section anew: without own
+        // changes it is Agent changes if there are any, whatever was picked before.
+        this._disposers.push(reaction(
+            () => appStore.state.currentSection === "review" ? appStore.project.selectedProjectId : null,
+            () => { this.openMode = null; },
+        ));
+        this._disposers.push(autorun(() => {
+            if (this.openMode !== null || appStore.state.currentSection !== "review" || appStore.state.vaultMode) return;
+            if (appStore.project.isSelectingProject || this.loadState !== "loaded" || !appStore.git.changesKnown || !this.isManaged) return;
+            untracked(() => runInAction(() => {
+                this.openMode = this.totalChanges === 0 && this.handedInCount > 0 ? "agent" : this.effectiveMode;
+            }));
+        }));
 
         // Notification deep link (hand-in ready): show the agent changes.
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.state.reviewModeRequest,
             (mode) => {
                 if (!mode) return;
@@ -325,15 +395,27 @@ export class ReviewSectionStore {
                 runInAction(() => { appStore.state.reviewModeRequest = null; });
             },
             { fireImmediately: true },
-        );
+        ));
 
-        window.matchMedia(TOUCH_MEDIA_QUERY).addEventListener("change", (e) => {
+        // Nothing left to commit: the identity form that a commit opened goes too.
+        this._disposers.push(reaction(
+            () => this.totalChanges === 0,
+            empty => { if (empty && this.identityRequired && this.identityFor === "commit") this.dismissIdentity(); },
+        ));
+
+        const touchQuery = window.matchMedia(TOUCH_MEDIA_QUERY);
+        const onTouchChange = (e: MediaQueryListEvent) => {
             runInAction(() => { this.isMobile = e.matches; });
-        });
+        };
+        touchQuery.addEventListener("change", onTouchChange);
+        this._disposers.push(() => touchQuery.removeEventListener("change", onTouchChange));
 
-        window.matchMedia(LANDSCAPE_QUERY).addEventListener("change", (e) => {
+        const landscapeQuery = window.matchMedia(LANDSCAPE_QUERY);
+        const onLandscapeChange = (e: MediaQueryListEvent) => {
             runInAction(() => { this.isLandscape = e.matches; });
-        });
+        };
+        landscapeQuery.addEventListener("change", onLandscapeChange);
+        this._disposers.push(() => landscapeQuery.removeEventListener("change", onLandscapeChange));
 
         // Load persisted tabs from project
         const project = appStore.project.selectedProject;
@@ -361,7 +443,7 @@ export class ReviewSectionStore {
         // landed or returned, or it lives in a delivery that is not selected now). They are closed
         // once, as soon as the branch changes are known. Later changes are handled by the overlay
         // reaction above.
-        reaction(
+        this._disposers.push(reaction(
             () => this._pruneRestoredTabs && this.loadState === "loaded",
             ready => {
                 if (!ready) return;
@@ -369,10 +451,10 @@ export class ReviewSectionStore {
                 this.closeTabs(this.openTabs.map(t => t.path).filter(p => !this._inBranchStatus(p)));
             },
             { fireImmediately: true },
-        );
+        ));
 
         // Save tabs when they change
-        reaction(
+        this._disposers.push(reaction(
             () => this.openTabs.map(t => t.path).join(",") + "|" + (this.activeTabPath ?? ""),
             () => {
                 if (!this._tabsLoaded) return;
@@ -383,10 +465,10 @@ export class ReviewSectionStore {
                     this.isMobile,
                 );
             }
-        );
+        ));
 
         // Reload tabs when project changes
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.project.selectedProjectId,
             () => {
                 this._tabsLoaded = false;
@@ -413,14 +495,14 @@ export class ReviewSectionStore {
                 this._tabsLoaded = true;
                 this._pruneRestoredTabs = true;
             }
-        );
+        ));
 
         // Invalidate diff cache when git status changes so diffs stay accurate.
         // Also: if the currently-displayed "no changes" file just appeared in git
         // status (e.g. user saved it), auto-switch to showing its diff.
         // last_modified is included so saves to already-modified files (same labels)
         // still invalidate the diff cache. Reloading is left to the reaction below.
-        reaction(
+        this._disposers.push(reaction(
             () => this.loadState + "#" + this._changes.map(c => c.path + ":" + c.last_modified + ":" + changeToEntry(c).labels.join(",")).join("|"),
             () => {
                 console.log(`[ReviewSectionStore] git status changed, clearing diff cache`, {
@@ -439,13 +521,13 @@ export class ReviewSectionStore {
                 }
                 this._invalidateDiffs();
             }
-        );
+        ));
 
-        // Keep a diff loaded for every changed file (TODO/FIXME flags need them all)
+        // Keep a diff loaded for every changed file
         // plus the active tab. Self-healing: whatever cleared the cache (project
         // switch, git status change, agent reconnect, stale result dropped), any
         // path without a diff, in-flight load or error gets (re)loaded.
-        reaction(
+        this._disposers.push(reaction(
             () => {
                 if (this.loadState !== "loaded") return [];
                 const paths = new Set(this._changes.map(c => c.path));
@@ -455,22 +537,22 @@ export class ReviewSectionStore {
             },
             (missing) => { for (const path of missing) this._loadDiff(path); },
             { fireImmediately: true, equals: comparer.structural }
-        );
+        ));
 
         // Diffs that failed while the agent was restarting or signing in are retried once it is back
         // (connection restored or a new container object): clearing the errors lets the reaction above reload them.
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.agent.isConnected && appStore.agent.session.container,
             (ready) => { if (ready && this.diffErrors.size) runInAction(() => { this.diffErrors = new Set(); }); }
-        );
+        ));
 
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.state.repoActionRequest,
             (req) => { if (req) this._runRepoAction(req.action); }
-        );
+        ));
 
         // Direct open-in-review request from AgentPane widgets (bypasses git status check).
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.state.openInReviewRequest,
             (req) => {
                 if (!req) return;
@@ -479,21 +561,21 @@ export class ReviewSectionStore {
                     runInAction(() => { this.mobileAccordionIndex = 1; });
                 }
             }
-        );
+        ));
 
         // Sync active file from CodeSection: when global state changes to a relative
         // path that exists in git status, open/switch to that diff.
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.state.activeFilePath,
             (relativePath) => {
                 if (!relativePath) return;
                 if (appStore.state.vaultMode) this._showVaultFile(relativePath);
                 else this._showPath(relativePath, appStore.state.activeFileReveal);
             }
-        );
+        ));
 
         // Vault mode: its file is read through its own session; leaving the mode drops the file and the session.
-        reaction(
+        this._disposers.push(reaction(
             () => appStore.state.vaultMode ? (appStore.agent.session.vault_sandbox ?? null) : null,
             (source) => {
                 this._releaseVaultSession();
@@ -501,9 +583,9 @@ export class ReviewSectionStore {
                 else runInAction(() => { this.vaultFilePath = null; });
             },
             { fireImmediately: true }
-        );
+        ));
         // Same sync rule as the Code section: the buffer follows the file on disk, unless it holds unsaved edits.
-        autorun(() => {
+        this._disposers.push(autorun(() => {
             const path = this.vaultFilePath;
             const content = path ? this._vaultSession?.files[path] : undefined;
             if (!path || content === undefined) return;
@@ -511,11 +593,21 @@ export class ReviewSectionStore {
             const current = untracked(() => this.vaultBuffers.get(path));
             if (content === saved && current !== undefined && current !== saved) return;
             runInAction(() => { this.vaultBuffers.set(path, content); this.vaultSaved.set(path, content); });
-        });
-        reaction(
+        }));
+        this._disposers.push(reaction(
             () => ({ session: this._vaultSession, path: this.vaultFilePath }),
             ({ session, path }) => { if (session) void session.watch_files(path ? [path] : []); },
-        );
+        ));
+    }
+
+    // Called when the last view of this store is gone. Without it the store went on answering
+    // requests beside the next one, and one click pulled twice.
+    dispose() {
+        this._disposed = true;
+        this._disposers.forEach(d => d());
+        this._disposers = [];
+        this.dismissSubmitToast();
+        this._releaseVaultSession();
     }
 
     get mobileAccordionIndex() { return appStore.state.mobileAccordionIndex; }
@@ -541,7 +633,7 @@ export class ReviewSectionStore {
     }
 
     setSplitSizes(sizes: number[]) {
-        appStore.account.setSizesDraft("ui_split_sizes", sizes);
+        appStore.account.setListSplitSizes(sizes);
     }
 
     setActiveTab(path: string) {
@@ -553,6 +645,7 @@ export class ReviewSectionStore {
 
     setReviewMode(mode: ReviewMode) {
         this.reviewMode = mode;
+        this.openMode = mode;
     }
 
     setAccordionIndex(i: number) {
@@ -582,8 +675,7 @@ export class ReviewSectionStore {
     // Without a saved width the sidebar gets a fixed 340px (long branch, session and file names stay readable);
     // the diff area takes the rest.
     get splitSizes(): (number | string)[] {
-        const s = appStore.account.sizes("ui_split_sizes");
-        return s && s.length > 0 ? s : ["340px", "auto"];
+        return appStore.account.listSplitSizes;
     }
 
     commitSplitSizes() {
@@ -861,30 +953,6 @@ export class ReviewSectionStore {
         return this._changes.length;
     }
 
-    // TODO: this should be computed on the agent
-    get todoFlaggedPaths(): Set<string> {
-        const flagged = new Set<string>();
-        const TODO_RE = /TODO|FIXME/;
-        for (const [path, diff] of this.diffContents) {
-            const origCounts = new Map<string, number>();
-            for (const line of diff.original.split("\n")) {
-                origCounts.set(line, (origCounts.get(line) ?? 0) + 1);
-            }
-            let found = false;
-            for (const line of diff.modified.split("\n")) {
-                const count = origCounts.get(line) ?? 0;
-                if (count > 0) {
-                    origCounts.set(line, count - 1);
-                } else if (TODO_RE.test(line)) {
-                    found = true;
-                    break;
-                }
-            }
-            if (found) flagged.add(path);
-        }
-        return flagged;
-    }
-
     // MERGE_HEAD is set — a merge commit must be made to complete, even when
     // resolving the conflict left no net change (e.g. resolved to "ours").
     get isMerging(): boolean {
@@ -910,7 +978,48 @@ export class ReviewSectionStore {
     // A section is locked while its agent reworks returned changes (until it hands in, its
     // session is closed, mrgr restarts or the user stops waiting): no decisions, no submit.
     isLocked(g: ReviewSessionGroup): boolean {
-        return g.returned.length > 0 || g.withdrawn;
+        // "returned": nobody works on it, so the user decides again (nobody ends in a dead end).
+        const action = this.setAction(g);
+        return g.withdrawn || (action !== null && action !== "returned");
+    }
+
+    // What the set's header shows. A rework nobody works on (agent stopped or gone, team member
+    // idle) is no longer running: "returned".
+    setAction(g: ReviewSessionGroup): SetAction | null {
+        const run = this.actionRuns.get(g.id);
+        // A landed or dropped set can be published empty before it leaves the list: still running.
+        if (run && (!run.answered || run.sig === this._setSignature(g.id) || (run.kind !== "returning" && g.changes.length === 0))) return run.kind;
+        if (g.returned.length === 0) return null;
+        const working = this._agentSession(g.id) ? g.busy : (this.reworkHandoffs.has(g.id) || this._holderState(g.id) === "working");
+        return !g.closed && working ? "reworking" : "returned";
+    }
+
+    private _setSignature(sessionId: string): string {
+        const s = this.changeSets.find(x => x.session_id === sessionId);
+        return s ? [s.returned.length, s.handed_in_at, ...deliveryCommits(s).map(c => c.commit_id)].join("|") : "";
+    }
+
+    private _startRun(sessionId: string, kind: SetRun) {
+        runInAction(() => {
+            this.actionFailures.delete(sessionId);
+            this.actionRuns.set(sessionId, { kind, sig: this._setSignature(sessionId), answered: false });
+        });
+    }
+
+    private _endRun(sessionId: string, failure?: unknown) {
+        runInAction(() => {
+            const run = this.actionRuns.get(sessionId);
+            if (!run) return;
+            if (failure === undefined) this.actionRuns.set(sessionId, { ...run, answered: true });
+            else {
+                this.actionRuns.delete(sessionId);
+                this.actionFailures.set(sessionId, { kind: run.kind, text: (failure as any)?.message ?? String(failure) });
+            }
+        });
+    }
+
+    showFailure(sessionId: string | null) {
+        this.failureShown = sessionId;
     }
 
     // Conflict check of a change still running (second load step): its conflict flags are not known yet.
@@ -1007,6 +1116,12 @@ export class ReviewSectionStore {
     get unchangedFileDiff(): DiffContent | undefined {
         const path = this.syncedFileWithNoChanges;
         return path ? this.diffContents.get(path) : undefined;
+    }
+
+    /** The shown file is not in the branch: the pane says so instead of an empty diff. */
+    get isShownFileNotInBranch(): boolean {
+        const path = this.syncedFileWithNoChanges ?? this.activeTabPath;
+        return !!path && appStore.overlay.isOnlyInOverlay(path, this.diffContents.get(path)?.modified);
     }
 
     /** An overlay (delivery / change) is shown instead of the branch: diffs are against its base, read-only. */
@@ -1107,10 +1222,23 @@ export class ReviewSectionStore {
     /** Reads the shown image's bytes: the overlay's version, else the working copy through the sandbox session. */
     get imageLoader(): (() => Promise<any> | null) | null {
         const path = this.syncedFileWithNoChanges ?? this.activeTabPath;
-        if (!path) return null;
+        return path ? this._imageLoader(path) : null;
+    }
+
+    /** Loads the project pictures named in the file shown (markdown preview). */
+    get shownImageResolver(): ImageResolver | undefined {
+        const vault = appStore.state.vaultMode;
+        const file = vault ? this.vaultFilePath : this.syncedFileWithNoChanges ?? this.activeTabPath;
+        if (!file) return undefined;
+        // Read here so that a new resolver (with an empty cache) follows a change of what is read from.
+        void [this.overlayActive, appStore.overlay.currentRev, vault && this._vaultSession];
+        return imageResolver(file, path => this._imageLoader(path));
+    }
+
+    private _imageLoader(path: string): (() => Promise<any>) | null {
         if (this.overlayActive) return appStore.overlay.imageLoader(path, MAX_IMAGE_BYTES);
         return async () => {
-            const session = await this._writeSession();
+            const session = appStore.state.vaultMode ? this._vaultSession : await this._writeSession();
             if (!session) throw new Error("No sandbox");
             return session.read_file(path, MAX_IMAGE_BYTES, true);
         };
@@ -1138,7 +1266,13 @@ export class ReviewSectionStore {
         }
     }
 
-    // Save the committer identity, then resume the merge that required it.
+    // The action waiting for the identity, in the order saveIdentity resumes them.
+    get identityFor(): "submit" | "commit" | "merge" {
+        if (this._pendingSubmit !== null) return "submit";
+        return this._pendingCommitMessage !== null ? "commit" : "merge";
+    }
+
+    // Save the committer identity, then resume the action that required it.
     async saveIdentity() {
         const container = asGitRepo(appStore.agent.session.container);
         const name = this.identityName.trim();
@@ -1234,6 +1368,13 @@ export class ReviewSectionStore {
         this.submitToast = null;
     }
 
+    private _showToast(text: string) {
+        if (this._disposed) return;  // a call that ended after the store was released
+        this.dismissSubmitToast();
+        this.submitToast = { text };
+        this._submitTimer = setTimeout(() => this.dismissSubmitToast(), SUBMIT_TOAST_MS);
+    }
+
     async push() {
         const container = asGitContainer(appStore.agent.session.container);
         if (!container || this.isPushing) return;
@@ -1244,8 +1385,10 @@ export class ReviewSectionStore {
         }
         this.isPushing = true;
         this.operationError = null;
+        this.dismissSubmitToast();
         try {
-            await appStore.state.trackRepoAction(() => container.push());
+            const count: number | null | undefined = await appStore.state.trackRepoAction(() => container.push());
+            this._showToast(syncToastText("push", count));
         } catch (e: any) {
             this.operationError = e?.message ?? "Push failed";
         } finally {
@@ -1260,11 +1403,11 @@ export class ReviewSectionStore {
         this.operationError = null;
         // A merge-pull keeps the "Start merge" banner up (button disabled) until it resolves.
         if (!allowMerge) this.mergeRequired = false;
-        this.identityRequired = false;
-        this._pendingCommitMessage = null;
+        this.dismissSubmitToast();
         try {
-            await appStore.state.trackRepoAction(() => container.pull("origin", allowMerge));
+            const count: number | null | undefined = await appStore.state.trackRepoAction(() => container.pull("origin", allowMerge));
             this.mergeRequired = false;
+            if (!this.isMerging) this._showToast(syncToastText("pull", count));
         } catch (e: any) {
             this.mergeRequired = e instanceof MergeRequiredError;
             // Default pull can't fast-forward -> prompt the user to start a merge;
@@ -1402,26 +1545,41 @@ export class ReviewSectionStore {
                 if (!delivery) return;
                 // A drop is no draft decision: the changes are removed right away.
                 // The overlay of a dropped change resets itself and its tabs close (see the overlay reaction).
-                await this._pending(`${target.sessionId}|drop-all`, () => appStore.state.trackRepoAction(() => delivery.drop(changes.map(c => c.change_id), reason)));
+                await this._pending(`${target.sessionId}|drop-all`, async () => {
+                    this._startRun(target.sessionId, "dropping");
+                    try {
+                        await appStore.state.trackRepoAction(() => delivery.drop(changes.map(c => c.change_id), reason));
+                        this._endRun(target.sessionId);
+                    } catch (e) {
+                        this._endRun(target.sessionId, e);
+                    }
+                });
                 return;
             }
+            const rejected: Decision = { decision: "reject", reason };
+            // Reject all returns the set at once: its header says so from the click on.
+            if (!target.path && !target.changeId) this._startRun(target.sessionId, "returning");
             if (target.path && !target.changeId) {
                 // A file of the combined view: one decision on its final diff.
-                await this._pending(`${target.sessionId}|${target.path}`, async () => { await delivery?.set_combined_decision(target.path!, "reject", reason); });
+                if (!delivery) return;
+                await this._decide(target.sessionId, [this._combinedEdit(target.sessionId, target.path, rejected)],
+                    () => delivery.set_combined_decision(target.path!, "reject", reason));
                 return;
             }
-            const key = target.path ? `${target.changeId ?? target.sessionId}|${target.path}`
-                : target.changeId ? `change|${target.changeId}` : `${target.sessionId}|reject-all`;
-            const ok = await this._pending(key, async () => {
-                for (const ch of changes) {
-                    for (const f of ch.files) {
-                        if (target.path && f.path !== target.path) continue;
-                        await ch.set_review_decision(f.path, "reject", reason);
-                    }
-                }
+            const files = changes.flatMap(ch => ch.files.filter(f => !target.path || f.path === target.path).map(f => ({ ch, path: f.path })));
+            const send = () => this._decide(target.sessionId, files.map(f => this._changeEdit(f.ch.change_id, f.path, rejected)), async () => {
+                for (const f of files) await f.ch.set_review_decision(f.path, "reject", reason);
             });
-            if (!ok) return;
+            let ok = false;
+            // Rejecting all also keeps the delivery's Submit waiting.
+            if (!target.path && !target.changeId) await this._pending(`${target.sessionId}|reject-all`, async () => { ok = await send(); });
+            else ok = await send();
+            if (!ok) {
+                if (!target.path && !target.changeId) runInAction(() => { this.actionRuns.delete(target.sessionId); });
+                return;
+            }
         } catch (e: any) {
+            if (!target.path && !target.changeId) runInAction(() => { this.actionRuns.delete(target.sessionId); });
             this.operationError = e?.message ?? "Failed";
             return;
         }
@@ -1460,14 +1618,14 @@ export class ReviewSectionStore {
     async revertDecision(sessionId: string, changeId: string | null, path: string) {
         if (changeId === null) {
             const set = this.changeSets.find(s => s.session_id === sessionId);
-            await this._pending(`${sessionId}|${path}`, async () => { await set?.clear_combined_decision(path); });
+            if (!set) return;
+            await this._decide(sessionId, [this._combinedEdit(sessionId, path, null)], () => set.clear_combined_decision(path));
             return;
         }
         const commits = changeId ? [this._commitOf(changeId)].filter(c => c !== undefined) : this._commitsWithFile(sessionId, path);
-        await this._pending(`${changeId ?? sessionId}|${path}`, async () => {
-            for (const c of commits) {
-                if (this.decision(c!.change_id, path)) await c!.clear_review_decision(path);
-            }
+        const decided = commits.filter(c => this.decision(c!.change_id, path));
+        await this._decide(sessionId, decided.map(c => this._changeEdit(c!.change_id, path, null)), async () => {
+            for (const c of decided) await c!.clear_review_decision(path);
         });
     }
 
@@ -1506,7 +1664,7 @@ export class ReviewSectionStore {
 
     get effectiveMode(): ReviewMode {
         if (!this.isManaged) return "changes";
-        return this.reviewMode ?? (this.handedInCount > 0 ? "agent" : "changes");
+        return this.openMode ?? this.reviewMode ?? (this.handedInCount > 0 ? "agent" : "changes");
     }
 
     // The accordion's open section: 0 = Changes, 1 = Agent changes.
@@ -1609,7 +1767,7 @@ export class ReviewSectionStore {
             files: s.files,
             paths: s.paths,
             returned: s.returned,
-            combined: s.combined_review,
+            combined: this._combinedDecisions(s),
             resetApprovals: s.reset_approvals,
         };
     }
@@ -1626,9 +1784,8 @@ export class ReviewSectionStore {
         }
     }
 
-    decision(changeId: string, path: string): { decision: string; reason: string } | null {
-        const d = this._commitOf(changeId)?.review.find(x => x.path === path);
-        return d ? { decision: d.decision, reason: d.reason } : null;
+    decision(changeId: string, path: string): Decision {
+        return this._shownDecision(`c|${changeId}|${path}`, this._serverDecision(changeId, path));
     }
 
     // A delivery goes as a whole: a change without a rejection of its own is returned with it
@@ -1637,7 +1794,7 @@ export class ReviewSectionStore {
         if (this.changeStatus(ch) === "rejected") return false;
         const set = this._setOf(ch.change_id);
         if (set && deliveryCommits(set).some(c => this.changeStatus(c) === "rejected")) return true;
-        return !!set?.combined_review.some(d => d.decision === "reject");
+        return !!set && this._combinedDecisions(set).some(d => d.decision === "reject");
     }
 
     sessionCounts(g: ReviewSessionGroup): { land: number; ret: number; blocked: number } {
@@ -1669,13 +1826,16 @@ export class ReviewSectionStore {
 
     // Approve one file: of one change (changeId) or, in the combined view (null), of all changes touching it.
     async approveFile(sessionId: string, changeId: string | null, path: string) {
+        const approved: Decision = { decision: "approve", reason: "" };
         if (changeId === null) {
             const set = this.changeSets.find(s => s.session_id === sessionId);
-            await this._pending(`${sessionId}|${path}`, async () => { await set?.set_combined_decision(path, "approve", ""); });
+            if (!set) return;
+            await this._decide(sessionId, [this._combinedEdit(sessionId, path, approved)],
+                () => set.set_combined_decision(path, "approve", ""));
             return;
         }
         const commits = changeId ? [this._commitOf(changeId)].filter(c => c !== undefined) : this._commitsWithFile(sessionId, path);
-        await this._pending(`${changeId ?? sessionId}|${path}`, async () => {
+        await this._decide(sessionId, commits.map(c => this._changeEdit(c!.change_id, path, approved)), async () => {
             for (const c of commits) await c!.set_review_decision(path, "approve", "");
         });
     }
@@ -1683,9 +1843,12 @@ export class ReviewSectionStore {
     // Approve all files of a change (a commit header).
     async approveChange(changeId: string) {
         const ch = this._commitOf(changeId);
-        if (!ch) return;
-        await this._pending(`change|${changeId}`, async () => {
-            for (const f of ch.files) await ch.set_review_decision(f.path, "approve", "");
+        const sessionId = this._setOf(changeId)?.session_id;
+        if (!ch || sessionId === undefined) return;
+        const paths = ch.files.map(f => f.path);
+        const approved: Decision = { decision: "approve", reason: "" };
+        await this._decide(sessionId, paths.map(p => this._changeEdit(changeId, p, approved)), async () => {
+            for (const p of paths) await ch.set_review_decision(p, "approve", "");
         });
     }
 
@@ -1967,6 +2130,20 @@ export class ReviewSectionStore {
         return appStore.agent.session.project?.agent_sessions.find(s => s.id === id) ?? null;
     }
 
+    // State of the member holding the team task of this section (null: nobody holds it).
+    private _holderState(id: string): string | null {
+        const team = appStore.agent.session.project?.team;
+        const holder = team?.tasks.find(x => x.worktree === id)?.holder;
+        const member = team?.members.find(m => m.member_id === holder);
+        return member ? memberState(member) : null;
+    }
+
+    // Holds "reworking" until the holder starts, or can't (off, error, nobody holds the task).
+    private _awaitHolder(id: string) {
+        runInAction(() => { this.reworkHandoffs.add(id); });
+        when(() => this._holderState(id) !== "idle", () => runInAction(() => { this.reworkHandoffs.delete(id); }));
+    }
+
     // Team PoC: a section can be a team task's delivery (its line of changes, not a session).
     private _teamTask(id: string): { title: string } | null {
         const team = appStore.agent.session.project?.team;
@@ -1999,8 +2176,77 @@ export class ReviewSectionStore {
         return (set ? deliveryCommits(set) : []).filter(c => c.files.some(f => f.path === path));
     }
 
-    private _combinedDecision(sessionId: string, path: string): ReviewDecisionStore | undefined {
-        return this.changeSets.find(s => s.session_id === sessionId)?.combined_review.find(d => d.path === path);
+    private _serverDecision(changeId: string, path: string): Decision {
+        const d = this._commitOf(changeId)?.review.find(x => x.path === path);
+        return d ? { decision: d.decision, reason: d.reason } : null;
+    }
+
+    private _serverCombinedDecision(sessionId: string, path: string): Decision {
+        const d = this.changeSets.find(s => s.session_id === sessionId)?.combined_review.find(x => x.path === path);
+        return d ? { decision: d.decision, reason: d.reason } : null;
+    }
+
+    private _combinedDecision(sessionId: string, path: string): Decision {
+        return this._shownDecision(`s|${sessionId}|${path}`, this._serverCombinedDecision(sessionId, path));
+    }
+
+    // The combined decisions of a delivery as shown (with the unanswered ones).
+    private _combinedDecisions(set: ManagedRepositoryChangeSetStore): { path: string; decision: string; reason: string }[] {
+        const prefix = `s|${set.session_id}|`;
+        const paths = new Set(set.combined_review.map(d => d.path));
+        for (const key of this.pendingDecisions.keys()) if (key.startsWith(prefix)) paths.add(key.slice(prefix.length));
+        return [...paths].flatMap(path => {
+            const server = set.combined_review.find(d => d.path === path);
+            const d = this._shownDecision(prefix + path, server ? { decision: server.decision, reason: server.reason } : null);
+            return d ? [{ path, ...d }] : [];
+        });
+    }
+
+    private _shownDecision(key: string, server: Decision): Decision {
+        const pending = this.pendingDecisions.get(key);
+        return pending && pending.known.includes(decisionSig(server)) ? pending.value : server;
+    }
+
+    private _changeEdit(changeId: string, path: string, value: Decision) {
+        return { key: `c|${changeId}|${path}`, server: this._serverDecision(changeId, path), value };
+    }
+
+    private _combinedEdit(sessionId: string, path: string, value: Decision) {
+        return { key: `s|${sessionId}|${path}`, server: this._serverCombinedDecision(sessionId, path), value };
+    }
+
+    // Shows the edits at once and sends them. Answered (the server's data is up to date by then) or
+    // failed, the server's data shows again, with the reason of a failure.
+    private _decide(sessionId: string, edits: { key: string; server: Decision; value: Decision }[], send: () => Promise<unknown>): Promise<boolean> {
+        const id = ++this._decisionId;
+        runInAction(() => {
+            for (const e of edits) {
+                const earlier = this.pendingDecisions.get(e.key);
+                this.pendingDecisions.set(e.key, {
+                    id, value: e.value,
+                    known: [...(earlier ? [...earlier.known, decisionSig(earlier.value)] : []), decisionSig(e.server)],
+                });
+            }
+        });
+        const run = async () => {
+            try {
+                await send();
+                return true;
+            } catch (e: any) {
+                runInAction(() => { this.operationError = e?.message ?? "Failed"; });
+                return false;
+            } finally {
+                runInAction(() => {
+                    for (const e of edits) if (this.pendingDecisions.get(e.key)?.id === id) this.pendingDecisions.delete(e.key);
+                });
+            }
+        };
+        const earlier = this._decisionQueue.get(sessionId);
+        const sent = earlier ? earlier.then(run) : run();
+        const tail = earlier ? sent.then(async ok => (await earlier) && ok) : sent;
+        this._decisionQueue.set(sessionId, tail);
+        void tail.then(() => { if (this._decisionQueue.get(sessionId) === tail) this._decisionQueue.delete(sessionId); });
+        return sent;
     }
 
     private _conflictText(ch: ManagedRepositoryCommitStore, key: TranslationKey): string {
@@ -2031,9 +2277,14 @@ export class ReviewSectionStore {
         try {
             await when(settled, { timeout: SUBMIT_REPLAN_TIMEOUT_MS });
         } catch {
+            runInAction(() => { this.actionRuns.delete(sessionId); });
             return;
         }
-        await this.submitSession(sessionId);
+        // One action: submitSession starts its own run (or refuses and the set opens again).
+        await runInAction(() => {
+            this.actionRuns.delete(sessionId);
+            return this.submitSession(sessionId);
+        });
     }
 
     private async _submit(sessionId: string, opts: SubmitOpts = {}): Promise<boolean> {
@@ -2047,29 +2298,34 @@ export class ReviewSectionStore {
             // A delivery goes as a whole: back to the agent when any of its files is rejected, else onto the branch.
             const g = this.reviewSessions.find(x => x.id === sessionId);
             const returning = opts.returnOnly || (!!g && this.sessionCounts(g).ret > 0);
+            this._startRun(sessionId, returning ? "returning" : "landing");
+            // Unanswered decisions go first; one that fails stops the submit.
+            if (await this._decisionQueue.get(sessionId) === false) {
+                runInAction(() => { this.actionRuns.delete(sessionId); });
+                return false;
+            }
+            // The server takes no submit while it waits for the rework of a stopped agent.
+            if (g?.returned.length) await delivery.stop_waiting();
             const result: any = await appStore.state.trackRepoAction(() =>
                 returning ? delivery.return_(this._lastBackend(), opts.message || undefined)
                     : delivery.land(opts.mode ?? this.submitMode, opts.squash ?? false, opts.description, opts.message));
             done = true;
-            const outcomes: any[] = result?.outcomes ?? [];
-            const landed = outcomes.filter(o => o.outcome === "land").length;
-            const returned = outcomes.filter(o => o.outcome === "return").length;
+            if (returning && !this._agentSession(sessionId)) this._awaitHolder(sessionId);
+            this._endRun(sessionId);
+            // Nothing done: no data will move.
+            if (!result?.outcomes?.length) runInAction(() => { this.actionRuns.delete(sessionId); });
             runInAction(() => {
                 if (this.activeTabPath && !this.openTabs.some(tab => tab.path === this.activeTabPath)) {
                     this.activeTabPath = this.openTabs[this.openTabs.length - 1]?.path ?? null;
                 }
-                this.submitToast = {
-                    text: t("review_agent_submitted").replace("{land}", String(landed)).replace("{ret}", String(returned)),
-                };
-                if (this._submitTimer) clearTimeout(this._submitTimer);
-                this._submitTimer = setTimeout(() => this.dismissSubmitToast(), SUBMIT_TOAST_MS);
             });
         } catch (e: any) {
             if (e instanceof IdentityRequiredError) {
                 this._pendingSubmit = { sessionId, opts };
                 this.identityRequired = true;
+                runInAction(() => { this.actionRuns.delete(sessionId); });
             } else {
-                this.operationError = e?.message ?? "Submit failed";
+                this._endRun(sessionId, e);
             }
         } finally {
             runInAction(() => { this.submittingSession = null; });

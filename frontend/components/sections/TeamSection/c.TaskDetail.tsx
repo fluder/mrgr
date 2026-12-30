@@ -11,6 +11,7 @@ import { formatWhen, useMinuteClock } from "@/utils/relative_time";
 import { appStore } from "@/app_store";
 import { partyName, taskTitle } from "./store";
 import { TaskHistory } from "./c.TaskHistory";
+import { taskHistoryStore } from "./task_history_store";
 import { TaskEditStore } from "./task_edit_store";
 import { TaskTextEditor } from "./c.TaskTextEditor";
 import { DescriptionBlock } from "./c.DescriptionBlock";
@@ -40,6 +41,11 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
         if (unread > 0) team.ui_mark_task_seen(task.id).catch(() => {});
     }, [team, task.id, unread]);
     useUnsavedChanges(edit.dirty || !!reason.trim());
+    // A changed task arrives as a new object: its history is read again, the shown one stays meanwhile.
+    React.useEffect(() => { taskHistoryStore.load(team, task); }, [team, task]);
+    const historyError = taskHistoryStore.error(task);
+    // What stands below the history comes with it, so that nothing moves when it arrives.
+    const historyHere = taskHistoryStore.entries(task) !== null || !!historyError;
     const [confirmDrop, setConfirmDrop] = React.useState(false);
     const [lost, setLost] = React.useState<any[] | null>(null);
     const [finding, setFinding] = React.useState(false);
@@ -60,45 +66,77 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
         setError(null);
         try { await fn(); } catch (e: any) { setError(e?.message ?? String(e)); }
     };
+    // Scrolling something into view (keyboard focus, the editor's caret) must end below the pinned block.
+    const pinnedRef = React.useRef<HTMLDivElement>(null);
+    // On a narrow or low screen CSS cuts the title to two lines; a tap (or Enter / Space) then opens and closes it.
+    const titleRef = React.useRef<HTMLDivElement>(null);
+    const [titleOpen, setTitleOpen] = React.useState(false);
+    const [titleCut, setTitleCut] = React.useState(false);
+    const toggles = titleOpen || titleCut;
+    React.useEffect(() => {
+        const node = pinnedRef.current;
+        const scroller = node?.closest<HTMLElement>(".team_section__main");
+        if (!node || !scroller) return;
+        const observer = new ResizeObserver(() => {
+            scroller.style.scrollPaddingTop = `${node.offsetHeight}px`;
+            const title = titleRef.current;
+            // An open title is never "cut": measuring it would drop the button (and its focus) on closing.
+            if (title && !title.classList.contains("task_detail__title--open")) setTitleCut(title.scrollHeight > title.clientHeight);
+        });
+        observer.observe(node, { box: "border-box" });
+        return () => { observer.disconnect(); scroller.style.scrollPaddingTop = ""; };
+    }, [task.title]);
     const contextRef = { type: "task" as const, id: task.id, label: taskTitle(task) };
     const inContext = appStore.state.isContextRef(contextRef);
     const watching = task.watchers.includes("user");
     return (
         <div className="task_detail" data-testid="task-detail">
-            <div className="task_detail__crumbs">
-                <Clickable onClick={onBack}>
-                    <button className="teams_settings__link">← {t("nav_team")}</button>
-                </Clickable>
-                <button
-                    className={"task_detail__context_btn" + (inContext ? " task_detail__context_btn--active" : "")}
-                    onClick={() => appStore.state.toggleContextRef(contextRef)}
-                    title={inContext ? t("team_task_unshare") : t("team_task_share")}
-                    data-testid="task-context-btn"
-                >@</button>
-            </div>
-            <div className="task_detail__head">
-                <div className="task_detail__title_row">
-                    <div className="task_detail__title">{task.title || task.id}</div>
-                    {task.title && (
-                        <span className="task_detail__id" data-testid="task-id">
-                            <span className="task_detail__id_text">{task.id}</span>
-                            <CopyButton text={task.id} />
-                        </span>
-                    )}
+            {/* Breadcrumbs and header stay at the top of the scrolling page */}
+            <div className="task_detail__top" ref={pinnedRef}>
+                <div className="task_detail__crumbs">
+                    <Clickable onClick={onBack}>
+                        <button className="teams_settings__link">← {t("nav_team")}</button>
+                    </Clickable>
+                    <button
+                        className={"task_detail__context_btn" + (inContext ? " task_detail__context_btn--active" : "")}
+                        onClick={() => appStore.state.toggleContextRef(contextRef)}
+                        title={inContext ? t("team_task_unshare") : t("team_task_share")}
+                        data-testid="task-context-btn"
+                    >@</button>
                 </div>
-                <div className="task_detail__facts">
-                    <span title={task.paused || undefined} data-testid="task-state">{taskState(task)}</span>
-                    {task.paused && !task.closed && (
-                        <span data-testid="task-paused-reason">{t("team_task_paused_by").replace("{who}", name(task.paused_by)).replace("{reason}", task.paused)}</span>
-                    )}
-                    <span className="task_detail__created_at" data-testid="task-created-at" title={task.created_at}>{t("team_task_created_at").replace("{when}", formatWhen(task.created_at, now))}</span>
-                    <span>{t("team_task_owner")}: {name(task.owner)}</span>
-                    <span>{t("team_task_assignee")}: {name(task.assignee)}</span>
-                    <span>{t("team_task_holder")}: {name(task.holder)}</span>
-                    {task.parent && <span>{t("team_task_parent")}: #{task.parent}</span>}
-                    {task.ref && <span>{t("team_task_ref")}: {task.ref}</span>}
+                <div className="task_detail__head">
+                    <div className="task_detail__title_row">
+                        <div ref={titleRef} className={"task_detail__title" + (titleOpen ? " task_detail__title--open" : "")}
+                             {...(toggles ? {
+                                 role: "button", tabIndex: 0, "aria-expanded": titleOpen,
+                                 onClick: () => setTitleOpen(!titleOpen),
+                                 onKeyDown: (e: React.KeyboardEvent) => {
+                                     if (e.key !== "Enter" && e.key !== " ") return;
+                                     e.preventDefault();
+                                     setTitleOpen(!titleOpen);
+                                 },
+                             } : {})}>{task.title || task.id}</div>
+                        {task.title && (
+                            <span className="task_detail__id" data-testid="task-id">
+                                <span className="task_detail__id_text">{task.id}</span>
+                                <CopyButton text={task.id} />
+                            </span>
+                        )}
+                    </div>
+                    <div className="task_detail__facts">
+                        <span title={task.paused || undefined} data-testid="task-state">{taskState(task)}</span>
+                        {task.paused && !task.closed && (
+                            <span data-testid="task-paused-reason">{t("team_task_paused_by").replace("{who}", name(task.paused_by)).replace("{reason}", task.paused)}</span>
+                        )}
+                        <span className="task_detail__created_at" data-testid="task-created-at" title={task.created_at}>{t("team_task_created_at").replace("{when}", formatWhen(task.created_at, now))}</span>
+                        <span>{t("team_task_owner")}: {name(task.owner)}</span>
+                        <span>{t("team_task_assignee")}: {name(task.assignee)}</span>
+                        <span>{t("team_task_holder")}: {name(task.holder)}</span>
+                        {task.parent && <span>{t("team_task_parent")}: #{task.parent}</span>}
+                        {task.ref && <span>{t("team_task_ref")}: {task.ref}</span>}
+                    </div>
+                    <TaskTags edit={edit} />
                 </div>
-                <TaskTags edit={edit} />
             </div>
             {task.description || (task.owner === "user" && !task.closed) ? (
                 <DescriptionBlock task={task} owner={name(task.owner)} edit={edit} name={name} />
@@ -112,8 +150,16 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                     <Markdown className="task_detail__entry_text" text={task.note} />
                 </details>
             )}
-            <TaskHistory task={task} name={name} />
-            {!task.closed && (
+            <TaskHistory team={team} task={task} name={name} />
+            {historyError && (
+                <div className="teams_settings__error" data-testid="task-history-error">
+                    {historyError}{" "}
+                    <Clickable onClick={() => taskHistoryStore.load(team, task, true)}>
+                        <button className="teams_settings__link">{t("team_task_history_retry")}</button>
+                    </Clickable>
+                </div>
+            )}
+            {historyHere && !task.closed && (
                 <>
                     <div className="task_detail__comment task_detail__comment--editor" data-testid="task-comment">
                         <TaskTextEditor draft={edit.comment} testId="task-comment-editor" actions={
@@ -186,7 +232,7 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                     )}
                 </>
             )}
-            {task.closed && (
+            {historyHere && task.closed && (
                 // Reopen: the optional reason goes into the task's history with the 'reopened' event.
                 <div className="task_detail__comment" data-testid="task-reopen">
                     <TextInput isTextArea rows={2} className="teams_settings__textarea" placeholder={t("team_task_reopen_placeholder")}

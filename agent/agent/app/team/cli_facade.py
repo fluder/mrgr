@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
+from agent.app import attachments as attachments_store
 from agent.shared.types.repository import CHAIN_CONFLICT_HINT, ChangeType
 from .task_diff import DEFAULT_LINES, lay_out, repo_paths, untouched
 from .usage import Tokens
@@ -101,12 +102,12 @@ def _task_tokens(t, task_id: str) -> Optional[dict]:
             "total_split": split(meter.total), "today_split": split(meter.today) if fresh else split(Tokens()),
             "rest": meter.total.total - sum(p["total"] for p in parts)}
 
-async def _task_show(t, task_id: str, folder: str, ignore: bool) -> dict:
+async def _task_show(t, task_id: str, folder: str) -> dict:
     """`mrgr task show`'s answer; the task's files are copied into `folder` ("" = none)."""
     task = t._task(task_id)
     changes = await t.task_changes(task)
     hint = CHAIN_CONFLICT_HINT if any(c["conflicted"] for c in changes) else ""
-    files = await asyncio.to_thread(t.task_files, task, folder, ignore)
+    files = await asyncio.to_thread(t.task_files, task, folder)
     return {**t.task_info(task), "changes": changes, "conflict_hint": hint, "tokens": _task_tokens(t, task.id),
             "files": files.get("description", []), "history": [
         {"at": h.at, "who": t._party_name(h.actor), "event": h.event, "text": h.text, "files": files.get(i, []),
@@ -141,7 +142,7 @@ class TaskReader:
     async def task(self, action: str, task_id: str = "", **kw) -> dict:
         if action != "show" or self._team is None:
             raise PermissionError("this agent session is not a team member")
-        return await _task_show(self._team, task_id, "", False)
+        return await _task_show(self._team, task_id, "")
 
 
 class TeamCli:
@@ -235,9 +236,11 @@ class TeamCli:
             found = await self._team._disk_messages(lambda d: d.get("id") == message_id, 1)
             m = found[0] if found else None
         if m is not None and self._member_id in (m.sender, m.recipient):
-            for a in m.attachments:
-                if os.path.basename(a.path) == name:
-                    return a.id
+            ref = next((i for i, n in attachments_store.inbox_names(m.attachments).items() if n == name), "")
+            stored = next((a.id for a in m.attachments if os.path.basename(a.path) == name), ref)
+            # Copies made before equal names were told apart have the stored name: if that is
+            # another file, the CLI uploads the bytes the member has.
+            return ref if ref == stored else ""
         return ""
 
     @cli_exposed
@@ -283,7 +286,7 @@ class TeamCli:
     async def preview(self) -> str:
         if self._doer:
             return ""  # messages go to the talker only
-        return self._team.preview(self._member_id)
+        return await self._team.preview(self._member_id)
 
     @cli_exposed
     @_for(TALKER, cmd="mrgr queue")
@@ -552,7 +555,7 @@ class TeamCli:
                     for s, x in t._task_search(text)]
         if action == "show":
             session = t._session(self._session_id)  # copies of the task's files go into the caller's folder
-            return await _task_show(t, task_id, session.run_cwd if session is not None else "", self._doer)
+            return await _task_show(t, task_id, session.run_cwd if session is not None else "")
         if action == "diff":
             return await t.task_diff(task_id, (list(changes or []) or [None])[0], list(paths or []), lines, stat)
         if action == "new":
@@ -562,7 +565,8 @@ class TeamCli:
             similar = [(s, x) for s, x in t._task_similar(f"{task_id} {title}") if s >= _DUPLICATE_AT and x.id != parent]
             if similar and not force:
                 raise ValueError("similar tasks exist; is it one of them?\n" + "".join(
-                    f"  {x.id}{' (closed)' if x.closed else ''}  {s:.2f}  {x.title}\n" for s, x in similar[:5])
+                    f"  {x.id}{' (closed)' if x.closed else ''}  {s:.2f}  {x.title}\n"
+                    + (f"    {reason}\n" if (reason := t._close_reason(x)) else "") for s, x in similar[:5])
                     + "`mrgr task show <id>` shows one; if this is new work, run the command again with --force")
             hint = _similar_tags_hint(t, tags or [])
             task = await t._task_new(me, task_id, title, ref, parent or None, description, files=files, note=note, tags=tags)

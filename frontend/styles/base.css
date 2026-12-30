@@ -3,9 +3,9 @@
     -webkit-tap-highlight-color: transparent;
 }
 
-/* Root size: 16px * 1.1 (the default look) * user scale (--ui-scale, 1 = 100%). All sizes are rem. */
+/* Root size: 16px * --ui-scale (device default look * user scale, set by the settings store). All sizes are rem. */
 html {
-    font-size: calc(16px * 1.1 * var(--ui-scale, 1));
+    font-size: calc(16px * var(--ui-scale, 1.1));
 }
 
 body {

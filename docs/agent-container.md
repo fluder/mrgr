@@ -20,6 +20,20 @@ Get your token at **Account → Setup agent** on mrgr.io.
 
 This runs the agent with both the host Docker socket and `--privileged`; see [Docker access modes](#docker-access-modes) for the alternatives and [the security model](security.md) for what that means for the host.
 
+With Podman, use the same command with `podman` in place of `docker`. The page **Setup agent** makes the command for both.
+
+## Which machines
+
+The image is there for amd64 and arm64 under the same name. Docker and Podman take the right one by themselves.
+
+| Machine | State |
+| --- | --- |
+| Linux on amd64 with Docker | works |
+| Mac with an Apple chip, with Podman | works, tried with v0.1.12 |
+| Mac with Docker Desktop, Mac with an Intel chip, Linux on arm64 | not tried yet |
+
+The Android emulator is not available on arm64, so also not on a Mac with an Apple chip: Google has no emulator for Linux on arm64.
+
 ## Environment variables
 
 Source: `agent/Dockerfile`.
@@ -73,9 +87,32 @@ Mount the host's Docker socket:
 
 The agent uses the host's Docker daemon. The entrypoint syncs the in-container `docker` group GID to match the socket's GID (source: `agent/docker/entrypoint.sh`), so the `mrgr` user can reach the socket.
 
+On a Mac the socket often belongs to group 0, which is already taken in the container. The agent then uses the socket through a small forwarder inside the container, and you don't need to set anything up. Look at the log with `docker logs mrgr-agent`. This line means that it works:
+
+```
+docker socket of the host is in use through a forwarder
+```
+
+A line that starts like this means that the agent runs, but without Docker; the rest of the line names the reason:
+
+```
+WARNING: Docker is not available in this agent:
+```
+
+- `the Docker of the host does not answer`: start Docker on the host. The agent can use it once it answers again; if not, restart the container.
+- `the host has no Docker socket at the path mounted to /var/run/docker.sock`: make the socket available on the host. In Docker Desktop, the log names the setting "Allow the default Docker socket to be used" for this. Then remove the container and create it again with the same command; a restart is not enough.
+- `the container needs --privileged`: create the container again with `--privileged`.
+
 ### DinD (Docker-in-Docker)
 
 Omit the socket mount. The entrypoint starts its own `dockerd` inside the container (source: `agent/docker/entrypoint.sh`). Requires `--privileged`.
+
+Without the Docker socket of the host the agent uses its own Docker. **After a restart of the container this Docker does not start again.** It stays away until you make the container new:
+
+- **With the volume `mrgr_docker`** (see [Without the Docker socket](#without-the-docker-socket-dind)): remove the container and run the same command again, with the volume line. The images, containers and data of the inner Docker come back.
+- **Without this volume:** remove the container and run the same command again. All images, containers and databases of the inner Docker are lost. The other named volumes of the agent stay.
+
+The volume keeps the data, but it does not repair the restart itself. To avoid this, pass the Docker socket of the host.
 
 ## `--privileged`
 
@@ -95,19 +132,42 @@ CPU: no hard limit. Browser rendering and compilation benefit from multiple core
 
 ## Upgrading
 
-mrgr's data is in named volumes and survives container recreation. In DinD mode, the data of the inner Docker does not, see below.
+Get the new image, stop and remove the old container, then run the same command again. mrgr's data is in named volumes and survives container recreation. In DinD mode, the data of the inner Docker survives only with a volume of its own, see below.
 
 ```bash
 docker pull ghcr.io/fluder/mrgr-agent:latest
-docker rm -f mrgr-agent
-docker run -d --name mrgr-agent ...  # same command as before
+docker stop mrgr-agent
+docker rm mrgr-agent  # without -v
+docker run -d --name mrgr-agent ...  # same command as before, with the mrgr_docker line if you use it
 ```
 
-In DinD mode, the inner Docker's data (images, containers and the volumes of your deployments, such as databases) is not in the named volumes: the new container starts without it, so back up what you need first. `docker rm` without `-v` leaves it behind in an unnamed volume; `docker rm -f -v mrgr-agent` **deletes it for good** and keeps the named volumes.
-
-To keep it across upgrades, add a named volume to the `docker run` command from the start: `-v mrgr_docker:/var/lib/docker`.
-
 ACP adapters in `/home/mrgr/.npm` are re-used from the volume; they do not need to be re-downloaded.
+
+### Without the Docker socket (DinD)
+
+This part is only for an agent that runs without the Docker socket of the host. With the socket you don't need it.
+
+The inner Docker's data (images, containers and the volumes of your deployments, such as databases) is not in the volumes `mrgr_home`, `mrgr_workspace` and `mrgr_data`. To keep it across upgrades, add a named volume to the `docker run` command from the start: `-v mrgr_docker:/var/lib/docker`. The command is then:
+
+```bash
+docker run -d --name mrgr-agent --restart unless-stopped \
+  --privileged \
+  -e MRGR_API_URL=https://mrgr.io \
+  -e MRGR_TOKEN=<your-token> \
+  -v mrgr_docker:/var/lib/docker \
+  -v mrgr_home:/home/mrgr \
+  -v mrgr_workspace:/workspace \
+  -v mrgr_data:/mrgr \
+  ghcr.io/fluder/mrgr-agent:latest
+```
+
+- **Before every upgrade,** with or without this volume: save your databases and whatever else you need before you remove the old container.
+- **If you use the volume,** run the command with the volume line again. Without that line the new container starts with an empty Docker.
+- **If you add the volume only now,** the inner Docker begins empty once, so save your data first.
+
+`docker rm` without `-v` deletes no volume. `docker rm -v mrgr-agent` deletes the unnamed volumes of the container: without `mrgr_docker`, the data of the inner Docker is in one of them and is **deleted for good**. Named volumes stay in both cases, `mrgr_docker` too.
+
+The inner Docker also does not start again after a restart of the container, see [DinD](#dind-docker-in-docker).
 
 ## Build the image yourself
 
@@ -116,8 +176,8 @@ You can build the agent image from the source and run it without the image from 
 ### What you need
 
 - **Docker** with BuildKit, which is the default since Docker 23.0, and **git**.
-- **Disk:** about 10 GB free (an estimate). The finished image takes about 2.9 GB. In our test on amd64, the two images and the build cache took about 4 GB together.
-- **Time and memory:** about 5 minutes on a machine with 4 CPUs, 16 GB of memory and a fast connection. With 1.5 CPUs and 4 GB of memory it took about 16 minutes. We have not tested less memory than that.
+- **Disk:** about 10 GB free (an estimate). The finished image takes about 2.3 GB. In our test on amd64, the two images and the build cache took about 3.6 GB together.
+- **Time and memory:** about 5 minutes on a machine with 4 CPUs, 16 GB of memory and a fast connection. With 1.5 CPUs and 4 GB of memory it took about 11 minutes. We have not tested less memory than that.
 
 ### Build
 
@@ -133,7 +193,7 @@ Run the two builds in this order. The first one makes a small helper image, and 
 This builds the newest state, the `main` branch. To build a fixed version, check out its tag before the two builds. `git tag` lists all versions.
 
 ```bash
-git checkout v0.1.11
+git checkout v0.1.12
 ```
 
 ### Start
@@ -171,13 +231,13 @@ Then remove the old container and run the [start command](#start) again:
 docker rm -f mrgr-agent
 ```
 
-Everything in the volumes `mrgr_home`, `mrgr_workspace` and `mrgr_data` stays: your settings and logins, the project code, the repositories and the sessions. If you run without the Docker socket (DinD), first read [Upgrading](#upgrading): the data of the inner Docker does not stay.
+Everything in the volumes `mrgr_home`, `mrgr_workspace` and `mrgr_data` stays: your settings and logins, the project code, the repositories and the sessions. If you run without the Docker socket (DinD), first read [Without the Docker socket](#without-the-docker-socket-dind): the data of the inner Docker stays only with the volume `mrgr_docker`.
 
 Docker reuses the steps that did not change, so system packages such as Chromium can stay old. To load them again, add `--no-cache` to the second build. Do not add `--pull` there: Docker would look for `mrgr_lib` in a registry, where it does not exist.
 
 ### Processor: amd64 and arm64
 
-Docker builds for the processor of the machine it runs on, so build on the machine where the agent will run. On arm64 the image builds, but it is not yet proven that the agent works there, for example on a Mac. The Android emulator is not available on arm64.
+Docker builds for the processor of the machine it runs on, so build on the machine where the agent will run. What is tried on which processor: [Which machines](#which-machines).
 
 ### If `mrgr_lib` is not found
 

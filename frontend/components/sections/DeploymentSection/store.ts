@@ -188,6 +188,13 @@ export class DeploymentSectionStore {
                 this.setActiveBrowserTab(req.id);
             }
         );
+        reaction(
+            () => appStore.state.deployToolRequest,
+            (req) => {
+                if (req?.kind === "terminal") this.showTerminal(req.id);
+                else if (req) this.showProcess(req.id);
+            }
+        );
         // Keep activeBrowserTabId pointing at a valid tab (real or initializing)
         reaction(
             () => this.allBrowserTabs.map(t => t.id),
@@ -625,21 +632,37 @@ export class DeploymentSectionStore {
     // (an agent's read: one tab per agent and service, showing its newest read). "Logs: svc @ env", the follow users
     // share, gets a tab only from showServiceLogs. Focus moves only when no tab is active, so a process an
     // agent starts doesn't pull the user away from the log they are reading; a read never takes it.
-    _showProcessTab(p: { id: string; name: string; owner: string | null }) {
+    // A terminal closed meanwhile has no tab: only the terminals show.
+    showTerminal(id: string) {
+        this.setActiveSubTab("terminal");
+        if (this.terminalSessions.some(s => s.id === id)) this.setActiveTerminalTab(id);
+    }
+
+    // Opens the log tab of a process, again if it was closed.
+    showProcess(id: string) {
+        const process = this.processes.find(p => p.id === id);
+        const tabId = process && this._showProcessTab(process);
+        if (!tabId) return;
+        this.selectLogTab(tabId);
+        this._showLogPane();
+    }
+
+    _showProcessTab(p: { id: string; name: string; owner: string | null }): string | null {
         const deployMatch = p.name.match(/^Deploy: (.+)$/);
         const bootstrapMatch = p.name.match(/^Bootstrap: (.+)$/);
         const isRead = p.name.startsWith("Logs read: ");
         const id = deployMatch ? `deploy-${deployMatch[1]}` : bootstrapMatch ? `bootstrap-${bootstrapMatch[1]}`
             : isRead ? `logsread-${p.owner ?? ""}-${p.name}` : null;
-        if (id === null) return;
+        if (id === null) return null;
         const tab = this.logTabs.find(t => t.id === id);
         if (isRead) {
             if (tab) tab.processId = p.id;
             else this.logTabs.push({ id, label: p.owner ? `${p.name} · ${p.owner}` : p.name, type: "logs", processId: p.id });
-            return;
+            return id;
         }
         if (!tab) this.logTabs.push({ id, label: p.name, type: "deploy" });
         if (this.activeLogTabId === null) this.activeLogTabId = id;
+        return id;
     }
 
     showServiceLogs(service: DeploymentServiceStore) {

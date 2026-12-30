@@ -20,6 +20,7 @@ export interface DeploymentContextData {
     envs: Record<string, DeploymentEnvironmentData>;
     processes: DeploymentProcessManagerData;
     terminal_sessions: Record<string, TerminalSessionData>;
+    closed_terminal_sessions: Record<string, TerminalSessionData>;
     browser_sessions: Record<string, BrowserSessionData>;
     android_sessions: Record<string, AndroidSessionData>;
 }
@@ -29,6 +30,7 @@ export class DeploymentContextStore {
     envs: Record<string, DeploymentEnvironmentStore>;
     processes: DeploymentProcessManagerStore;
     terminal_sessions: Record<string, TerminalSessionStore>;
+    closed_terminal_sessions: Record<string, TerminalSessionStore>;
     browser_sessions: Record<string, BrowserSessionStore>;
     android_sessions: Record<string, AndroidSessionStore>;
     private _transport: AgentTransport;
@@ -48,6 +50,11 @@ export class DeploymentContextStore {
                 key, wrapEntity(val, transport, [...chainPath, "terminal_sessions", key]),
             ])
         ) as Record<string, TerminalSessionStore>;
+        this.closed_terminal_sessions = Object.fromEntries(
+            Object.entries(data.closed_terminal_sessions ?? {}).map(([key, val]) => [
+                key, wrapEntity(val, transport, [...chainPath, "closed_terminal_sessions", key]),
+            ])
+        ) as Record<string, TerminalSessionStore>;
         this.browser_sessions = Object.fromEntries(
             Object.entries(data.browser_sessions ?? {}).map(([key, val]) => [
                 key, wrapEntity(val, transport, [...chainPath, "browser_sessions", key]),
@@ -62,6 +69,7 @@ export class DeploymentContextStore {
             envs: observable,
             processes: observable,
             terminal_sessions: observable,
+            closed_terminal_sessions: observable,
             browser_sessions: observable,
             android_sessions: observable,
         });

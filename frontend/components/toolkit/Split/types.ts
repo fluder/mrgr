@@ -47,6 +47,8 @@ export interface ISplitProps extends HTMLElementProps {
      * defualt size is 4px
      */
     resizerSize?: number;
+    /** A closed pane is pulled open while the container has no room for its minimum */
+    onNoRoom?: () => void;
 }
 
 export interface ISashProps {
@@ -75,4 +77,11 @@ export interface IPaneConfigs {
      * Other panes absorb the change.
      */
     pinned?: boolean;
+    /** The limit of a divider drag, where it differs from `minSize` (which fits the given sizes) */
+    dragMinSize?: number;
+    /**
+     * Dragged under `minSize` the pane closes (size 0, content stays mounted) and a grip pulls it
+     * out again. A pinned one is also closed while the container has no room for it.
+     */
+    collapsible?: boolean;
 }
