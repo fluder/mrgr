@@ -4,7 +4,7 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { unsavedGuard, useUnsavedChanges } from "@/components/toolkit/UnsavedGuard";
 import { t } from "@/i18n";
 import { DialogFrame } from "./c.DialogFrame";
-import { InlineConfirm, RowMenu } from "./c.RowMenu";
+import { MemberRows } from "./c.MemberRows";
 import { SettingRow } from "./c.SettingRow";
 import { ModelsMatrix } from "./c.ModelsMatrix";
 import { AddMemberDialog } from "./c.AddMemberDialog";
@@ -13,6 +13,7 @@ import { ALL, ApplyMode, TeamSettingsStore, TeamTab } from "./store";
 import "./s.team_settings.css";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { SelectInput } from "@/components/toolkit/SelectInput";
+import { Icon } from "@/components/toolkit/Icon";
 
 const tabs = (): [TeamTab, string][] => [["general", t("ts_tab_general")], ["models", t("ts_tab_models")], ["sessions", t("ts_tab_sessions")]];
 
@@ -20,28 +21,18 @@ const Members = observer(function Members(props: { store: TeamSettingsStore }) {
     const { store } = props;
     const team = store.team!;
     const [adding, setAdding] = React.useState(false);
+    const rows = team.members.map(m => ({
+        id: m.id, name: store.asked === m.id ? m.name : store.memberValue(m, "name"), role: store.memberValue(m, "role"),
+        onChange: (patch: { name?: string; role?: string }) => store.setMember(m, patch),
+        onDuplicate: () => { void store.duplicateMember(m.id); }, onRemove: () => store.ask(m.id),
+        ask: store.asked === m.id ? { onConfirm: () => { void store.removeMember(m.id); }, onCancel: () => store.ask(null) } : undefined,
+    }));
     return (
-        <div className="activity_bar__settings_section">
-            <div className="activity_bar__settings_section_title">{t("teams_members")}</div>
-            {team.members.length === 0 && <div className="teams_settings__empty">{t("teams_no_members")}</div>}
-            {team.members.map(m => store.asked === m.id ? (
-                <InlineConfirm key={m.id} name={m.name} onConfirm={() => store.removeMember(m.id)} onCancel={() => store.ask(null)} />
-            ) : (
-                <div key={m.id} className="team_settings__member_line" data-testid={`member-row-${m.name}`}>
-                    <TextInput className="teams_settings__input" testId="member-name" value={store.memberValue(m, "name")}
-                           onChange={v => store.setMember(m, { name: v })} />
-                    <TextInput className="teams_settings__input" testId="member-role" placeholder={t("teams_role")} value={store.memberValue(m, "role")}
-                           onChange={v => store.setMember(m, { role: v })} />
-                    <RowMenu testId={`member-menu-${m.name}`} onDuplicate={() => store.duplicateMember(m.id)} onRemove={() => store.ask(m.id)} />
-                </div>
-            ))}
-            <div className="teams_settings__actions teams_settings__actions--left">
-                <Clickable onClick={() => setAdding(true)}>
-                    <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel" data-testid="add-member">+ {t("teams_add_member")}</button>
-                </Clickable>
-            </div>
-            {adding && <AddMemberDialog store={store} onClose={() => setAdding(false)} />}
-        </div>
+        <>
+            <MemberRows rows={rows} onAdd={() => setAdding(true)} />
+            {adding && <AddMemberDialog first={!team.members.length} onClose={() => setAdding(false)}
+                        onAdd={(name, role, kb) => store.catalog!.add_member(store.teamId, name, role, kb)} />}
+        </>
     );
 });
 
@@ -91,17 +82,22 @@ export const TeamSettingsDialog = observer(function TeamSettingsDialog(props: {
     const [store] = React.useState(() => new TeamSettingsStore(props.teamId));
     const decl = useDeclaration();
     React.useEffect(() => store.setDecl(decl), [decl]);
-    useUnsavedChanges(store.dirty);
     const team = store.team;
+    const asking = !!team?.members.some(m => m.id === store.asked);
+    useUnsavedChanges(store.dirty || asking);
     const close = () => unsavedGuard.guardLeave(props.onClose);
     const back = () => unsavedGuard.guardLeave(props.onBack);
     const personas = () => unsavedGuard.guardLeave(props.onPersonas);
-    const save = async () => { if (await store.save()) props.onClose(); };
+    const save = async () => {
+        // Over an open Remove question Save asks before it saves anything, so that Discard holds.
+        if (asking) unsavedGuard.guardLeave(props.onClose);
+        else if (await store.save()) props.onClose();
+    };
 
     const crumbs = (
         <div className="team_settings__crumbs" data-testid="team-crumbs">
             <button className="team_settings__link" data-testid="crumb-settings" onClick={back}>{t("settings_title")}</button>
-            <span className="team_settings__crumb_sep">›</span>
+            <span className="team_settings__crumb_sep"><Icon name="chevron-right" line /></span>
             <b>{team?.name ?? ""}</b>
         </div>
     );

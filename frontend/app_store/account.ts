@@ -26,19 +26,11 @@ export interface AccountSettings {
     deploy_log_font_size_mobile: number;
     // Mobile portrait: collapsed accordion tab sits at the bottom (Code, Review, Deploy).
     mobile_accordion_collapsed_bottom: boolean;
-    // Editor on touch devices: hide indent guides only while scrolling fast (false = guides always visible). Missing = true.
-    editor_hide_guides_at_high_speed?: boolean;
     editor_sticky_scroll?: boolean;
-    // Touch scroll speed (px/ms) above which guides are hidden. Missing = 2.0.
-    editor_guides_hide_speed?: number;
     // Touch fling tuning (friction per 60 fps frame, stop speed in px per frame, release-speed window in ms). Missing = built-in defaults.
     touch_inertia_friction?: number;
     touch_inertia_stop_speed?: number;
     touch_inertia_window_ms?: number;
-    // Editor touch scroll axis lock (px before locking, dominant/other ratio, px to break the lock). Missing = built-in defaults.
-    touch_axis_lock_px?: number;
-    touch_axis_lock_ratio?: number;
-    touch_axis_escape_px?: number;
     // Last backend/model/effort picked in any agent tab; new sessions start with them.
     agent_last_backend: string;
     agent_last_model: string;

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { forwardHeldInput } from "./held_input";
+import { createRealTouch, LONG_PRESS_MS, LONG_PRESS_SLOP_PX, probeTouch, TouchSession } from "./real_touch";
 import { useWhepVideo } from "./useWhepVideo";
 import "./s.stream_viewer.css";
 
@@ -14,19 +15,11 @@ const DESKTOP_HEIGHT = 720;
 
 const STREAM_KEEPALIVE_MS = 20_000;
 
-// A touch held still this long is a long press: the owner gets it instead of the tap/drag forwarding.
-const LONG_PRESS_MS = 500;
-const LONG_PRESS_SLOP_PX = 8;
-
 // What the viewer needs from a streamed session (BrowserSession, AndroidSession).
-export interface StreamSession {
+export interface StreamSession extends TouchSession {
     prolong_stream(): Promise<unknown>;
-    mouse_move(x: number, y: number): Promise<unknown>;
-    mouse_button(button: number, pressed: boolean): Promise<unknown>;
     scroll(dy: number): Promise<unknown>;
     key(keysym: number, pressed: boolean): Promise<unknown>;
-    // Browser sessions only: true while text is selected on the remote page.
-    has_selection?: boolean;
 }
 
 // Handed to the owner's floating controls.
@@ -50,10 +43,14 @@ export const StreamViewer = observer(function StreamViewer(props: {
     controls?: (api: StreamViewerApi) => React.ReactNode;
     // A long touch (client coordinates): a tap is sent to the session first, the rest of the touch is not forwarded; called after the tap.
     onLongPress?: (x: number, y: number) => void;
+    // A short tap of a finger (stream pixels), sent as a real touch or as a click; called before the page gets its end.
+    onShortTap?: (x: number, y: number) => void;
 }) {
     const { active, streamKey, whepUrl, session, viewMode, cursor = "default", controls } = props;
     const longPressRef = useRef(props.onLongPress);
     longPressRef.current = props.onLongPress;
+    const shortTapRef = useRef(props.onShortTap);
+    shortTapRef.current = props.onShortTap;
     const videoRef = useRef<HTMLVideoElement>(null);
     const scrollWrapperRef = useRef<HTMLDivElement>(null);
     const zoomWrapperRef = useRef<HTMLDivElement>(null);
@@ -174,6 +171,8 @@ export const StreamViewer = observer(function StreamViewer(props: {
         return () => clearInterval(timer);
     }, [active, session]);
 
+    useEffect(() => { probeTouch(session); }, [session]);
+
     // Touch and pinch-zoom handler (desktop mode)
     useEffect(() => {
         const el = overlayRef.current;
@@ -201,10 +200,24 @@ export const StreamViewer = observer(function StreamViewer(props: {
         let pressed = false;   // the long press fired: the rest of this touch is not forwarded
         const clearPress = () => { if (pressTimer !== null) { clearTimeout(pressTimer); pressTimer = null; } };
 
+        const realTouch = createRealTouch({
+            getSession: () => sessionRef.current,
+            getLongPress: () => longPressRef.current,
+            toPoint: (x, y) => {
+                const pt = getVideoPoint(x, y);
+                const video = videoRef.current;
+                const vw = video?.videoWidth || DESKTOP_WIDTH;
+                const vh = video?.videoHeight || DESKTOP_HEIGHT;
+                return pt && pt.x >= 0 && pt.y >= 0 && pt.x <= vw && pt.y <= vh ? pt : null;
+            },
+            isPanning: () => pinchEnabledRef.current && userZoomRef.current > 1,
+            onShortTap: (pt) => shortTapRef.current?.(pt.x, pt.y),
+        });
+
         const onStart = (e: TouchEvent) => {
             clearPress();
             pressed = false;
-            if (e.touches.length === 1 && longPressRef.current) {
+            if (!realTouch.start(e) && e.touches.length === 1 && longPressRef.current) {
                 const x = e.touches[0].clientX, y = e.touches[0].clientY;
                 pressTimer = setTimeout(() => {
                     pressTimer = null;
@@ -233,6 +246,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
         };
 
         const onMove = (e: TouchEvent) => {
+            if (realTouch.move(e)) { e.preventDefault(); return; }
             if (pressed) { e.preventDefault(); return; }
             if (pressTimer !== null) {
                 const start = tapStartRef.current, touch = e.touches[0];
@@ -266,6 +280,11 @@ export const StreamViewer = observer(function StreamViewer(props: {
         const onEnd = (e: TouchEvent) => {
             clearPress();
             if (e.touches.length < 2) pinchRef.current.active = false;
+            if (realTouch.end(e)) {
+                if (e.touches.length === 0) { lastSingleTouchRef.current = null; tapStartRef.current = null; }
+                e.preventDefault();
+                return;
+            }
             if (pressed) {
                 if (e.touches.length === 0) { pressed = false; lastSingleTouchRef.current = null; tapStartRef.current = null; }
                 e.preventDefault();
@@ -284,6 +303,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
                         const vw = video?.videoWidth || DESKTOP_WIDTH;
                         const vh = video?.videoHeight || DESKTOP_HEIGHT;
                         if (pt && pt.x >= 0 && pt.y >= 0 && pt.x <= vw && pt.y <= vh) {
+                            shortTapRef.current?.(pt.x, pt.y);
                             void sessionRef.current?.mouse_move(pt.x, pt.y);
                             void sessionRef.current?.mouse_button(0, true);
                             void sessionRef.current?.mouse_button(0, false);
@@ -298,7 +318,10 @@ export const StreamViewer = observer(function StreamViewer(props: {
         el.addEventListener("touchstart", onStart, { passive: true });
         el.addEventListener("touchmove", onMove, { passive: false });
         el.addEventListener("touchend", onEnd, { passive: false });
+        el.addEventListener("touchcancel", realTouch.cancel);
         return () => {
+            realTouch.dispose();
+            el.removeEventListener("touchcancel", realTouch.cancel);
             clearPress();
             el.removeEventListener("touchstart", onStart);
             el.removeEventListener("touchmove", onMove);
@@ -352,9 +375,17 @@ export const StreamViewer = observer(function StreamViewer(props: {
         };
 
         // ── touch (real mobile device) ────────────────────────────────────────
+        const realTouch = createRealTouch({
+            getSession: () => sessionRef.current,
+            getLongPress: () => longPressRef.current,
+            toPoint: getVideoPoint,
+            onTap: () => el.focus(),   // hardware keys go to the overlay
+            onShortTap: (pt) => shortTapRef.current?.(pt.x, pt.y),
+        });
         const onTouchStart = (e: TouchEvent) => {
             clearPress();
             pressed = false;
+            if (realTouch.start(e)) return;
             if (e.touches.length !== 1) return;
             lastTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
             moved = false;
@@ -374,6 +405,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
             }
         };
         const onTouchMove = (e: TouchEvent) => {
+            if (realTouch.move(e)) { e.preventDefault(); return; }
             if (pressed) { e.preventDefault(); return; }
             if (e.touches.length !== 1 || !lastTouch) { clearPress(); return; }
             const dx = lastTouch.x - e.touches[0].clientX;
@@ -390,6 +422,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
             clearPress();
             // No mouse events made up by the browser from this touch: the mouse handlers would send a second click, which the page takes for a double click.
             e.preventDefault();
+            if (realTouch.end(e)) return;
             if (pressed) {
                 pressed = false; lastTouch = null; moved = false;
                 return;
@@ -399,6 +432,7 @@ export const StreamViewer = observer(function StreamViewer(props: {
                 const pt = getVideoPoint(t.clientX, t.clientY);
                 if (pt) {
                     el.focus();   // hardware keys go to the overlay
+                    shortTapRef.current?.(pt.x, pt.y);
                     void sessionRef.current?.mouse_move(pt.x, pt.y);
                     void sessionRef.current?.mouse_button(0, true);
                     void sessionRef.current?.mouse_button(0, false);
@@ -438,12 +472,15 @@ export const StreamViewer = observer(function StreamViewer(props: {
         el.addEventListener("touchstart", onTouchStart, { passive: true });
         el.addEventListener("touchmove", onTouchMove, { passive: false });
         el.addEventListener("touchend", onTouchEnd, { passive: false });
+        el.addEventListener("touchcancel", realTouch.cancel);
         el.addEventListener("mousemove", onMouseMove);
         el.addEventListener("wheel", onWheel, { passive: false });
         return () => {
             if (pendingMoveTimer !== null) { clearTimeout(pendingMoveTimer); pendingMoveTimer = null; }
             clearPress();
             stopHeldInput();
+            realTouch.dispose();
+            el.removeEventListener("touchcancel", realTouch.cancel);
             el.removeEventListener("touchstart", onTouchStart);
             el.removeEventListener("touchmove", onTouchMove);
             el.removeEventListener("touchend", onTouchEnd);

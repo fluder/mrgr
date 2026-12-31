@@ -10,7 +10,9 @@ function hasOverflow(scrollable: Element): boolean {
         || Math.max(content.scrollWidth, content.offsetWidth) > scrollable.clientWidth + 1;
 }
 
-export function monacoScrollAdapter(editor: monaco.editor.IStandaloneCodeEditor): FollowAdapter {
+/** `editor` is the one that scrolls. `followers` are editors beside it that Monaco keeps in step with it (the
+ *  left side of a diff). */
+export function monacoScrollAdapter(editor: monaco.editor.ICodeEditor, followers: monaco.editor.ICodeEditor[] = []): FollowAdapter {
     return {
         scrollRange: () => {
             const layout = editor.getLayoutInfo();
@@ -36,8 +38,8 @@ export function monacoScrollAdapter(editor: monaco.editor.IStandaloneCodeEditor)
         // Popups (hover, suggestions, peek) scroll by script. One with nothing to scroll is not counted, so the
         // wheel over it still scrolls the editor.
         scrollsItself: target => {
-            const main = editor.getDomNode()?.querySelector('.editor-scrollable');
-            for (let el = target.closest(SCROLLABLE); el && el !== main; el = el.parentElement?.closest(SCROLLABLE) ?? null) {
+            const mains = [editor, ...followers].map(e => e.getDomNode()?.querySelector('.editor-scrollable'));
+            for (let el = target.closest(SCROLLABLE); el && !mains.includes(el); el = el.parentElement?.closest(SCROLLABLE) ?? null) {
                 if (hasOverflow(el)) return true;
             }
             return false;

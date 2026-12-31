@@ -36,6 +36,18 @@ export class AppViewStore {
             (req) => { if (req && !this.isAgentOpen) this.toggleAgent(); },
         );
 
+        // A team member's chat beside the Team section, in one step: a section switched on its own would
+        // close the pane on a phone again.
+        reaction(
+            () => appStore.state.memberChatRequest,
+            (req) => {
+                if (!req) return;
+                this.section = "team";
+                appStore.state.setCurrentSection("team");
+                if (!this.isAgentOpen) this.toggleAgent();
+            },
+        );
+
         reaction(
             () => appStore.state.agentCloseRequest,
             () => { if (this.isAgentOpen) this.closeAgent(); },

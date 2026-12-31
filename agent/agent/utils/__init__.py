@@ -63,8 +63,8 @@ def scan_dir_entries(base: str, rel_path: str = "") -> list[dict]:
         return entries
     with os.scandir(abs_path) as it:
         for entry in it:
-            if entry.name == ".jj":
-                continue  # jj workspace metadata of managed repositories: never user content
+            if entry.name in (".jj", ".git"):
+                continue  # repository metadata (.git is a file in a worktree or submodule): never user content
             is_dir = entry.is_dir(follow_symlinks=False)
             try:
                 mtime = entry.stat(follow_symlinks=False).st_mtime

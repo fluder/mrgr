@@ -220,7 +220,7 @@ export const AgentPane = container((props: {
                             <span className="agent_pane__tab_label">{m.name}</span>
                             {m.unread > 0 && <span className="agent_pane__team_unread">{m.unread}</span>}
                             <Clickable stopPropagation onClick={() => store.closeMemberTab(m.member_id)}>
-                                <button className="agent_pane__tab_close" title={t("team_close_tab")}>×</button>
+                                <button className="agent_pane__tab_close" title={t("team_close_tab")}><Icon name="x" line /></button>
                             </Clickable>
                         </div>
                     </Clickable>
@@ -237,7 +237,7 @@ export const AgentPane = container((props: {
                                 <button
                                     className="agent_pane__tab_close"
                                     title={t("agent_close_session")}
-                                >×</button>
+                                ><Icon name="x" line /></button>
                             </Clickable>
                         </div>
                     </Clickable>
@@ -292,7 +292,7 @@ export const AgentPane = container((props: {
                                     className={`agent_pane__toggle_btn${store.readonlyMode ? " agent_pane__toggle_btn--active" : ""}`}
                                     title={t("agent_readonly_toggle")}
                                     disabled={store.settingsLocked}
-                                >⊘</button>
+                                ><Icon name="ban" line /></button>
                             </Clickable>
                             <span className="member_view__spacer" />
                             {store.loginBackend && (
@@ -307,7 +307,7 @@ export const AgentPane = container((props: {
                             <ChatSearchButton history={store.shownHistory} />
                             <RowMenu
                                 testId="agent-actions"
-                                items={[{ title: "■ " + t("agent_stop"), value: "stop", isDisabled: !store.isStreaming }]}
+                                items={[{ title: t("agent_stop"), content: <><Icon name="stop" line /> {t("agent_stop")}</>, value: "stop", isDisabled: !store.isStreaming }]}
                                 onSelect={() => store.interruptClaudeSession()}
                             />
                         </div>

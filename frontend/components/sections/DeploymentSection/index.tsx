@@ -114,6 +114,9 @@ function ServiceSource({ source }: { source: string }) {
 const ServiceCard = observer(({ svc, store }: { svc: DeploymentService; store: DeploymentSectionStore }) => {
     const ref = { type: "service" as const, id: svc.name, env: store.activeEnv, label: `${svc.name} (${store.activeEnv})` };
     const isInContext = appStore.state.isContextRef(ref);
+    // While a deploy runs, the last checked status and the results of earlier deploys are left out.
+    const deploy = store.serviceDeploy(svc.name);
+    const badge = deploy ? t(deploy === "waiting" ? "deploy_badge_waiting" : "deploy_badge_deploying") : svc.status;
     return (
     <div className="deploy_section__card">
         <div className="deploy_section__card_header">
@@ -123,7 +126,7 @@ const ServiceCard = observer(({ svc, store }: { svc: DeploymentService; store: D
             <div className="deploy_section__card_meta">
                 <div className="deploy_section__card_name">{svc.name}</div>
                 <ServiceSource source={svc.source} />
-                {svc.unfinished_source && (
+                {!deploy && svc.unfinished_source && (
                     <div
                         className="deploy_section__card_env"
                         title="The agent restarted during this deploy, so its end was not seen. It is not known which build runs."
@@ -131,7 +134,7 @@ const ServiceCard = observer(({ svc, store }: { svc: DeploymentService; store: D
                         {svc.failed_source ? "earlier" : "last"} deploy: {sourceLabel(svc.unfinished_source)}, result unknown
                     </div>
                 )}
-                {svc.failed_source && (
+                {!deploy && svc.failed_source && (
                     <div
                         className="deploy_section__card_env deploy_section__card_source--failed"
                         title="The last deploy did not end well. It may have replaced the service before it failed, so the running build is not certain."
@@ -140,9 +143,9 @@ const ServiceCard = observer(({ svc, store }: { svc: DeploymentService; store: D
                     </div>
                 )}
             </div>
-            {svc.status && (
-                <span className={`deploy_section__card_status_badge deploy_section__card_status--${svc.status}`}>
-                    {svc.status}
+            {badge && (
+                <span className={`deploy_section__card_status_badge deploy_section__card_status--${deploy ? "deploying" : svc.status}`}>
+                    {badge}
                 </span>
             )}
         </div>
@@ -387,7 +390,7 @@ export const DeploymentSection = container((props: {
                     {store.activeEnvError}
                     {store.activeEnvErrorDetail && (
                         <span className="deploy_section__error_banner_toggle">
-                            {errorExpanded ? " ▲ hide detail" : " ▼ show detail"}
+                            {" "}<Icon name={errorExpanded ? "chevron-up" : "chevron-down"} />{errorExpanded ? " hide detail" : " show detail"}
                         </span>
                     )}
                 </div>
@@ -458,7 +461,7 @@ export const DeploymentSection = container((props: {
                             else setCloseConfirmLogTabId(tab.id);
                         }}
                     >
-                        ×
+                        <Icon name="x" line />
                     </span>
                 </div>
             ))}
@@ -494,7 +497,7 @@ export const DeploymentSection = container((props: {
                     className={"deploy_section__log_modifier_btn" + (store.wordWrap ? " deploy_section__log_modifier_btn--active" : "")}
                     title={store.wordWrap ? "Disable word wrap" : "Enable word wrap"}
                     onClick={() => store.setWordWrap(!store.wordWrap)}
-                >↵</button>
+                ><Icon name="wrap" line /></button>
             </div>
             <div className="deploy_section__log_pane_viewport rr-block" ref={logContentRef} style={{ fontSize: store.logFontSize }}>
                 {logEmpty ? (
@@ -626,7 +629,7 @@ export const DeploymentSection = container((props: {
                         <span
                             className="deploy_section__browser_tab_close"
                             onClick={e => { e.stopPropagation(); void store.removeBrowserSession(tab.id); }}
-                        >×</span>
+                        ><Icon name="x" line /></span>
                     </div>
                 ))}
                 <button
@@ -684,7 +687,7 @@ export const DeploymentSection = container((props: {
                         <span
                             className="deploy_section__terminal_tab_close"
                             onClick={e => { e.stopPropagation(); setCloseConfirmSessionId(session.id); }}
-                        >×</span>
+                        ><Icon name="x" line /></span>
                     </div>
                 ))}
                 <div className="deploy_section__terminal_new_tab_wrapper" {...{ [TAB_STICKY_END_ATTR]: "" }}>

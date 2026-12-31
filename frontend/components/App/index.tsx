@@ -20,6 +20,7 @@ import { AGENT_PANE_MIN_PX, MAIN_MIN_PX } from "@/utils/panes";
 import { AppViewStore } from "./store";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import { AgentSetup } from "@/components/AgentSetup";
+import { SetupWizard } from "@/components/SetupWizard";
 import type { Section } from "@/app_store/state";
 
 const SECTION_SCOPES: Partial<Record<Section, string>> = { code: "codesection", review: "reviewsection" };
@@ -113,7 +114,7 @@ export const App = container((props: {
     // An open project stays mounted under the agent screen, so nothing typed in it is lost.
     const agentScreen = isAgentAway && <div className="app__agent_setup"><AgentSetup /></div>;
     const loading = !isAgentAway && (appStore.project.isSelectingProject || !appStore.agent.isConnected) && <LoadingOverlay />;
-    const appClass = loading ? "app app--loading" : "app";
+    const appClass = `app${loading ? " app--loading" : ""}`;
 
     const activityBar = (
         <ActivityBar
@@ -173,6 +174,7 @@ export const App = container((props: {
                     {agentScreen}
                     <RepositorySettingsDialog />
                 </main>
+                {!isAgentAway && <SetupWizard />}
                 {loading}
             </div>
         );
@@ -195,6 +197,7 @@ export const App = container((props: {
                 {agentScreen}
                 <RepositorySettingsDialog />
             </main>
+            {!isAgentAway && <SetupWizard />}
             {loading}
         </div>
     );

@@ -4,6 +4,7 @@ import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { SelectionPill } from "@/components/toolkit/SelectionPill";
 import { quotedSelection } from "./quote/selection";
+import { selectLinksByLongPress } from "./quote/link_press";
 import { SelectionDots, useFingerPress } from "./c.SelectionDots";
 
 const GAP_PX = 28;     // below the selection: the touch selection handles hang right under its end
@@ -51,6 +52,8 @@ export function SelectionMenu(props: { getRoot: () => HTMLElement | null; onQuot
     };
     const stateRef = React.useRef(state);
     stateRef.current = state;
+
+    React.useEffect(() => fine ? undefined : selectLinksByLongPress(props.getRoot), [fine]);
 
     // Right click on the selected text opens the menu (fine pointer only).
     React.useEffect(() => {

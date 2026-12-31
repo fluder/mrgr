@@ -92,6 +92,22 @@ export const AgentSecurityNote = observer((props: { on: string; off: string; chi
     );
 });
 
+// What the agent's machine needs with the chosen engine; `children` follows it in the same text.
+export const AgentMachineNeeds = observer((props: { children: React.ReactNode }) => {
+    // Both texts share one cell, so the longer one sets the height and the switch moves nothing.
+    const form = (engine: ContainerEngine, text: string) => (
+        <span className={"agent_run_command__hint" + (agentCommandStore.engine === engine ? "" : " agent_run_command__hint--off")}>
+            {text}<br />{props.children}
+        </span>
+    );
+    return (
+        <div className="agent_run_command__needs">
+            {form("docker", t("agent_setup_needs_docker"))}
+            {form("podman", t("agent_setup_needs_podman"))}
+        </div>
+    );
+});
+
 // A command for the agent's machine with its copy button and the choice of Docker or Podman;
 // without `command` it is the one that creates the agent, with the socket checkbox. That one holds
 // the account token only in what is copied, never in the page.

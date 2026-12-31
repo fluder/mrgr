@@ -328,6 +328,10 @@ export class ProjectTeamStore {
         return callRpc(this._transport, this._chainPath, "task_history", [task_id, before, limit], {});
     }
 
+    async task_texts(task_id: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "task_texts", [task_id], {});
+    }
+
     async task_info(task: any): Promise<any> {
         return callRpc(this._transport, this._chainPath, "task_info", [task], {});
     }

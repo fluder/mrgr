@@ -41,24 +41,11 @@ export function clampMaxOpenTabs(v: number): number {
     return Math.min(MAX_OPEN_TABS_MAX, Math.max(MAX_OPEN_TABS_MIN, Math.round(v)));
 }
 
-export const GUIDES_HIDE_SPEED_DEFAULT = 2.0;
-export const GUIDES_HIDE_SPEED_MIN = 0.5;
-export const GUIDES_HIDE_SPEED_MAX = 6;
-
 // Touch fling tuning ranges (friction per 60 fps frame, stop speed in px per frame, window in ms).
 export const INERTIA_RANGES = {
     friction: { min: 0.9, max: 0.99 },
     stopSpeed: { min: 0.1, max: 5 },
     windowMs: { min: 20, max: 300 },
-};
-
-// Editor touch scroll axis lock: px of movement before the dominant axis is locked, dominant/other ratio needed to lock, perpendicular px that break the lock.
-export const AXIS_LOCK_DEFAULTS = { lockPx: 8, ratio: 2, escapePx: 20 };
-export type AxisLockParams = typeof AXIS_LOCK_DEFAULTS;
-export const AXIS_LOCK_RANGES = {
-    lockPx: { min: 1, max: 100 },
-    ratio: { min: 1, max: 10 },
-    escapePx: { min: 5, max: 500 },
 };
 
 // UI scale in percent: 100 is the default size, the slider allows 50-200 in steps of 5.
@@ -79,6 +66,8 @@ function storedUiScale(mobile: boolean): number {
 }
 
 const MOBILE_QUERY = "(max-width: 768px)";
+// The installed app, in its own window.
+const STANDALONE_QUERY = "(display-mode: standalone), (display-mode: window-controls-overlay), (display-mode: minimal-ui)";
 // Size of the 100% UI scale relative to plain 16px CSS; the phone default is 90% of the desktop one.
 const BASE_FACTOR_DESKTOP = 1.1;
 const BASE_FACTOR_MOBILE = 0.99;
@@ -87,6 +76,8 @@ export class SettingsStore {
     root: any;
     draft: Entity<Account> | null = null;
     isMobile: boolean = window.matchMedia(MOBILE_QUERY).matches;
+    // navigator.standalone is how iOS tells it.
+    isStandalone: boolean = window.matchMedia(STANDALONE_QUERY).matches || (window.navigator as any).standalone === true;
 
     constructor(root: any) {
         this.root = root;
@@ -95,6 +86,11 @@ export class SettingsStore {
         const mq = window.matchMedia(MOBILE_QUERY);
         mq.addEventListener("change", (e) => {
             runInAction(() => { this.isMobile = e.matches; });
+        });
+        window.matchMedia(STANDALONE_QUERY).addEventListener("change", (e) => {
+            // The installed app in full screen matches none of them, and is still installed.
+            if (!e.matches && window.matchMedia("(display-mode: fullscreen)").matches) return;
+            runInAction(() => { this.isStandalone = e.matches; });
         });
 
         autorun(() => setInertiaParams(this.touchInertia));
@@ -175,17 +171,6 @@ export class SettingsStore {
         return this.currentSettings?.editor_sticky_scroll ?? true;
     }
 
-    get editorHideGuidesAtHighSpeed(): boolean {
-        return this.currentSettings?.editor_hide_guides_at_high_speed ?? true;
-    }
-
-    // Hide threshold in px/ms: a finite value is clamped to the allowed range, anything else (missing, NaN) gives the default.
-    get editorGuidesHideSpeed(): number {
-        const v = this.currentSettings?.editor_guides_hide_speed;
-        if (typeof v !== "number" || !Number.isFinite(v)) return GUIDES_HIDE_SPEED_DEFAULT;
-        return Math.min(GUIDES_HIDE_SPEED_MAX, Math.max(GUIDES_HIDE_SPEED_MIN, v));
-    }
-
     // Fling tuning: a finite value is clamped to its range, anything else (missing, NaN) gives the default.
     get touchInertia(): InertiaParams {
         const s = this.currentSettings;
@@ -198,21 +183,6 @@ export class SettingsStore {
             friction: pick(s?.touch_inertia_friction, "friction"),
             stopSpeed: pick(s?.touch_inertia_stop_speed, "stopSpeed"),
             windowMs: pick(s?.touch_inertia_window_ms, "windowMs"),
-        };
-    }
-
-    // Axis lock tuning: a finite value is clamped to its range, anything else (missing, NaN) gives the default.
-    get touchAxisLock(): AxisLockParams {
-        const s = this.currentSettings;
-        const pick = (v: number | undefined, key: keyof AxisLockParams) => {
-            if (typeof v !== "number" || !Number.isFinite(v)) return AXIS_LOCK_DEFAULTS[key];
-            const r = AXIS_LOCK_RANGES[key];
-            return Math.min(r.max, Math.max(r.min, v));
-        };
-        return {
-            lockPx: pick(s?.touch_axis_lock_px, "lockPx"),
-            ratio: pick(s?.touch_axis_lock_ratio, "ratio"),
-            escapePx: pick(s?.touch_axis_escape_px, "escapePx"),
         };
     }
 

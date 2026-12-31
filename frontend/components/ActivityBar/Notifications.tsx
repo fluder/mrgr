@@ -5,6 +5,7 @@ import { AppNotification } from "@/app_store/notification";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { t } from "@/i18n";
 import "./s.notifications.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 function timeAgo(ts: number): string {
     const s = Math.max(0, Date.now() / 1000 - ts);
@@ -16,7 +17,7 @@ function timeAgo(ts: number): string {
 
 const CategoryIcon = ({ category }: { category: string }) => (
     <span className={"notifications__icon notifications__icon--" + category}>
-        {category === "turn_failed" ? "!" : category === "handin_ready" ? "↑" : "✓"}
+        <Icon name={category === "turn_failed" ? "warning" : category === "handin_ready" ? "arrow-up" : "check"} />
     </span>
 );
 

@@ -7,6 +7,7 @@ import { useShiftOnTrim } from "./trim";
 import { t } from "@/i18n";
 import { RowScrollbar, rowAt } from "./c.RowScrollbar";
 import "./s.virtual_list.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 export * from "./trim";
 
@@ -20,6 +21,7 @@ const END_ROWS = 30;  // rows at the end that a list following it mounts with: m
 const SELECTION_ROWS = 300;  // rows a text selection keeps mounted at most: beyond that only those around the view
 const AT_START_PX = 40;  // a list this close to its first row shows the spinner that lies over it
 const WHEEL_GAP_MS = 200;  // wheel events further apart than this belong to different gestures
+const TAP_W_PX = 54, TAP_H_PX = 45;  // the unseen tap area of the scroll button, centred on it
 const NEAR_START_SCREENS = 2.5;  // this close to the first row the owner is asked for earlier ones
 
 // Put a virtua list's scroller at its real bottom. scrollToIndex(last, end) rests on the sizes virtua has
@@ -466,6 +468,17 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
         // The button lies over the list but outside its scroller, so the browser does not scroll the list for a wheel on it.
         if (el && !e.ctrlKey && (e.target as Element).closest(".virtual_list__scroll_btn")) el.scrollTop += e.deltaY * (e.deltaMode === 1 ? LINE_PX : 1);
     };
+    // On touch screens a tap a little beside the button is a tap on it, not on the row behind. Caught on the click, with
+    // no layer over the list: the button lies outside the scroller, so a finger drag starting on one would not scroll.
+    const onClickCapture = (e: React.MouseEvent) => {
+        const button = hostRef.current?.querySelector(":scope > .virtual_list__scroll_btn");
+        if (!button || !e.currentTarget.contains(e.target as Node) || !window.matchMedia("(pointer: coarse)").matches) return;
+        const r = button.getBoundingClientRect();
+        if (Math.abs(e.clientX - (r.left + r.right) / 2) > TAP_W_PX / 2 || Math.abs(e.clientY - (r.top + r.bottom) / 2) > TAP_H_PX / 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        jumpToEnd();
+    };
     const onTouchStart = (e: React.TouchEvent) => {
         gesture.current++;
         userActed();
@@ -604,7 +617,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
     return (
         <div className={withClass("virtual_list__host", classNames?.host)} data-testid={testId} ref={hostRef} data-following={stuck || undefined}
              onScrollCapture={props.sideways ? onSideScroll : undefined}
-             onWheel={onWheel} onPointerDown={onPointerDown} onKeyDown={onKeyDown}
+             onWheel={onWheel} onClickCapture={onClickCapture} onPointerDown={onPointerDown} onKeyDown={onKeyDown}
              onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
             <KeepPlaceContext.Provider value={keepPlace}>
             <VList
@@ -628,7 +641,7 @@ function VirtualListView<T>(props: VirtualListProps<T>, ref: React.ForwardedRef<
             <RowScrollbar getList={() => listRef.current} count={rows.length} shownRows={shownRows} onEnd={jumpToEnd} onDrag={(on) => { dragging.current = on; }} />
             {!stuck && (
                 <Clickable onClick={jumpToEnd}>
-                    <button className={withClass("virtual_list__scroll_btn", classNames?.button)}>↓</button>
+                    <button className={withClass("virtual_list__scroll_btn", classNames?.button)} aria-label="Scroll to bottom"><Icon name="arrow-down" line /></button>
                 </Clickable>
             )}
         </div>

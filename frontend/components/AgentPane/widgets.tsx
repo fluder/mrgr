@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/toolkit/CopyButton";
 import { MrgrAdded, durationLabel, splitMrgrOutput, tokensLabel } from "./c.MrgrAdded";
 import { useItemOpen } from "./c.ItemOpen";
 import { useOpenAtHit } from "./search/hit";
+import { Icon } from "@/components/toolkit/Icon";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -71,7 +72,7 @@ function ToolOutput({ text, chars, openKey, durationMs }: { text: string; chars:
     return (
         <div className="agent_pane__tool_output">
             <div className="agent_pane__tool_output_toggle" onClick={toggleOpen}>
-                {open ? "▾" : "▸"} {isDiff ? "diff" : "output"} · {tokensLabel(chars)}{durationMs ? " · " + durationLabel(durationMs) : ""}
+                <Icon name={open ? "chevron-down" : "chevron-right"} line /> {isDiff ? "diff" : "output"} · {tokensLabel(chars)}{durationMs ? " · " + durationLabel(durationMs) : ""}
             </div>
             <CopyButton className="copy_button--corner copy_button--autohide" text={text} />
             {open && (
@@ -190,7 +191,7 @@ const BashWidget: ToolWidgetComponent = ({ item, index, isExpanded, toggleExpand
                 <span className="agent_pane__tool_widget_desc">{description}</span>
             )}
             <pre className="agent_pane__tool_widget_cmd">
-                {isCollapsible && <span className="agent_pane__tool_widget_caret">{isExpanded ? "▾" : "▸"}</span>}
+                {isCollapsible && <span className="agent_pane__tool_widget_caret"><Icon name={isExpanded ? "chevron-down" : "chevron-right"} line /></span>}
                 <span className="agent_pane__tool_widget_prompt">$</span>{" "}{command}
             </pre>
             <CopyButton className="copy_button--corner copy_button--autohide" text={command} />

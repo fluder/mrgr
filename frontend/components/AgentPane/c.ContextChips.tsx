@@ -7,6 +7,7 @@ import type { ContextKind } from "@/app_store/context_kinds";
 import type { ContextRefData } from "@/app_store/agent/ContextRef.generated";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { t } from "@/i18n";
+import { Icon } from "@/components/toolkit/Icon";
 
 // The files and sessions shared with the next message, the same chips for a regular session and a member chat.
 // What is attached to the next prompt: one chip per item, whatever its kind. A single dashed chip
@@ -26,12 +27,12 @@ export const ContextChips = observer(() => {
                         className={"agent_pane__context_bar" + (ref.pinned ? " agent_pane__context_bar--pinned" : "")}
                         title={info.title(ref)}
                     >
-                        <span className="agent_pane__context_icon">{info.icon}</span>
+                        <span className="agent_pane__context_icon"><Icon name={info.icon} line /></span>
                         <Clickable onClick={() => state.toggleContextPinned(ref)}>
                             <span className="agent_pane__context_name" title={ref.pinned ? t("agent_context_unpin") : t("agent_context_pin")}>{ref.label || ref.id}</span>
                         </Clickable>
                         <Clickable onClick={() => state.dismissContextRef(ref)}>
-                            <button className="agent_pane__context_dismiss" title={t("agent_context_remove")}>×</button>
+                            <button className="agent_pane__context_dismiss" title={t("agent_context_remove")}><Icon name="x" line /></button>
                         </Clickable>
                     </div>
                 );
@@ -54,7 +55,7 @@ export function SentContext(props: { files: string[]; refs: ContextRefData[] }) 
             ))}
             {refs.map(r => (
                 <div key={`${r.type}:${r.id}`} className="agent_pane__context_bar" title={`${r.type} ${r.id}`}>
-                    <span className="agent_pane__context_icon">{kindInfo(r.type as ContextKind).icon}</span>
+                    <span className="agent_pane__context_icon"><Icon name={kindInfo(r.type as ContextKind).icon} line /></span>
                     <span className="agent_pane__context_name">{r.label || r.id}</span>
                 </div>
             ))}

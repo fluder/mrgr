@@ -8,7 +8,6 @@ import { SWIPE_GUARD_CLASS } from '@/utils/swipe';
 import { MonacoEditorStore, LineDecoration } from './store';
 import { useEditorSetup } from './hooks/useEditorSetup';
 import { useResizeObserver } from './hooks/useResizeObserver';
-import { useInertiaScroll } from './hooks/useInertiaScroll';
 import { useTapToCursor } from './hooks/useTapToCursor';
 import { usePinchZoom } from './hooks/usePinchZoom';
 import { useScrollbarDrag } from './hooks/useScrollbarDrag';
@@ -18,10 +17,13 @@ import { useContextMenu } from './hooks/useContextMenu';
 import { useMonacoSync } from './hooks/useMonacoSync';
 import { useConflictLens } from './hooks/useConflictLens';
 import { useConflictNavigator } from './hooks/useConflictNavigator';
+import { useInputManager } from '@/components/toolkit/InputProvider';
+import { EDITOR_WIDGETS } from './widgets';
 import { TouchSelection } from './c.TouchSelection';
 import { FollowScroller, FollowAdapter } from '@/components/toolkit/FollowScroller';
 import { monacoScrollAdapter } from './scrollAdapter';
 import './s.monaco_editor.css';
+import { Icon, IconName } from "@/components/toolkit/Icon";
 
 const IS_TOUCH = isTouchDevice();
 
@@ -55,7 +57,7 @@ tsLanguage.javascriptDefaults.setDiagnosticsOptions({
 });
 
 export interface EditorModifier {
-    icon: string;
+    icon: IconName;
     title: string;
     active?: boolean;
     onClick: () => void;
@@ -99,7 +101,6 @@ export const MonacoEditor = container((props: {
     const store = props.store;
     const containerRef = useRef<HTMLDivElement>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
-    const overlayRef = useRef<HTMLDivElement>(null);
     const vkbSpacerRef = useRef<HTMLDivElement>(null);
     const isScrollbarDragRef = useRef(false);
     const [touchSelecting, setTouchSelecting] = useState(false);
@@ -108,20 +109,32 @@ export const MonacoEditor = container((props: {
 
     useEditorSetup(containerRef, store, viewStateKeyRef, scrollSyncKeyRef);
     useResizeObserver(containerRef, wrapperRef, store);
-    // With a mouse or touchpad the browser scrolls the code editor; touch devices and the diff scroll by our own code.
-    const nativeScroll = !IS_TOUCH && !store.diff;
+    // The browser scrolls the editor (FollowScroller). On touch devices its scroller also gets the fingers, and the
+    // editor's own gestures listen there.
     const [scrollAdapter, setScrollAdapter] = useState<FollowAdapter | null>(null);
+    const scrollerRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
         // Declared after useEditorSetup, so the editor exists.
-        if (nativeScroll) setScrollAdapter(monacoScrollAdapter(store.editor as monaco.editor.IStandaloneCodeEditor));
+        if (store.diff) {
+            // The right side scrolls, Monaco keeps the left side in step with it.
+            const diffEditor = store.editor as monaco.editor.IStandaloneDiffEditor;
+            setScrollAdapter(monacoScrollAdapter(diffEditor.getModifiedEditor(), [diffEditor.getOriginalEditor()]));
+        } else {
+            setScrollAdapter(monacoScrollAdapter(store.editor as monaco.editor.IStandaloneCodeEditor));
+        }
     }, []);
-    useInertiaScroll(IS_TOUCH ? overlayRef : containerRef, store, IS_TOUCH, isScrollbarDragRef, nativeScroll);
-    useScrollbarDrag(overlayRef, containerRef, store, IS_TOUCH, isScrollbarDragRef);
-    useTapToCursor(overlayRef, store, IS_TOUCH);
-    usePinchZoom(overlayRef, wrapperRef, store);
-    useVirtualKeyboard(containerRef, overlayRef, store, IS_TOUCH);
+    useScrollbarDrag(scrollerRef, containerRef, store, IS_TOUCH, isScrollbarDragRef);
+    useTapToCursor(scrollerRef, store, IS_TOUCH);
+    usePinchZoom(scrollerRef, wrapperRef, store);
+    useVirtualKeyboard(containerRef, scrollerRef, store, IS_TOUCH);
     useSuppressNativeMobileKeyboard(containerRef, IS_TOUCH);
-    useContextMenu(IS_TOUCH ? overlayRef : containerRef, store);
+    useContextMenu(IS_TOUCH ? scrollerRef : containerRef, store);
+    const inputManager = useInputManager();
+    useEffect(() => {
+        if (!IS_TOUCH) return;
+        // A long press selects and drags: the browser must not pan then.
+        return inputManager?.blockPanDuringLongPress(scrollerRef.current!);
+    }, []);
     useMonacoSync(store, wrapperRef, viewStateKeyRef, scrollSyncKeyRef);
     useConflictLens(store);
     const { count: conflictCount, goNext: conflictNext, goPrev: conflictPrev } = useConflictNavigator(store);
@@ -152,18 +165,22 @@ export const MonacoEditor = container((props: {
                                 className={`monaco_editor__modifier_btn${mod.active ? ' monaco_editor__modifier_btn--active' : ''}`}
                                 title={mod.title}
                                 onClick={mod.onClick}
-                            >{mod.icon}</button>
+                            ><Icon name={mod.icon} line /></button>
                         ))}
                     </div>
                 )}
-                {nativeScroll ? <FollowScroller adapter={scrollAdapter}>{editorHost}</FollowScroller> : editorHost}
-                {IS_TOUCH && <div ref={overlayRef} className="monaco_input_overlay" data-suppress-tap-click onContextMenu={e => e.preventDefault()} />}
+                <FollowScroller adapter={scrollAdapter} touchRef={IS_TOUCH ? scrollerRef : undefined} clickable={IS_TOUCH ? EDITOR_WIDGETS : undefined}>
+                    {editorHost}
+                    {/* A finger on a scrollbar drags it (useScrollbarDrag) instead of panning. */}
+                    {IS_TOUCH && <div className={`monaco_scrollbar_strip monaco_scrollbar_strip--vertical${store.diff ? ' monaco_scrollbar_strip--diff' : ''}`} />}
+                    {IS_TOUCH && <div className="monaco_scrollbar_strip monaco_scrollbar_strip--horizontal" />}
+                </FollowScroller>
                 {IS_TOUCH && <div ref={vkbSpacerRef} />}
-                {IS_TOUCH && <TouchSelection store={store} wrapperRef={wrapperRef} overlayRef={overlayRef} isScrollbarDragRef={isScrollbarDragRef} onShownChange={setTouchSelecting} />}
+                {IS_TOUCH && <TouchSelection store={store} wrapperRef={wrapperRef} overlayRef={scrollerRef} isScrollbarDragRef={isScrollbarDragRef} onShownChange={setTouchSelecting} />}
                 {conflictCount > 0 && (
                     <div className="monaco_conflict_nav">
-                        <button className="monaco_conflict_nav__btn" onClick={conflictPrev} title="Previous conflict">↑</button>
-                        <button className="monaco_conflict_nav__btn" onClick={conflictNext} title="Next conflict">↓</button>
+                        <button className="monaco_conflict_nav__btn" onClick={conflictPrev} title="Previous conflict"><Icon name="arrow-up" line /></button>
+                        <button className="monaco_conflict_nav__btn" onClick={conflictNext} title="Next conflict"><Icon name="arrow-down" line /></button>
                         <span className="monaco_conflict_nav__count">
                             {conflictCount} {conflictCount === 1 ? 'conflict' : 'conflicts'}
                         </span>

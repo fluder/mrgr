@@ -10,6 +10,7 @@ import { SentContext } from "./c.ContextChips";
 import { t } from "@/i18n";
 import { UserText } from "./c.UserText";
 import { ErrorBoundary } from "@/components/toolkit/ErrorBoundary";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Shared by the agent tab and a team member's tab: same timeline, same rows.
 
@@ -84,7 +85,7 @@ export const TimelineItem = React.memo(observer(function TimelineItem(props: Tim
             resetKey={item.event_id}
             fallback={() => (
                 <TimelineRow index={index} kind="error" label={itemLabel(item)}>
-                    <div className="agent_pane__item_content agent_pane__error">⚠ This item could not be displayed.</div>
+                    <div className="agent_pane__item_content agent_pane__error"><Icon name="warning" line /> This item could not be displayed.</div>
                 </TimelineRow>
             )}
         >

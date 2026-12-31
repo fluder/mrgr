@@ -35,9 +35,13 @@
 }
 
 /* While Monaco is asked what lies under a point, what covers the text steps aside. */
-.monaco_editor_wrapper--hit_test > .monaco_input_overlay,
-.monaco_editor_wrapper--hit_test > .monaco_touch_handle {
+.monaco_editor_wrapper--hit_test > .monaco_touch_handle,
+.monaco_editor_wrapper--hit_test .monaco_scrollbar_strip {
     pointer-events: none;
+}
+
+.monaco_editor_wrapper--hit_test .follow_scroller__viewport--touch .monaco-editor {
+    pointer-events: auto;
 }
 
 /* The editor is usually not focused during a touch selection: keep the selection as clear as a focused one. */

@@ -5,8 +5,8 @@
 Make a team of agents that build and maintain your codebase. Message them in the app or from Telegram, the way you would message colleagues. They plan the work, write the code, test it and report back. Nothing reaches your branch until you have reviewed it.
 
 <p>
-  <img src="docs/assets/game-desktop.gif" width="520" align="top" alt="mrgr on desktop: one wish to the Lead, the team fixes a bug in a small game, adds a blue second player, you review, send one change back, land, and Devops deploys">
-  <img src="docs/assets/game-phone.gif" width="300" align="top" alt="the same story on a phone: board, bug, wish, review with a send-back, deploy, QA, two players">
+  <img src="docs/assets/game-desktop.gif" width="76.18%" align="top" alt="mrgr on desktop: one wish to the Lead, the team fixes a bug in a small game, adds a blue second player, you review, send one change back, land, and Devops deploys">
+  <img src="docs/assets/game-phone.gif" width="22%" align="top" alt="the same story on a phone: board, bug, wish, review with a send-back, deploy, QA, two players">
 </p>
 
 **How it runs.** The app at [mrgr.io](https://mrgr.io) (or self hosted) is where you talk to the team and review their work. It is a web app (PWA) that installs from the browser on iPhone, Android and desktop, with push notifications. The work itself happens on your own machine, in a runner container that you start with Docker.

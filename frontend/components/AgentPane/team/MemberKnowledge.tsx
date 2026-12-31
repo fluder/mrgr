@@ -83,7 +83,7 @@ export const MemberKnowledge = observer(function MemberKnowledge(props: { store:
                         </span>}
                         {query && (
                             <Clickable onClick={() => setQuery("")}>
-                                <button className="member_knowledge__search_clear" title={t("team_kb_search_clear")} data-testid="kb-search-clear">×</button>
+                                <button className="member_knowledge__search_clear" title={t("team_kb_search_clear")} data-testid="kb-search-clear"><Icon name="x" line /></button>
                             </Clickable>
                         )}
                     </>

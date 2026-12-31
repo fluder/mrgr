@@ -260,7 +260,8 @@
     height: 0.5rem;
 }
 
-.deploy_section__grid--stale .deploy_section__card_status_badge {
+/* A running deploy is known now, however old the last check is. */
+.deploy_section__grid--stale .deploy_section__card_status_badge:not(.deploy_section__card_status--deploying) {
     opacity: 0.45;
 }
 
@@ -367,6 +368,7 @@
     color: var(--color-error);
 }
 
+.deploy_section__card_status--deploying,
 .deploy_section__card_status--starting,
 .deploy_section__card_status--restarting {
     background: color-mix(in srgb, var(--color-warning) 15%, transparent);
@@ -378,6 +380,24 @@
     align-items: center;
     gap: 0.375rem;
     flex-shrink: 0;
+}
+
+/* A phone: less room between the parts, so that a longer badge ("deploying") does not cut the name. The same
+   in every state, so nothing moves when a deploy starts or ends. */
+@media (max-width: 480px) {
+    .deploy_section__card {
+        gap: 0.25rem;
+        padding-right: 0.375rem;
+    }
+
+    .deploy_section__card_header,
+    .deploy_section__card_footer {
+        gap: 0.25rem;
+    }
+
+    .deploy_section__card_status_badge {
+        padding-inline: 0.25rem;
+    }
 }
 
 .deploy_section__card_btn {

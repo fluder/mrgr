@@ -4,6 +4,7 @@ import time
 from typing import AsyncIterator
 
 from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 
 from api_interface.rpc_connection import ObservableRpcConnection, RpcTransport
 from common.router import Router
@@ -23,6 +24,11 @@ class FastApiWsTransport(RpcTransport):
         await self._ws.send_text(text)
 
     async def close(self) -> None:
+        if (
+            self._ws.client_state == WebSocketState.DISCONNECTED
+            or self._ws.application_state == WebSocketState.DISCONNECTED
+        ):
+            return
         await self._ws.close()
 
     async def __aiter__(self) -> AsyncIterator[str]:

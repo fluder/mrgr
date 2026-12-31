@@ -1,3 +1,4 @@
+import type { IconName } from "@/components/toolkit/Icon";
 import { initComponentStore, noop } from "@/utils/mobx";
 
 
@@ -28,7 +29,8 @@ const DOUBLE_TAP = 350;
 type Layer = "alpha" | "num";
 
 export class VirtualKeyboardStore {
-    onKey: (key: string) => void = noop as any;
+    // True for an Enter that made a new line: the keyboard then stays open.
+    onKey: (key: string) => boolean | void = noop as any;
     onCursorMove: (pos: number) => void = noop as any;
     onClose: (() => void) | null = null;
     onHeightChange: ((height: number) => void) | null = null;
@@ -86,9 +88,9 @@ export class VirtualKeyboardStore {
             this.shifted = this.shiftLocked;
             return;
         }
-        this.onKey(key);
+        const newLine = this.onKey(key);
         if (key === "Enter") {
-            if (!this.disableAutoClose) this.onClose?.();
+            if (!this.disableAutoClose && !newLine) this.onClose?.();
             return;
         }
         // Return to alpha after picking a non-numeric character from the num layer.
@@ -129,11 +131,11 @@ export class VirtualKeyboardStore {
         }, REPEAT_DELAY);
     }
 
-    getLabel(key: string): string {
-        if (key === "Backspace") return "⌫";
+    getLabel(key: string): string | { icon: IconName } {
+        if (key === "Backspace") return { icon: "backspace" };
         if (key === " ") return "space";
-        if (key === "Enter") return "↵";
-        if (key === "Shift") return this.shiftLocked ? "⇪" : this.shifted ? "⇧" : "⬆";
+        if (key === "Enter") return { icon: "enter" };
+        if (key === "Shift") return { icon: this.shiftLocked ? "caps-lock" : this.shifted ? "shift-on" : "shift" };
         if (key.length === 1 && this.shifted && this.layer === "alpha") return key.toUpperCase();
         return key;
     }

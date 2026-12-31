@@ -5,13 +5,14 @@ import { appStore } from "@/app_store";
 import { mapMemory, VirtualListHandle } from "@/components/toolkit/VirtualList";
 import { ChatList, useAskWhenEmpty } from "../c.ChatList";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { usePromptHeight } from "../usePromptHeight";
 import { Markdown, TimelineItem, TimelineRow } from "../c.TimelineItem";
 import { UserText } from "../c.UserText";
 import { FoldContext } from "../c.Folded";
-import { AgentPaneStore, MEMBER_TAB_PREFIX, MemberViewKind } from "../store";
+import { AgentPaneStore, FIRST_TASK_KIND, MEMBER_TAB_PREFIX, MemberViewKind } from "../store";
 import { SelectInput } from "@/components/toolkit/SelectInput";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import type { QueueItemData } from "@/app_store/agent/QueueItem.generated";
@@ -98,6 +99,14 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
         el.setSelectionRange(cursorRequest.pos, cursorRequest.pos);
         el.scrollTop = el.scrollHeight;
     }, [cursorRequest]);
+    React.useEffect(() => {
+        // Only once the pane is measured: until then the layout may still change and build this view anew.
+        if (store.messageFocus !== id || !store.layoutWidth) return;
+        store.takeMessageFocus();
+        store.closeTeamListOnPhone();  // in a narrow pane the list would lie over the chat
+        // Not on touch screens: the focus would raise the keyboard unasked.
+        if (!window.matchMedia("(pointer: coarse)").matches) inputAreaRef.current?.querySelector("textarea")?.focus({ preventScroll: true });  // the pane may still be sliding in
+    }, [store.messageFocus, store.layoutWidth, id]);
     const setQuotes = (quotes: string[]) => store.changeMemberDraft(id, store.quotedDraft(quoteKey, quotes, parts.text));
     // Reads the draft when asked: a message row may hold this from an earlier render.
     const quote = (selected: string) => {
@@ -178,10 +187,10 @@ export const MemberView = observer(function MemberView(props: { store: AgentPane
                             // Knowledge is a view reached from this menu, so the button stands for it while open.
                             active={view === "knowledge"}
                             items={[
-                                { title: "≡ " + t("team_knowledge"), value: "knowledge",
-                                  content: <span className={view === "knowledge" ? "member_view__menu_current" : undefined} data-testid="member-knowledge-entry">≡ {t("team_knowledge")}</span> },
-                                { title: "■ " + t("agent_stop"), value: "stop", isDisabled: !session?.is_streaming },
-                                { title: "⟳ " + t("team_rotate"), value: "rotate", isDisabled: !talker },
+                                { title: t("team_knowledge"), value: "knowledge",
+                                  content: <span className={view === "knowledge" ? "member_view__menu_current" : undefined} data-testid="member-knowledge-entry"><Icon name="menu" line /> {t("team_knowledge")}</span> },
+                                { title: t("agent_stop"), content: <><Icon name="stop" line /> {t("agent_stop")}</>, value: "stop", isDisabled: !session?.is_streaming },
+                                { title: t("team_rotate"), content: <><Icon name="refresh" line /> {t("team_rotate")}</>, value: "rotate", isDisabled: !talker },
                             ]}
                             onSelect={(v) => {
                                 if (v === "knowledge") store.setMemberView(id, "knowledge");
@@ -300,6 +309,13 @@ const MemberChat = observer(function MemberChat(props: { store: AgentPaneStore; 
         return <div className="member_chat__empty" data-testid="member-chat" ref={emptyRef}>{t("team_chat_empty").replace("{name}", member.name)}</div>;
     }
     const renderItem = (index: number, m: TeamMessageData) => {
+        if (m.kind === FIRST_TASK_KIND) {
+            return (
+                <TimelineRow index={index} kind="result" label={null} className="member_view__first_task">
+                    <div className="agent_pane__item_content member_view__first_task_box" data-testid="first-task-notice">{t("team_first_task_hint")}</div>
+                </TimelineRow>
+            );
+        }
         const mine = m.sender === "user";
         const system = m.sender === "mrgr";
         const toProject = m.recipient.startsWith("project:");
@@ -470,7 +486,7 @@ function DoerResult(props: { text: string }) {
         <div className={`member_view__status member_view__doer_result${open ? " member_view__doer_result--open" : ""}`} data-testid="member-doer-result">
             <Clickable onClick={() => setOpen(!open)}>
                 <button className="member_view__doer_result_head" aria-expanded={open} data-testid="member-doer-result-toggle">
-                    <span className="member_view__doer_result_arrow">▸</span> {t("team_doer_result")}
+                    <span className="member_view__doer_result_arrow"><Icon name="chevron-right" line /></span> {t("team_doer_result")}
                 </button>
             </Clickable>
             <div className="member_view__doer_result_body"><div className="member_view__doer_result_text">{props.text}</div></div>

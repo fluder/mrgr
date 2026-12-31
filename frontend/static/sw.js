@@ -14,7 +14,8 @@ self.addEventListener("push", (event) => {
     event.waitUntil(self.registration.showNotification(title, {
         body: data.body || "",
         icon: "/icon-192.png",
-        badge: "/icon-192.png",
+        // The status bar draws only the badge's shape, in one colour.
+        badge: "/badge.png",
         // Same tag replaces the previous notification of the same session/category.
         tag: data.tag || data.id || undefined,
         renotify: !!(data.tag || data.id),

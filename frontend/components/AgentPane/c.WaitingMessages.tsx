@@ -5,6 +5,7 @@ import { AgentSessionStore } from "@/app_store/agent/AgentSession.generated";
 import { AttachmentList } from "./attachments";
 import { t } from "@/i18n";
 import "./s.waiting_messages.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Messages sent during a running turn, not delivered yet. They go to the agent as one prompt
 // at the next tool boundary or the turn's end; the x takes one back.
@@ -21,7 +22,7 @@ export const WaitingMessages = observer(function WaitingMessages(props: { sessio
                         <AttachmentList items={m.attachments} />
                     </div>
                     <Clickable onClick={() => props.session?.remove_waiting_message(m.id)}>
-                        <button className="waiting_messages__remove" title={t("agent_waiting_remove")}>×</button>
+                        <button className="waiting_messages__remove" title={t("agent_waiting_remove")}><Icon name="x" line /></button>
                     </Clickable>
                 </div>
             ))}

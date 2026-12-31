@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { KeepPlaceContext } from "@/components/toolkit/VirtualList";
 import { useItemOpen } from "./c.ItemOpen";
 import { UserText } from "./c.UserText";
+import { Icon } from "@/components/toolkit/Icon";
 
 // What mrgr itself put in front of the agent: composed prompts and the text it appends to prompts / `mrgr` output.
 
@@ -32,7 +33,7 @@ export function durationLabel(ms: number): string {
     return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
 }
 
-const toggleArrow = (open: boolean) => (open ? "▾" : "▸");
+const toggleArrow = (open: boolean) => <Icon name={open ? "chevron-down" : "chevron-right"} line />;
 
 // `▸ mrgr added · ~N tokens`, expands to what was added.
 export function MrgrAdded(props: { text: string; chars: number; openKey: string }) {

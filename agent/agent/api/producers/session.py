@@ -36,7 +36,7 @@ async def session_producer(browser_session: BrowserSession):
     changes = session.stream_changes()
 
     async def send(batch: list[dict]) -> None:
-        events = [to_change_event(op) for op in project_lazy_ops(session, batch)]
+        events = [to_change_event(op) for op in batch]
         for e in events:
             # File contents (vault secrets included) never go to the log: /files values by type only,
             # other values in brief (short scalars as they are, anything nested by size).
@@ -65,9 +65,10 @@ async def session_producer(browser_session: BrowserSession):
         # racing with a /container replacement that would wipe them.
         browser_session._producer_ready.set()
 
+    # The dump above is shortened already (session_dump_for_ui), a change is not.
     try:
-        await send(await first_op)
+        await send(project_lazy_ops(session, await first_op))
     except StopAsyncIteration:
         return
     async for batch in changes:
-        await send(batch)
+        await send(project_lazy_ops(session, batch))

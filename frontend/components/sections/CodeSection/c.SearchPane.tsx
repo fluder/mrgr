@@ -6,6 +6,7 @@ import { activeCodeSearch, mergeOverlayMatches, searchOverlayFiles } from "@/app
 import { t } from "@/i18n";
 import { ServerLogDialog } from "./c.ServerLogDialog";
 import { TextInput } from "@/components/toolkit/TextInput";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Shapes of agent.shared.types.code_search (the generated RPC method returns `any`).
 interface TextMatch { file: string; line: number; column: number; length: number; preview: string }
@@ -225,7 +226,7 @@ export const SearchPane = observer(({ onClose }: { onClose: () => void }) => {
                 <span className="code_section__pane_label_spacer" />
                 <ServersStatus open={serversOpen} onToggle={() => setServersOpen(!serversOpen)} />
                 <Clickable onClick={onClose}>
-                    <button className="code_section__collapse_btn" title={t("code_search_close")}>×</button>
+                    <button className="code_section__collapse_btn" title={t("code_search_close")}><Icon name="x" line /></button>
                 </Clickable>
             </div>
             <div className="code_section__search_input_wrap" ref={inputWrapRef}>

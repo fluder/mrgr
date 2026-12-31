@@ -23,5 +23,5 @@ setup(
    scripts=[
         "scripts/cdc_consumer",
    ],
-   install_requires=requirements + ["common"],
+   install_requires=requirements + ["common==1.0+mrgr"],
 )

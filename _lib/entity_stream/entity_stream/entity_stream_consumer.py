@@ -1,5 +1,6 @@
-from copy import deepcopy
+import json
 from datetime import datetime
+from hashlib import sha256
 from typing import Optional
 
 from fastapi.encoders import jsonable_encoder
@@ -46,15 +47,18 @@ class EntityStreamConsumer:
 
         initial, last_offset = await self.engine.read_snapshot(self.stream_topic, self.resume_token)
 
-        yielded_entities = {}
+        yielded_entities = {}  # entity id -> digest of what was sent last, to leave out repeats
 
         def postprocess_data(data, resume_token):
             entity_id = data["entity"]["id"]
-            entity_origin = deepcopy(data)
-            del entity_origin["initial_until"]
-            if entity_id in yielded_entities and yielded_entities[entity_id] == entity_origin:
+            entity_origin = {key: value for key, value in data.items() if key != "initial_until"}
+            digest = sha256(json.dumps(entity_origin, sort_keys=True).encode()).digest()
+            if yielded_entities.get(entity_id) == digest:
                 return None
-            yielded_entities[entity_id] = entity_origin
+            if data["event_type"] == "delete":
+                yielded_entities.pop(entity_id, None)
+            else:
+                yielded_entities[entity_id] = digest
             data["resume_token"] = resume_token
             if data["entity_type"] in self.postprocess_mapping:
                 schema = self.postprocess_mapping[data["entity_type"]]

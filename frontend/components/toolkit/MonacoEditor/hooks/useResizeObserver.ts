@@ -9,9 +9,9 @@ export function useResizeObserver(
 ) {
     useEffect(() => {
         const isDiff = store.diff;
-        // The diff editor needs explicit dimensions and watches the wrapper, but takes them from the container: the
-        // wrapper also holds the spacer for the on-screen keyboard. The standard editor auto-measures from containerRef.
-        const resizeTarget = isDiff ? wrapperRef.current! : containerRef.current!;
+        // The diff editor needs explicit dimensions and takes them from the container: the wrapper also holds the
+        // spacer for the on-screen keyboard. It watches both, as inside a FollowScroller the container gets its new
+        // size only after the wrapper's content has changed. The standard editor auto-measures from containerRef.
         const observer = new ResizeObserver(() => {
             if (isDiff) {
                 requestAnimationFrame(() => {
@@ -22,7 +22,8 @@ export function useResizeObserver(
                 requestAnimationFrame(() => (store.editor as monaco.editor.IStandaloneCodeEditor)?.layout());
             }
         });
-        observer.observe(resizeTarget);
+        observer.observe(containerRef.current!);
+        if (isDiff) observer.observe(wrapperRef.current!);
         return () => observer.disconnect();
     }, []);
 }

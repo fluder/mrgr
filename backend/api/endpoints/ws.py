@@ -81,13 +81,13 @@ async def _mark_agent_connected(accounts: AccountsService, account: Account) -> 
 @traced(kind="ws", args=False)
 async def _open_client_session(websocket: WebSocket, account: Account, conn: AgentRelayConnection) -> bool:
     """Register the client and open its session on the agent; False if no agent is connected."""
-    try:
-        ws_connection_manager.register_client(conn.session_id, account.id, conn)
-    except RuntimeError:
+    agent_conn = ws_connection_manager.get_agent(account.id)
+    if agent_conn is None:  # normal for a new account, not an error
         reason = "Agent not connected" if account.agent_ever_connected else "Agent never connected"
         await websocket.close(code=1013, reason=reason)
         return False
-    agent_conn = ws_connection_manager.get_agent(account.id)
+    # No await since the look above, so the agent is still there.
+    ws_connection_manager.register_client(conn.session_id, account.id, conn)
     # Open the session on the agent; the frontend will send a session_snapshot
     # message through the relay which the agent handles to reconcile state and
     # launch producers — no snapshot extraction needed here.

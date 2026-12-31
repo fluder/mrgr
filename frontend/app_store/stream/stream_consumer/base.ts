@@ -1,5 +1,6 @@
 import { makeObservable, observable, runInAction, toJS } from "mobx";
 import { EntityRepository } from "../entity_repository";
+import { ignoreCancel } from "@/utils/flow";
 
 const DEBOUNCE_MS = 16;
 
@@ -30,7 +31,7 @@ export class BaseStreamConsumer {
         if (!this._consumer) {
             this.resumeToken = null;
             this.isInitialized = false;
-            this._consumer = this._consume();
+            this._consumer = ignoreCancel(this._consume());
         }
     }
 

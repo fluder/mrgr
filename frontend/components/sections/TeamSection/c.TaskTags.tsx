@@ -4,6 +4,7 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { SelectInput } from "@/components/toolkit/SelectInput";
 import { t } from "@/i18n";
 import type { TaskEditStore } from "./task_edit_store";
+import { Icon } from "@/components/toolkit/Icon";
 
 // The task page's tags: remove with ×, add from the existing ones or type a new one.
 export const TaskTags = observer(function TaskTags(props: { edit: TaskEditStore }) {
@@ -16,7 +17,7 @@ export const TaskTags = observer(function TaskTags(props: { edit: TaskEditStore 
                         {tag}
                         <Clickable onClick={() => edit.removeTag(tag)}>
                             <button className="task_detail__tag_remove" disabled={pending} title={t("team_task_remove_tag").replace("{tag}", tag)}
-                                    aria-label={t("team_task_remove_tag").replace("{tag}", tag)} data-testid={`task-tag-remove-${tag}`}>×</button>
+                                    aria-label={t("team_task_remove_tag").replace("{tag}", tag)} data-testid={`task-tag-remove-${tag}`}><Icon name="x" line /></button>
                         </Clickable>
                     </span>
                 ))}

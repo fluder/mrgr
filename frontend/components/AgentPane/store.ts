@@ -31,6 +31,17 @@ import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 
 // Member tabs have ids "member:<member id>"; raw tabs use the agent session id.
 export const MEMBER_TAB_PREFIX = "member:";
+// An event of the page only, in the history of a chat that waits for its first task: never stored or sent. Without a
+// number (`n`), so the history lets it go when the first real message comes instead of keeping it as an older row.
+export const FIRST_TASK_KIND = "page:first_task";
+const FIRST_TASK_ROW = {
+    id: FIRST_TASK_KIND, n: null, sender: "mrgr", recipient: "user", text: "", at: "", kind: FIRST_TASK_KIND, task: "", event: "",
+    state: "delivered", reactions: [], attachments: [], context_files: [], context_refs: [], question: null, answer_to: null,
+} as unknown as TeamMessageData;
+// The line the agent writes when a member of a new team gets the knowledge it was added with. It comes with the start
+// of the team, seconds after it, so it says nothing about a task.
+const isStartRow = (m: TeamMessageData) => m.sender === "mrgr" && m.kind === "knowledge" && !m.kb
+    && /^📌 .+ starts with knowledge( from ".*")? \(add\): /.test(m.text);
 export type MemberViewKind = "chat" | "talker" | "doer" | "knowledge";
 const TEAM_LIST_DEFAULT_PX = 220;
 // Below this pane width the team list overlays the chat instead of sitting beside it.
@@ -64,6 +75,8 @@ export class AgentPaneStore {
     readonly tools!: AgentToolsStore;
     // Per-session backend-switch errors; catalog-load errors live on the session itself.
     backendErrors = observable.map<string, string>();
+    // The member whose message field takes the focus, once.
+    messageFocus: string | null = null;
 
     initializingTabIds: string[] = [];
     activeTabId: string | null = null;
@@ -194,6 +207,22 @@ export class AgentPaneStore {
             },
             { fireImmediately: true },
         );
+        // A member's chat asked for from elsewhere (end of the setup wizard), once the member is listed.
+        reaction(
+            () => {
+                const req = appStore.state.memberChatRequest;
+                return req && this.teamMembers.some(m => m.member_id === req.memberId) ? req : null;
+            },
+            (req) => {
+                if (!req) return;
+                this.openMemberTab(req.memberId);
+                runInAction(() => {
+                    this.messageFocus = req.memberId;
+                    appStore.state.memberChatRequest = null;
+                });
+            },
+            { fireImmediately: true },
+        );
         this._flushTabSettingsLoop();
     }
 
@@ -300,6 +329,27 @@ export class AgentPaneStore {
 
     reorderMemberTabs(from: number, to: number) {
         this._saveOpenMembers(movedOrder(this._openMemberIds, this.memberTabs.map(m => m.member_id), from, to));
+    }
+
+    // "Set up team": the setup wizard; the project dialog where the wizard cannot run.
+    setUpTeam() {
+        const id = appStore.project.selectedProjectId;
+        if (id && this.teamAvailable && appStore.agent.session.teams && appStore.agent.session.project?.team) {
+            this.closeTeamListOnPhone();
+            appStore.state.openSetupWizard(id);
+        } else {
+            this.setTeamDialogOpen(true);
+        }
+    }
+
+    takeMessageFocus() {
+        this.messageFocus = null;
+    }
+
+    // The member to write the first task to, while the team has neither a task nor a message since its start.
+    awaitsFirstTask(memberId: string): boolean {
+        const team = this.team;
+        return !!team && team.contact === memberId && team.messages.every(isStartRow) && !team.tasks.length;
     }
 
     selectDefaultTab() {
@@ -869,7 +919,8 @@ export class AgentPaneStore {
                     const member = this.teamMembers.find(m => m.member_id === memberId), all = team()?.messages;
                     if (!member || !all) return undefined;
                     const byId = new Map(all.map(m => [m.id, m]));
-                    return (member.chat ?? []).map(id => byId.get(id)).filter((m): m is TeamMessageData => !!m);
+                    const rows = (member.chat ?? []).map(id => byId.get(id)).filter((m): m is TeamMessageData => !!m);
+                    return this.awaitsFirstTask(memberId) ? [...rows, FIRST_TASK_ROW] : rows;
                 },
                 {
                     older: (before, limit) => team()?.older_items(memberId, before, limit) ?? Promise.reject(new Error("team gone")),

@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useEffect, useRef } from "react";
 import { observer } from "mobx-react-lite";
 import { Dialog } from "@/components/toolkit/Dialog";
+import { Icon } from "@/components/toolkit/Icon";
 import { unsavedGuard, useUnsavedChanges } from "@/components/toolkit/UnsavedGuard";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { TextInput } from "@/components/toolkit/TextInput";
@@ -201,7 +202,7 @@ export const ConfigureDeploymentEnvModal = observer(function ConfigureDeployment
                                     {!("is_bootstrapping" in env && env.is_bootstrapping) && <span
                                         className="configure_deploy_env_modal__tab_close"
                                         onClick={e => { e.stopPropagation(); removeEnv(env.id); }}
-                                    >×</span>}
+                                    ><Icon name="x" line /></span>}
                                 </div>
                             ))}
                             <button
@@ -334,7 +335,7 @@ export const ConfigureDeploymentEnvModal = observer(function ConfigureDeployment
                     </button>
                 </Clickable>
                 <Clickable onClick={handleClose}>
-                    <button className="configure_deploy_env_modal__btn configure_deploy_env_modal__btn--save">
+                    <button data-dialog-button="main" className="configure_deploy_env_modal__btn configure_deploy_env_modal__btn--save">
                         Save
                     </button>
                 </Clickable>

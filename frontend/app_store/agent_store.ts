@@ -2,6 +2,7 @@ import { makeAutoObservable, reaction, runInAction } from "mobx";
 import sleep from "sleep-promise";
 import { createDebugLogger, createLogger } from "@/utils/log";
 import { ApiServerError, consumeWS, performApiRequest, WsHandle } from "@/utils/api";
+import { ignoreCancel } from "@/utils/flow";
 import { Router } from "@/api/router";
 import { SessionStore, ProjectStore, ProjectTeamStore } from "@/app_store/agent";
 import type { SessionData } from "@/app_store/agent";
@@ -10,10 +11,10 @@ import { RpcError, isUnknownAgentCall } from "@/app_store/rpc_error";
 import "@/app_store/errors"; // side-effect: registers generated typed RPC errors
 
 // What the agent's reconcile reads from the snapshot sent on (re)connect: Session.reconcile
-// the lazy task history opt-in and the selected project's path / managed_repo_url, Sandbox.reconcile the watched directory and
+// the lazy task history and task texts opt-ins and the selected project's path / managed_repo_url, Sandbox.reconcile the watched directory and
 // file paths of each sandbox session (keys only). Everything else (file contents, listings,
 // change lists, ...) is rebuilt by the agent and streamed back, so it is not uploaded.
-const RECONCILE_FIELDS: Record<string, string[]> = { Session: ["task_history_lazy"], Project: ["path", "managed_repo_url"] };
+const RECONCILE_FIELDS: Record<string, string[]> = { Session: ["task_history_lazy", "task_texts_lazy"], Project: ["path", "managed_repo_url"] };
 
 function _keysOnly(value: any): Record<string, null> {
     return Object.fromEntries(Object.keys(value ?? {}).map(k => [k, null]));
@@ -227,7 +228,7 @@ export class AgentStore {
         this._apiUrl = apiUrl;
         this._noAgentStateEndpoint = false;
         this.agentState = "unknown";
-        this._connectGen = this._connectLoop();
+        this._connectGen = ignoreCancel(this._connectLoop());
         if (!this._visibilityListenerAttached) {
             this._visibilityListenerAttached = true;
             // Probe instead of reconnecting blindly: the socket often survives backgrounding.
@@ -236,6 +237,8 @@ export class AgentStore {
                 if (document.visibilityState === "visible") check();
             });
             window.addEventListener("online", check);
+            // Without a network the socket may stay open and silent: only an unanswered ping says that it is gone.
+            window.addEventListener("offline", check);
         }
     }
 
@@ -338,12 +341,18 @@ export class AgentStore {
     }
 
     // Ask before a project is opened: its tasks then come without their histories (read per opened
-    // task). An older agent has no such call and sends them as before.
+    // task), and then without their long texts too (task_texts_store). An older agent has no such call
+    // and sends them as before.
     async useLazyTaskHistory() {
         try {
             await this.session.set_task_history_lazy(true);
         } catch (e) {
             if (!isUnknownAgentCall(e, "set_task_history_lazy")) throw e;
+        }
+        try {
+            await this.session.set_task_texts_lazy(true);
+        } catch (e) {
+            if (!isUnknownAgentCall(e, "set_task_texts_lazy")) throw e;
         }
     }
 
@@ -459,7 +468,7 @@ export class AgentStore {
     }
 
     private _launchProducers() {
-        this._producerGens = this._producersRouter.producers.map((fn: any) => fn(this));
+        this._producerGens = this._producersRouter.producers.map((fn: any) => ignoreCancel(fn(this)));
     }
 
     private _cancelProducers() {

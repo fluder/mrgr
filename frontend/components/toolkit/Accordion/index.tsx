@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Clickable } from "@/components/toolkit/Clickable";
 import "./s.accordion.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 
 // Fallback until the real header is measured (2.5rem at the default scale).
@@ -100,7 +101,7 @@ export function Accordion({ items, defaultOpenIndex = 0, openIndex: controlledIn
                     <div key={i} className={"accordion__section" + (isOpen ? " active" : "")}>
                         <Clickable captureTouch onClick={() => handleTabClick(i)}>
                             <button className={"accordion__header" + (item.headerClassName ? " " + item.headerClassName : "")}>
-                                <span className="accordion__chevron">›</span>
+                                <span className="accordion__chevron"><Icon name="chevron-right" line /></span>
                                 {item.header}
                                 {item.headerSlot && (
                                     <span className="accordion__header_slot" onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>

@@ -1,6 +1,7 @@
 import React from "react";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { t } from "@/i18n";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Pages of a list that grows at its end, counted back from the newest item. The newest page follows new items;
 // an older page keeps the items it shows.
@@ -28,11 +29,11 @@ export function Pager(props: { pages: ReturnType<typeof usePages>; testId: strin
         <div className="task_detail__section_title">
             <span className="task_detail__pager" data-testid={props.testId}>
                 <Clickable onClick={older}>
-                    <button className="task_detail__page_btn" disabled={start === 0}>‹ {t("team_task_older")}</button>
+                    <button className="task_detail__page_btn" disabled={start === 0}><Icon name="chevron-left" line /> {t("team_task_older")}</button>
                 </Clickable>
                 <span>{t("team_task_page").replace("{from}", String(start + 1)).replace("{to}", String(end)).replace("{n}", String(total))}</span>
                 <Clickable onClick={newer}>
-                    <button className="task_detail__page_btn" disabled={end === total}>{t("team_task_newer")} ›</button>
+                    <button className="task_detail__page_btn" disabled={end === total}>{t("team_task_newer")} <Icon name="chevron-right" line /></button>
                 </Clickable>
             </span>
         </div>

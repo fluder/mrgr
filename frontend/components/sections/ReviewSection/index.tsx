@@ -80,7 +80,7 @@ const FileActions = observer((props: { store: ReviewSectionStore; path: string; 
             className={"review_section__file_action review_section__file_action--remove" + (pending ? " review_section__file_action--hidden" : "")}
             title={t("review_ctx_revert")}
         >
-            ↶
+            <Icon name="undo" line />
         </span>
     );
     if (pending) {
@@ -303,8 +303,14 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
     }, [overlayKey, store.expandedSessions, store.expandedChangeIds]);
     return (
         <div className={"review_section__agent" + (store.changeSearchOpen ? " review_section__agent--search" : "")}>
+            {/* Esc in the field closes the search, as a click on the magnifier does. */}
             {store.changeSearchOpen && (
-                <div className="review_section__search">
+                <div className="review_section__search" onKeyDown={e => {
+                    if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    store.toggleChangeSearch();
+                }}>
                     <TextInput
                         className="review_section__search_input"
                         testId="review-search-input"
@@ -334,9 +340,9 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                             <div key={g.id} className={"review_section__agent_group" + (locked ? " review_section__agent_group--locked" : "") + (collapsed ? " review_section__agent_group--collapsed" : "")}>
                                 {/* The whole header toggles. The title button has no handler of its own: its click (mouse or Enter)
                                     arrives here once. Buttons beside it stop their clicks. */}
-                                <div className="review_section__agent_session" onClick={() => { if (!running) store.toggleSessionCollapsed(g.id); }}>
+                                <div className={"review_section__agent_session" + (!collapsed || running ? " review_section__agent_session--active" : "")} onClick={() => { if (!running) store.toggleSessionCollapsed(g.id); }}>
                                     <button className="review_section__agent_title" onKeyDown={ignoreKeyRepeat}>
-                                        <span className="review_section__agent_caret">{collapsed ? "▸" : "▾"}</span>
+                                        <span className="review_section__agent_caret"><Icon name={collapsed ? "chevron-right" : "chevron-down"} line /></span>
                                         <span className="review_section__agent_desc" title={g.title}>{g.title}</span>
                                     </button>
                                     {g.closed && <span className="review_section__agent_badge review_section__agent_badge--muted">{t("review_agent_closed")}</span>}
@@ -395,7 +401,7 @@ export const AgentChanges = observer((props: { store: ReviewSectionStore; sessio
                                         <div key={ch.change_id} className={"review_section__agent_change review_section__agent_change--" + status}>
                                             <div className="review_section__agent_row" onClick={() => store.toggleChangeExpanded(ch.change_id)}>
                                                 <button className="review_section__agent_title" onKeyDown={ignoreKeyRepeat}>
-                                                    <span className="review_section__agent_caret">{expanded ? "▾" : "▸"}</span>
+                                                    <span className="review_section__agent_caret"><Icon name={expanded ? "chevron-down" : "chevron-right"} line /></span>
                                                     <span className="review_section__agent_index">{idx + 1}</span>
                                                     <span className="review_section__agent_desc">{ch.description.split("\n")[0] || t("review_agent_no_description")}</span>
                                                 </button>
@@ -569,7 +575,7 @@ export const ReviewSection = container((props: {
     if (loadState === "no-git" && !appStore.state.vaultMode) {
         return (
             <div className="review_section review_section--centered" data-input-component="reviewsection" data-input-focus="click">
-                <div className="review_section__empty_icon">⎇</div>
+                <div className="review_section__empty_icon"><Icon name="branch" line /></div>
                 <div className="review_section__empty_title">{t("review_no_git")}</div>
                 <div className="review_section__empty_desc">
                     {store.projectName
@@ -700,7 +706,7 @@ export const ReviewSection = container((props: {
                                         <button className="review_section__group_action" title="Stage all">+</button>
                                     </Clickable>
                                     <Clickable onClick={() => store.promptRevertGroup(store.unstagedEntries.map(e => e.path))}>
-                                        <button className="review_section__group_action" title={t("review_revert_all")}>↶</button>
+                                        <button className="review_section__group_action" title={t("review_revert_all")}><Icon name="undo" line /></button>
                                     </Clickable>
                                 </div>
                             </div>
@@ -733,7 +739,7 @@ export const ReviewSection = container((props: {
                                         <button className="review_section__group_action" title="Stage all">+</button>
                                     </Clickable>
                                     <Clickable onClick={() => store.promptRevertGroup(store.untrackedEntries.map(e => e.path))}>
-                                        <button className="review_section__group_action" title={t("review_revert_all")}>↶</button>
+                                        <button className="review_section__group_action" title={t("review_revert_all")}><Icon name="undo" line /></button>
                                     </Clickable>
                                 </div>
                             </div>
@@ -770,7 +776,7 @@ export const ReviewSection = container((props: {
 
             {store.canAbort && (
                 <div className="review_section__error_banner" role="alert">
-                    <span className="review_section__error_banner_icon">⚠</span>
+                    <span className="review_section__error_banner_icon"><Icon name="warning" line /></span>
                     <div className="review_section__error_banner_msg">
                         <div>{t("review_merge_in_progress_banner")}</div>
                         {store.pendingStashMerge && (
@@ -787,7 +793,7 @@ export const ReviewSection = container((props: {
 
             {store.mergeRequired && (
                 <div className="review_section__error_banner" role="alert">
-                    <span className="review_section__error_banner_icon">⚠</span>
+                    <span className="review_section__error_banner_icon"><Icon name="warning" line /></span>
                     <div className="review_section__error_banner_msg">
                         <div className="review_section__error_banner_title">{t("review_merge_required")}</div>
                         <div>{t("review_merge_required_desc")}</div>
@@ -798,7 +804,7 @@ export const ReviewSection = container((props: {
                         </Clickable>
                     </div>
                     <Clickable stopPropagation onClick={() => store.dismissMergeRequired()}>
-                        <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                        <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}><Icon name="x" line /></span>
                     </Clickable>
                 </div>
             )}
@@ -906,16 +912,16 @@ export const ReviewSection = container((props: {
                             </div>
                         </div>
                         <Clickable stopPropagation onClick={() => store.dismissIdentity()}>
-                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}><Icon name="x" line /></span>
                         </Clickable>
                     </div>
                 )}
                 {store.operationError && (
                     <div className="review_section__error_banner" role="alert">
-                        <span className="review_section__error_banner_icon">⚠</span>
+                        <span className="review_section__error_banner_icon"><Icon name="warning" line /></span>
                         <div className="review_section__error_banner_msg">{store.operationError}</div>
                         <Clickable stopPropagation onClick={() => store.dismissError()}>
-                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}><Icon name="x" line /></span>
                         </Clickable>
                     </div>
                 )}
@@ -923,7 +929,7 @@ export const ReviewSection = container((props: {
                     <div className="review_section__submit_bar" role="status">
                         <span className="review_section__submit_text">{store.submitToast.text}</span>
                         <Clickable stopPropagation onClick={() => store.dismissSubmitToast()}>
-                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}>×</span>
+                            <span className="review_section__error_banner_dismiss" title={t("review_dismiss_error")}><Icon name="x" line /></span>
                         </Clickable>
                     </div>
                 )}
@@ -957,7 +963,7 @@ export const ReviewSection = container((props: {
 
     const diffModifiers = [
         {
-            icon: '↵',
+            icon: 'wrap' as const,
             title: wordWrap ? 'Disable word wrap' : 'Enable word wrap',
             active: wordWrap,
             onClick: () => setWordWrap(v => !v),
@@ -1080,7 +1086,7 @@ export const ReviewSection = container((props: {
                     className={"review_section__refresh_btn" + (store.activeInEditMode ? " review_section__refresh_btn--active" : "")}
                     title={store.activeInEditMode ? t("review_done_editing") : t("review_edit")}
                     aria-label={store.activeInEditMode ? t("review_done_editing") : t("review_edit")}
-                >✎</button>
+                ><Icon name="edit" /></button>
             </Clickable>
         ) : null;
 

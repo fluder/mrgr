@@ -53,6 +53,24 @@
     gap: 0.25rem;
 }
 
+/* The remove question / refusal lies over its team's row; a longer text reaches over the next one. */
+.teams_settings__team_slot {
+    position: relative;
+}
+
+.teams_settings__covered {
+    visibility: hidden;
+}
+
+.teams_settings__over {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    display: grid;
+    min-height: 100%;
+    background-color: var(--color-bg-2);
+}
+
 .teams_settings__row {
     display: flex;
     align-items: center;

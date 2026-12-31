@@ -67,24 +67,69 @@
     user-select: none;
 }
 
-/* Touch input overlay — must be above Monaco's .monaco-scrollable-element (z:11) so scrollbar-zone
-   touches are intercepted here rather than by Monaco's native drag logic (which breaks on Android
-   Chrome due to e.buttons=0 in pointermove). Kept below zone-widgets (z:41) and modifier buttons
-   (z:50) so those remain interactive.
-   touch-action:none lets us call preventDefault on pointer/touch events without passive errors. */
-.monaco_input_overlay {
-    position: absolute;
-    inset: 0;
-    z-index: 12;
-    touch-action: none;
-    user-select: none;
-}
-
 /* On touch devices our custom useScrollbarDrag hook handles all scrollbar interaction.
    Disable pointer-events on Monaco's scrollbar elements so they can never activate
    Monaco's native drag logic (which gets stuck on Android Chrome due to e.buttons=0). */
 .monaco_editor_wrapper--touch .monaco-scrollable-element > .scrollbar {
     pointer-events: none !important;
+}
+
+/* Native touch scrolling: Monaco takes no touches (its own gesture handling would cancel them, so the browser
+   would not scroll); the scroller around it gets them. Its widgets stay usable. */
+.follow_scroller__viewport--touch .monaco-editor,
+.follow_scroller__viewport--touch .monaco-diff-editor {
+    pointer-events: none;
+}
+
+.follow_scroller__viewport--touch .monaco-editor :is(.find-widget, .suggest-widget, .suggest-details-container, .monaco-hover, .zone-widget, .parameter-hints-widget, .rename-box) {
+    pointer-events: auto;
+}
+
+/* The find widget has nothing to pan: a swipe on it must not scroll the editor behind it. */
+.follow_scroller__viewport--touch .monaco-editor .find-widget,
+.follow_scroller__viewport--touch .monaco-editor .find-widget * {
+    touch-action: none;
+}
+
+/* The suggest list's resize handles are 4px strips that Chrome's touch adjustment prefers to a row near them:
+   a finger there picks nothing. Without them a finger takes the row; a mouse (no --touch) still resizes. */
+.monaco_editor_wrapper--touch .monaco-editor :is(.suggest-widget, .suggest-details-container) .monaco-sash {
+    pointer-events: none;
+}
+
+/* The details pane beside the suggestions: Monaco moves its text by wheel only, so let the browser scroll it.
+   Monaco's own scrollbar would not follow a native scroll. */
+.follow_scroller__viewport--touch .monaco-editor .suggest-details > .monaco-scrollable-element > .body {
+    overflow: auto !important;
+    overscroll-behavior: contain;
+}
+
+.follow_scroller__viewport--touch .monaco-editor .suggest-details > .monaco-scrollable-element > .scrollbar {
+    display: none;
+}
+
+/* The bands of useScrollbarDrag (16px): a finger there does not pan. */
+.monaco_scrollbar_strip {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 12;
+    touch-action: none;
+}
+
+.monaco_scrollbar_strip--vertical {
+    top: 0;
+    width: 16px;
+}
+
+/* A diff has its overview ruler beside the scrollbar; both drag (V_ZONE_DIFF of useScrollbarDrag). */
+.monaco_scrollbar_strip--vertical.monaco_scrollbar_strip--diff {
+    width: 38px;
+}
+
+.monaco_scrollbar_strip--horizontal {
+    left: 0;
+    height: 16px;
 }
 
 /* Merge conflict navigator — bottom-right pill overlaying the editor */

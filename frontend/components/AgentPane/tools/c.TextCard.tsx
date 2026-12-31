@@ -8,6 +8,8 @@ import { ToolCard, useSeen, type CardMotion } from "./c.ToolCard";
 
 type TextItem = Exclude<ToolCardItem, { kind: "browser" }>;
 
+const isLogRead = (card: TextItem) => card.kind === "process" && card.source.name.startsWith("Logs");
+
 // The last lines, newest at the bottom. Kept out of session recordings, as the terminal and the log pane are.
 const CardText = observer(function CardText(props: { store: AgentToolsStore; card: TextItem }) {
     const { store, card } = props;
@@ -16,8 +18,11 @@ const CardText = observer(function CardText(props: { store: AgentToolsStore; car
     useEffect(() => {
         if (seen) return store.watchLines(card);
     }, [store, card.source, seen]);
+    // A deploy can be silent for seconds before its first line: the box says so meanwhile.
+    const starting = card.kind === "process" && !isLogRead(card) && !card.source.is_finished && card.source.output_lines.length === 0;
     return (
         <span className={`agent_tools__text agent_tools__text--${card.kind} rr-block`} ref={ref}>
+            {starting && <span className="agent_tools__line">{t("agent_tools_starting")}</span>}
             {store.lines.get(card.id)?.map((html, i) => <span key={i} className="agent_tools__line" dangerouslySetInnerHTML={{ __html: html || "&nbsp;" }} />)}
         </span>
     );
@@ -50,7 +55,7 @@ export const TextCard = observer(function TextCard(props: { store: AgentToolsSto
     if (card.kind === "terminal") {
         return <ToolCard {...shell} icon="terminal" name={card.source.name || card.id} folded={folded} onClick={open}>{text}</ToolCard>;
     }
-    const isLog = card.source.name.startsWith("Logs");
+    const isLog = isLogRead(card);
     const { short, worktree } = processName(card.source.name);
     const name = isLog ? t("agent_tools_log").replace("{name}", short) : short;
     return (

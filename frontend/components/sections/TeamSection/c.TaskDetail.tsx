@@ -2,6 +2,7 @@ import React from "react";
 import { observer } from "mobx-react-lite";
 import { Markdown } from "@/components/toolkit/Markdown";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import { CopyButton } from "@/components/toolkit/CopyButton";
 import { useUnsavedChanges } from "@/components/toolkit/UnsavedGuard";
 import type { ProjectTeamStore } from "@/app_store/agent";
@@ -12,6 +13,7 @@ import { appStore } from "@/app_store";
 import { partyName, taskTitle } from "./store";
 import { TaskHistory } from "./c.TaskHistory";
 import { taskHistoryStore } from "./task_history_store";
+import { taskTextsStore } from "./task_texts_store";
 import { TaskEditStore } from "./task_edit_store";
 import { TaskTextEditor } from "./c.TaskTextEditor";
 import { DescriptionBlock } from "./c.DescriptionBlock";
@@ -44,8 +46,14 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
     // A changed task arrives as a new object: its history is read again, the shown one stays meanwhile.
     React.useEffect(() => { taskHistoryStore.load(team, task); }, [team, task]);
     const historyError = taskHistoryStore.error(task);
-    // What stands below the history comes with it, so that nothing moves when it arrives.
-    const historyHere = taskHistoryStore.entries(task) !== null || !!historyError;
+    // A closed task comes without its long texts, an open one without the old versions of its description.
+    React.useEffect(() => { taskTextsStore.load(team, task, edit.versionsOpen); }, [team, task, edit, edit.versionsOpen]);
+    const { description, note: taskNote } = taskTextsStore.get(task);
+    const textsError = taskTextsStore.wanted(task, edit.versionsOpen).length ? taskTextsStore.error(task) : null;
+    const textsMissing = taskTextsStore.missing(task);
+    // What stands below the texts and the history comes with them, so that nothing moves when they arrive.
+    const textsHere = !textsMissing || !!textsError;
+    const historyHere = textsHere && (taskHistoryStore.entries(task) !== null || !!historyError);
     const [confirmDrop, setConfirmDrop] = React.useState(false);
     const [lost, setLost] = React.useState<any[] | null>(null);
     const [finding, setFinding] = React.useState(false);
@@ -95,7 +103,7 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
             <div className="task_detail__top" ref={pinnedRef}>
                 <div className="task_detail__crumbs">
                     <Clickable onClick={onBack}>
-                        <button className="teams_settings__link">← {t("nav_team")}</button>
+                        <button className="teams_settings__link"><Icon name="arrow-left" line /> {t("nav_team")}</button>
                     </Clickable>
                     <button
                         className={"task_detail__context_btn" + (inContext ? " task_detail__context_btn--active" : "")}
@@ -138,20 +146,31 @@ export const TaskDetail = observer(function TaskDetail(props: { team: ProjectTea
                     <TaskTags edit={edit} />
                 </div>
             </div>
-            {task.description || (task.owner === "user" && !task.closed) ? (
-                <DescriptionBlock task={task} owner={name(task.owner)} edit={edit} name={name} />
+            {textsMissing && !textsError && (
+                <div className="task_detail__history_loading" data-testid="task-texts-loading">{t("team_task_texts_loading")}</div>
+            )}
+            {description !== undefined && (description || (task.owner === "user" && !task.closed)) ? (
+                <DescriptionBlock task={task} description={description} versionsError={!!textsError} owner={name(task.owner)} edit={edit} name={name} />
             ) : null}
-            {task.note && (
+            {textsError && (
+                <div className="teams_settings__error" data-testid="task-texts-error">
+                    {textsError}{" "}
+                    <Clickable onClick={() => taskTextsStore.load(team, task, edit.versionsOpen, true)}>
+                        <button className="teams_settings__link">{t("team_task_history_retry")}</button>
+                    </Clickable>
+                </div>
+            )}
+            {taskNote && (
                 <details className="task_detail__note" data-testid="task-note">
                     <summary>
                         {t("team_task_note")}
                         <span className="task_detail__entry_meta"> · {t("team_task_note_meta").replace("{who}", name(task.note_by)).replace("{when}", new Date(task.note_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</span>
                     </summary>
-                    <Markdown className="task_detail__entry_text" text={task.note} />
+                    <Markdown className="task_detail__entry_text" text={taskNote} />
                 </details>
             )}
-            <TaskHistory team={team} task={task} name={name} />
-            {historyError && (
+            {textsHere && <TaskHistory team={team} task={task} name={name} />}
+            {textsHere && historyError && (
                 <div className="teams_settings__error" data-testid="task-history-error">
                     {historyError}{" "}
                     <Clickable onClick={() => taskHistoryStore.load(team, task, true)}>

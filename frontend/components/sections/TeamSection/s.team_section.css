@@ -81,6 +81,20 @@
     pointer-events: auto;
 }
 
+/* On touch screens a tap a little beside the button is a tap on it: an unseen 54 x 45 px box centred on it, which
+   stops short of the search bar. The button is inside the scroller, so a finger drag starting here still scrolls. */
+@media (pointer: coarse) {
+    .team_section__scroll_top_btn::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 54px;
+        height: 45px;
+        transform: translate(-50%, -50%);
+    }
+}
+
 .team_section__search_input {
     flex: 1;
     min-width: 0;
@@ -1077,4 +1091,33 @@
     line-height: 1.25rem;
     cursor: pointer;
     z-index: 50;
+}
+
+/* Task note / History: the chevrons of the shared icon set in place of the browser's filled triangles
+   (the same paths as Icon "chevron-right" / "chevron-down"). */
+.task_detail__note summary,
+.task_detail__history summary {
+    list-style: none;
+}
+
+.task_detail__note summary::-webkit-details-marker,
+.task_detail__history summary::-webkit-details-marker {
+    display: none;
+}
+
+.task_detail__note summary::before,
+.task_detail__history summary::before {
+    content: "";
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin-right: 0.25em;
+    vertical-align: -0.125em;
+    background-color: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.task_detail__note[open] summary::before,
+.task_detail__history[open] summary::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }

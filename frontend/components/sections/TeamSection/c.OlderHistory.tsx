@@ -1,6 +1,7 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import type { ProjectTeamStore } from "@/app_store/agent";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
 import { t } from "@/i18n";
@@ -63,7 +64,7 @@ export const OlderHistory = observer(function OlderHistory(props: { team: Projec
     return (
         <div ref={ref} className="task_detail__older" hidden={!start} data-testid="task-history-older">
             <Clickable onClick={loadOlder}>
-                <button className="teams_settings__link">‹ {t("team_task_older")}</button>
+                <button className="teams_settings__link"><Icon name="chevron-left" line /> {t("team_task_older")}</button>
             </Clickable>
         </div>
     );

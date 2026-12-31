@@ -17,7 +17,8 @@
     color: inherit;
 }
 
-.quote_block .markdown a {
+.quote_block .markdown a,
+.quote_block .markdown a:hover {
     text-decoration: underline;
 }
 
@@ -92,4 +93,11 @@
         height: 2.25rem;
         margin-block: -0.375rem;
     }
+}
+
+/* A link under a finger (link_press.ts): selected as a whole, without the link preview of iOS. */
+.markdown [data-link-pressed] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: all;
+    user-select: all;
 }

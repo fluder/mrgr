@@ -8,25 +8,27 @@ import { formatWhen, useMinuteClock } from "@/utils/relative_time";
 import type { TaskEditStore } from "./task_edit_store";
 import { TaskTextEditor } from "./c.TaskTextEditor";
 import { EntryFiles, timeOf } from "./c.TaskHistory";
+import { Icon } from "@/components/toolkit/Icon";
 
 // The task's description: Markdown with a small edit button at its top right; editing swaps it for the
 // editor with Save and Cancel. A closed task is not edited.
-export const DescriptionBlock = observer(function DescriptionBlock(props: { task: TeamTaskData; owner: string; edit: TaskEditStore; name: (party: string) => string }) {
-    const { task, owner, edit, name } = props;
+export const DescriptionBlock = observer(function DescriptionBlock(props: { task: TeamTaskData; description: string; versionsError: boolean; owner: string; edit: TaskEditStore; name: (party: string) => string }) {
+    const { task, description, owner, edit, name } = props;
     const canEdit = !task.closed;
     const { versions, viewed } = edit;
     const now = useMinuteClock();
-    const last = versions[versions.length - 1];
+    const last = edit.lastVersion;
+    const count = edit.versionCount;
     const meta = (
         <div className="task_detail__entry_meta">
             {t("team_task_description")} · {t("team_task_description_meta").replace("{who}", owner)}
             {edit.edited && <span className="task_detail__edited" data-testid="task-description-edited"> · {t("team_task_description_edited")}</span>}
-            {versions.length > 1 && (
+            {count > 1 && (
                 <>
                     {" · "}
                     <Clickable onClick={() => edit.toggleVersions()}>
                         <button className="task_detail__versions_btn" aria-expanded={edit.versionsOpen} data-testid="task-description-versions-btn">
-                            {t("team_task_versions").replace("{n}", String(versions.length))} {edit.versionsOpen ? "▴" : "▾"}
+                            {t("team_task_versions").replace("{n}", String(count))} <Icon name={edit.versionsOpen ? "chevron-up" : "chevron-down"} />
                         </button>
                     </Clickable>
                 </>
@@ -57,14 +59,17 @@ export const DescriptionBlock = observer(function DescriptionBlock(props: { task
     }
     return (
         <div className="task_detail__description task_detail__description--view" data-testid="task-description">
-            {task.description && meta}
+            {description && meta}
             {canEdit && (
-                <Clickable onClick={() => edit.startEditingDescription(task.description)}>
-                    <button className="task_detail__edit_btn" title={t(task.description ? "team_task_edit_description" : "team_task_add_description")}
-                            data-testid="task-description-edit-btn">✎</button>
+                <Clickable onClick={() => edit.startEditingDescription(description)}>
+                    <button className="task_detail__edit_btn" title={t(description ? "team_task_edit_description" : "team_task_add_description")}
+                            data-testid="task-description-edit-btn"><Icon name="edit" line /></button>
                 </Clickable>
             )}
-            {edit.versionsOpen && (
+            {edit.versionsOpen && edit.versionsMissing && !props.versionsError && (
+                <div className="task_detail__history_loading" data-testid="task-versions-loading">{t("team_task_versions_loading")}</div>
+            )}
+            {edit.versionsOpen && !edit.versionsMissing && (
                 <ol className="task_detail__versions" data-testid="task-description-versions">
                     {versions.map(v => (
                         <li key={v.n}>
@@ -93,10 +98,10 @@ export const DescriptionBlock = observer(function DescriptionBlock(props: { task
                 </div>
             ) : (
                 <>
-                    {task.description
-                        ? <Markdown className="task_detail__entry_text" text={task.description} />
+                    {description
+                        ? <Markdown className="task_detail__entry_text" text={description} />
                         : <div className="task_detail__entry_meta">{t("team_task_description_placeholder")}</div>}
-                    <EntryFiles text={task.description} attachments={task.attachments} />
+                    <EntryFiles text={description} attachments={task.attachments} />
                 </>
             )}
         </div>

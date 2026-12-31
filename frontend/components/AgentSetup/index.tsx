@@ -1,7 +1,7 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
-import { AgentRunCommand, AgentSecurityNote } from "@/components/AgentRunCommand";
+import { AgentMachineNeeds, AgentRunCommand, AgentSecurityNote } from "@/components/AgentRunCommand";
 import { agentCommandStore } from "@/components/AgentRunCommand/store";
 import { t } from "@/i18n";
 import { AgentSetupStore } from "./store";
@@ -17,8 +17,9 @@ const DocsLink = (props: { href: string; children: React.ReactNode }) => (
 
 const SetupSteps = observer(() => <>
     <div className="agent_setup__note">
-        {t("agent_setup_needs").replace("{engine}", agentCommandStore.engineName)}<br />
-        {t("agent_setup_ubuntu")} <DocsLink href={UBUNTU_STEPS_URL}>{t("agent_setup_ubuntu_link")}</DocsLink>.
+        <AgentMachineNeeds>
+            {t("agent_setup_ubuntu")} <DocsLink href={UBUNTU_STEPS_URL}>{t("agent_setup_ubuntu_link")}</DocsLink>.
+        </AgentMachineNeeds>
     </div>
     <AgentRunCommand buttonLabel={t("agent_setup_copy")} />
     <div className="agent_setup__note">

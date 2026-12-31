@@ -4,6 +4,7 @@ import { Clickable } from "@/components/toolkit/Clickable";
 import { JailSettingsUiStore } from "./jailStore";
 import type { JailEngineInfoStore } from "@/app_store/agent/JailEngineInfo.generated";
 import { t, TranslationKey } from "@/i18n";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Sandbox (jail engine) settings: the one engine that isolates agents, logins and browsers.
 // Backend: agent.app.jail_settings.JailSettings.
@@ -27,12 +28,12 @@ function Capabilities(props: { info: JailEngineInfoStore }) {
         <div className="activity_bar__jail_caps">
             {caps.map(([on, key]) => (
                 <span key={key} className={"activity_bar__jail_cap" + (on ? " activity_bar__jail_cap--on" : "")}>
-                    {on ? "✓ " : "✗ "}{t(key)}
+                    <Icon name={on ? "check" : "x"} /> {t(key)}
                 </span>
             ))}
             {i.enter !== "none" && (
                 <span className="activity_bar__jail_cap activity_bar__jail_cap--on">
-                    ✓ {t(i.enter === "sibling" ? "jail_cap_enter_sibling" : "jail_cap_enter_same")}
+                    <Icon name="check" /> {t(i.enter === "sibling" ? "jail_cap_enter_sibling" : "jail_cap_enter_same")}
                 </span>
             )}
         </div>
@@ -65,7 +66,7 @@ function EngineOption(props: {
                             {reason ? t("jail_unavailable") : t("jail_available")}
                         </span>
                     )}
-                    {props.selected && <span className="activity_bar__theme_check">✓</span>}
+                    {props.selected && <span className="activity_bar__theme_check"><Icon name="check" line /></span>}
                 </div>
                 {!info && <div className="activity_bar__jail_reason">{t(props.id === "auto" ? "jail_auto_desc" : "jail_default_desc")}</div>}
                 {/* "Container default" leaves it to the card of that engine. */}

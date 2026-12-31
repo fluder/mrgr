@@ -63,6 +63,10 @@ frontend/static/*
 !frontend/static/sw.js
 !frontend/static/icon-192.png
 !frontend/static/icon-512.png
+!frontend/static/sign.svg
+!frontend/static/favicon.ico
+!frontend/static/apple-touch-icon.png
+!frontend/static/badge.png
 
 # Stack / infra secrets and local overrides
 _stack/vault.yml

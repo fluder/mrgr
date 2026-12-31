@@ -417,6 +417,21 @@ export class DeploymentSectionStore {
         return Object.values(this.deploymentContext?.processes.processes ?? {});
     }
 
+    // What the running deploys of a service of the shown environment do, null when none runs. "waiting": the
+    // output of each ends in the agent's waiting note and another deploy of the environment goes on (right
+    // after its turn has come, a deploy has printed nothing more yet).
+    serviceDeploy(name: string): "deploying" | "waiting" | null {
+        const env = ` @ ${this.activeEnv}`;
+        const target = `Deploy: ${name}${env}`;
+        const running = this.processes.filter(p => !p.is_finished && p.name.startsWith("Deploy: "));
+        const own = running.filter(p => p.name === target || p.name.startsWith(`${target} (worktree `));
+        if (own.length === 0) return null;
+        const isWaiting = (p: DeploymentProcessStore) => !!p.output_lines[p.output_lines.length - 1]?.startsWith("Waiting for another deploy ");
+        const blocked = own.every(isWaiting)
+            && running.some(p => (p.name.endsWith(env) || p.name.includes(`${env} (worktree `)) && !isWaiting(p));
+        return blocked ? "waiting" : "deploying";
+    }
+
     get activeLogHold() {
         return this.logHold && this.logHold.processId === this.activeLogProcess?.id ? this.logHold : null;
     }

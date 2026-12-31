@@ -30,7 +30,7 @@ function parse(text: string): { env: Record<string, string>; badLines: number[] 
 
 export const AgentEnvEditor = observer(function AgentEnvEditor(props: {
     harness: HarnessStore;
-    // Add these variables (empty) if missing; a new object re-applies.
+    // Add these variables (empty) if missing and put the cursor on the first one's value; a new object re-applies.
     prefill?: { vars: string[] } | null;
 }) {
     const { harness, prefill } = props;
@@ -38,7 +38,7 @@ export const AgentEnvEditor = observer(function AgentEnvEditor(props: {
     const [dirty, setDirty] = React.useState(false);
     const [saving, setSaving] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
-
+    const [typeAt, setTypeAt] = React.useState<{ select: [number, number] } | null>(null);
 
     // Follow server changes until the user starts editing (patches may mutate env in place, so compare text).
     const serverText = toText(harness.env);
@@ -63,9 +63,15 @@ export const AgentEnvEditor = observer(function AgentEnvEditor(props: {
 
     React.useEffect(() => {
         const missing = (prefill?.vars ?? []).filter(name => !(name in parsed));
-        if (!missing.length) return;
         const sep = text && !text.endsWith("\n") ? "\n" : "";
-        edit(text + sep + missing.map(name => `${name}=`).join("\n"));
+        const next = missing.length ? text + sep + missing.map(name => `${name}=`).join("\n") : text;
+        if (missing.length) edit(next);
+        // A value already there (the mask of a saved one) is selected, so typing or pasting replaces it.
+        const lines = next.split("\n");
+        const at = lines.findIndex(line => line.split("=")[0].trim() === prefill?.vars[0]);
+        if (at < 0) return;
+        const lineStart = lines.slice(0, at).reduce((sum, line) => sum + line.length + 1, 0);
+        setTypeAt({ select: [lineStart + lines[at].indexOf("=") + 1, lineStart + lines[at].length] });
     }, [prefill]);
 
     const save = async () => {
@@ -101,6 +107,7 @@ export const AgentEnvEditor = observer(function AgentEnvEditor(props: {
                 isTextArea
                 value={text}
                 onChange={edit}
+                keyboardRequest={typeAt}
                 placeholder={t("agents_env_placeholder")}
             />
             {suggestions.length > 0 && (

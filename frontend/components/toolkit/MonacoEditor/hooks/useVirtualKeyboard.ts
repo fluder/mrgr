@@ -2,6 +2,7 @@ import { useEffect, MutableRefObject } from 'react';
 import * as monaco from 'monaco-editor';
 import { useInputEvent } from '@/components/toolkit/InputProvider';
 import { MonacoEditorStore } from '../store';
+import { isOnEditorWidget } from '../widgets';
 
 export function useVirtualKeyboard(
     containerRef: MutableRefObject<HTMLDivElement | null>,
@@ -10,7 +11,7 @@ export function useVirtualKeyboard(
     isTouch: boolean,
 ) {
     useInputEvent('tap', (e) => {
-        if (!isTouch) return;
+        if (!isTouch || isOnEditorWidget(e.startTarget)) return;
         const isEditable = store.diff ? store.diffModifiedEditable : !store.readOnly;
         if (!isEditable) return;
         // Re-patch inputmode before programmatic focus — focus() doesn't mutate the DOM

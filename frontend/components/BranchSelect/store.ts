@@ -14,6 +14,8 @@ export class BranchSelectStore {
     searchText: string = "";
     confirmBranch: string | null = null;
     resetDialogOpen: boolean = false;
+    vaultSettingsOpen: boolean = false;
+    vaultSettingsId: string | null = null;
     actionsMenuStore = new ContextMenuStore();
 
     constructor() {
@@ -21,6 +23,9 @@ export class BranchSelectStore {
     }
 
     get vaultSelected(): boolean { return appStore.state.vaultMode; }
+
+    /** The project whose vaults the settings button configures. */
+    get project() { return appStore.agent.session.project; }
 
     /** Name of the overlay shown instead of the branch (delivery short name or change id), or null. */
     get overlayName(): string | null { return appStore.overlay.name; }
@@ -200,6 +205,18 @@ export class BranchSelectStore {
             else if (value === "create-branch") this.openDialog();
             else if (value === "repo-settings") appStore.repoSettings.open();
         });
+    }
+
+    openVaultSettings() {
+        this.vaultSettingsOpen = true;
+    }
+
+    closeVaultSettings() {
+        this.vaultSettingsOpen = false;
+    }
+
+    selectVaultSettings(id: string | null) {
+        this.vaultSettingsId = id;
     }
 
     openDialog() {

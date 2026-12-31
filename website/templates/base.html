@@ -2,23 +2,31 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {# No zoom on phones; base.css and main.js hold the rest of it. #}
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
     {% if is_about or is_auth or not search_indexing %}<meta name="robots" content="noindex">{% endif %}
     <title>{% block title %}{% endblock %}</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
+    {# The .ico holds 16, 32 and 48 px (thicker cut lines at 16), the 192 px one is for a phone's home screen. #}
+    <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="16x16 32x32 48x48">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='icon-192.png') }}" sizes="192x192">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
     <script src="{{ url_for('static', filename='main.js') }}" defer></script>
     {% block head %}
     {% endblock %}
 </head>
 <body>
+{# The sign and the word "mrgr" (outlines, no font), both 48 high in their own units: side by side they keep their line. #}
+{% macro logo(height) -%}
+<img src="{{ url_for('static', filename='sign.svg') }}" alt="" width="{{ height }}" height="{{ height }}">
+<img src="{{ url_for('static', filename='word.svg') }}" alt="mrgr" width="{{ (height * 67.55 / 48) | round | int }}" height="{{ height }}">
+{%- endmacro %}
 {# The sections are on the first page: from the sign-in page the links lead back to it. #}
 {% set home = "/" if is_auth else "" %}
 <header class="header">
     <div class="header__inner">
         <a class="header__logo" href="{{ '/' if is_auth else '#top' }}">
-            <img src="{{ url_for('static', filename='logo.png') }}" alt="" width="32" height="32">
-            <span>mrgr</span>
+            {{ logo(48) }}
         </a>
         <nav class="header__nav" aria-label="Main">
             <a href="{{ home }}#features">Features</a>
@@ -45,7 +53,7 @@
 {% block footer %}
 <footer class="footer">
     <div class="footer__inner">
-        <span class="footer__logo">mrgr</span>
+        <span class="footer__logo">{{ logo(32) }}</span>
         <a href="https://github.com/fluder/mrgr/tree/main/docs">Docs</a>
         <a href="https://github.com/fluder/mrgr">GitHub</a>
         <a href="https://github.com/fluder/mrgr/issues">Issues</a>

@@ -109,6 +109,10 @@ export class StateStore {
     deepLinkRequest: { project: string | null; agentSession: string | null; section: string | null } | null = null;
     // AgentPane: switch to this agent session (set after the project is open).
     agentSessionRequest: { id: string } | null = null;
+    // AgentPane: open this team member's chat, the message field focused.
+    memberChatRequest: { memberId: string } | null = null;
+    // The project the setup wizard is open over (SetupWizard); not kept over a reload.
+    setupWizardProjectId: string | null = null;
     // ReviewSection: switch to this mode (hand-in notifications open "Agent changes").
     reviewModeRequest: "changes" | "agent" | null = null;
 
@@ -400,6 +404,18 @@ export class StateStore {
 
     requestSettings(tab: "appearance" | "tabs" | "ssh-keys" | "agents" | "language-servers" | "notifications" | "teams") {
         this.settingsRequest = { tab };
+    }
+
+    requestMemberChat(memberId: string) {
+        this.memberChatRequest = { memberId };
+    }
+
+    openSetupWizard(projectId: string) {
+        this.setupWizardProjectId = projectId;
+    }
+
+    closeSetupWizard() {
+        this.setupWizardProjectId = null;
     }
 
     setEarlierWorkNotice(projectId: string | null) {

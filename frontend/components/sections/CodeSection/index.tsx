@@ -25,10 +25,12 @@ import { PumlPreview } from "@/components/toolkit/PumlPreview";
 import { MdPreview } from "@/components/toolkit/MdPreview";
 import { MdModeToggle } from "@/components/toolkit/MdModeToggle";
 import { VaultBrowser } from "@/components/VaultBrowser";
+import { ViewBanner } from "@/components/ViewBanner";
 import { ImagePreview } from "@/components/toolkit/ImagePreview";
 import * as monaco from "monaco-editor";
 import { useFindWidgetBottom } from "@/components/toolkit/FindWidgetOffset";
 import { CollapseAllButton } from "@/components/toolkit/CollapseAllButton";
+import { Icon } from "@/components/toolkit/Icon";
 import "./s.code_section.css";
 
 const MilkdownEditor = lazy(() => import("@/components/toolkit/MilkdownEditor").then(m => ({ default: m.MilkdownEditor })));
@@ -42,18 +44,18 @@ export const CodeSection = container((props: {
     const isDirty = store.isFileDirty(store.activeTabPath);
     const find = useFindWidgetBottom();
     const floatClass = "code_section__float" + (find.bottom ? " code_section__float--find" : "")
-        + (store.isMarkdown && !store.overlayActive ? " code_section__float--md" : "");
+        + (store.mdEditVisible ? " code_section__float--md-edit" : "");
     const isSaving = store.activeTabPath ? store.savingPaths.has(store.activeTabPath) : false;
 
     const editorModifiers: EditorModifier[] = [
         {
-            icon: '▋',
+            icon: 'highlights',
             title: store.showDecorations ? 'Hide change highlights' : 'Show change highlights',
             active: store.showDecorations,
             onClick: () => store.setShowDecorations(!store.showDecorations),
         },
         {
-            icon: '↵',
+            icon: 'wrap',
             title: store.wordWrap ? 'Disable word wrap' : 'Enable word wrap',
             active: store.wordWrap,
             onClick: () => store.setWordWrap(!store.wordWrap),
@@ -164,15 +166,14 @@ export const CodeSection = container((props: {
                     )}
                     {store.isMerging && (
                         <div className="code_section__merge_banner" role="status" title={t("review_merge_in_progress_banner")}>
-                            ⚠ {t("code_merge_in_progress")}
+                            <Icon name="warning" line /> {t("code_merge_in_progress")}
                         </div>
                     )}
                     {store.overlayActive && !appStore.state.vaultMode && (
-                        <Clickable onClick={() => appStore.overlay.reset()}>
-                            <div className="code_section__overlay_banner" role="status" title={t("overlay_banner_hint")}>
-                                {t(appStore.overlay.isWithdrawn ? "overlay_banner_withdrawn" : "overlay_banner").replace("{name}", appStore.overlay.name ?? "")}
-                            </div>
-                        </Clickable>
+                        <ViewBanner
+                            text={t(appStore.overlay.isWithdrawn ? "overlay_banner_withdrawn" : "overlay_banner").replace("{name}", appStore.overlay.name ?? "")}
+                            onClick={() => appStore.overlay.reset()}
+                        />
                     )}
                     {appStore.state.vaultMode ? (
                         <VaultBrowser
@@ -302,7 +303,7 @@ export const CodeSection = container((props: {
                             fontSize={store.editorFontSize}
                             onFontSizeChange={(size: number) => store.setEditorFontSize(size)}
                             hidden={!store.activeTabPath || store.isActiveFileDeleted || store.isActiveFileNotInBranch || !store.isActiveContentReady}
-                            decorationRanges={store.showDecorations && !store.overlayActive ? store.activeTabDecorations : NO_DECORATIONS}
+                            decorationRanges={store.showDecorations ? store.activeTabDecorations : NO_DECORATIONS}
                             wordWrap={store.wordWrap}
                             modifiers={editorModifiers}
                             onCtrlClickSymbol={(symbol, line, col) => {

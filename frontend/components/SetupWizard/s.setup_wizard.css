@@ -1,0 +1,191 @@
+/* The frame is the Settings dialog's (DialogFrame): its size is the same for every step. */
+.setup_wizard__steps {
+    display: flex;
+    gap: 1.5rem;
+    font-weight: 400;
+    font-size: 0.875rem;
+}
+
+.setup_wizard__step {
+    display: flex;
+    align-items: center;
+    height: 2.25rem;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+}
+
+.setup_wizard__step--current {
+    color: var(--color-text);
+    border-bottom-color: var(--color-accent);
+}
+
+.setup_wizard__step--off {
+    opacity: 0.45;
+}
+
+/* The wizard's text actions: Skip setup, Add another agent. */
+.setup_wizard__text_btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-accent);
+    font: inherit;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.setup_wizard__text_btn:hover:enabled {
+    color: var(--color-accent-hover);
+}
+
+.setup_wizard__text_btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* The page scrolls inside the dialog; the steps and the buttons stay. Its scrollbar stands in the dialog's
+   right padding: the content is as wide as the steps and the buttons, with a scrollbar or without. */
+.setup_wizard .activity_bar__dialog_body {
+    overflow: visible;
+    padding-right: 0;
+}
+
+.setup_wizard__body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1.375rem;  /* the content, the dialog's padding */
+    grid-template-rows: minmax(0, 1fr);
+    margin-right: -1.375rem;
+}
+
+/* The preloader of the start fades the whole dialog: title, steps, content and buttons. */
+.activity_bar__dialog.setup_wizard {
+    position: relative;
+}
+
+/* A subgrid: the content's column stays as it is, and the scrollbar takes its room from the padding's. */
+.setup_wizard__page {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+/* One preloader at a time. */
+.setup_wizard__page[inert] [class*="spinner"] {
+    visibility: hidden;
+}
+
+.setup_wizard__content {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8125rem;  /* as the body of the settings dialogs */
+}
+
+/* The team step: rows of the team list in Settings > Teams, one of them chosen. */
+.setup_wizard__row--chosen {
+    border-color: var(--color-accent);
+}
+
+.setup_wizard__row:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+/* The own team's row and the select beside it; below it on a narrow screen. */
+.setup_wizard__own {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+}
+
+.setup_wizard__own > :first-child {
+    flex: 1 1 14rem;
+    width: auto;
+    min-width: 0;
+}
+
+.setup_wizard__own > .setup_wizard__own_select {
+    flex: 1 0 10rem;
+    max-width: 100%;
+}
+
+/* The team name's label and, beside it, what is wrong with the name. */
+.setup_wizard__name_line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.625rem;
+}
+
+.setup_wizard__name_error {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.setup_wizard__input--error.teams_settings__input {
+    border-color: var(--color-error);
+}
+
+.setup_wizard__bar {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+/* The settings' models table keeps its cell spacing around itself too: here its fields end at the dialog's edges.
+   On the phone it is stacked and has none. */
+@media (min-width: 641px) {
+    .setup_wizard__content .team_settings__models {
+        width: calc(100% + 0.75rem);
+        margin: -0.375rem;
+    }
+}
+
+.setup_wizard__reason {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+}
+
+.setup_wizard__hidden {
+    visibility: hidden;
+}
+
+@media (max-width: 600px) {
+    .setup_wizard__steps {
+        gap: 0.875rem;
+        font-size: 0.8125rem;
+    }
+}
+
+/* The parts of the settings' Agents tab stand apart here as they do there. */
+.setup_wizard__agents {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.setup_wizard__failure {
+    overflow-wrap: anywhere;
+}
+
+/* The preloader's words lie on the faded fields: on the dialog's own ground they read. */
+.setup_wizard .loading_overlay__text {
+    margin: 0 1.25rem;
+    padding: 0.5rem 0.875rem;
+    background-color: var(--color-bg-2);
+    border: 1px solid var(--color-border);
+    border-radius: 0.5625rem;
+}

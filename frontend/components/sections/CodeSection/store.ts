@@ -430,7 +430,12 @@ export class CodeSectionStore {
         return this.activeTabPath ? getLanguage(this.activeTabPath) : "plaintext";
     }
 
+    /** Line marks of the shown version: the branch against git, an overlay's file against its diff base. */
     get activeTabDecorations(): LineDecoration[] {
+        if (this.overlayActive) {
+            const f = this.activeOverlayFile;
+            return f ? computeLineDecorations(f.original, f.modified) : EMPTY_DECORATIONS;
+        }
         const path = this.activeRelativePath;
         if (!path) return EMPTY_DECORATIONS;
         return this.changedLineRanges.get(path) ?? EMPTY_DECORATIONS;

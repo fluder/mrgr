@@ -17,7 +17,7 @@ export function QuoteBar(props: { text: string; question?: boolean; onRemove: ()
         <div className="quote_bar" data-testid="quote-bar">
             <QuoteBlock text={props.text} question={props.question} />
             <Clickable onClick={props.onRemove}>
-                <button className="quote_bar__remove" aria-label={t("agent_quote_remove")} title={t("agent_quote_remove")}>×</button>
+                <button className="quote_bar__remove" aria-label={t("agent_quote_remove")} title={t("agent_quote_remove")}><Icon name="x" line /></button>
             </Clickable>
         </div>
     );

@@ -39,4 +39,9 @@ export interface TeamTaskData {
     description_comment: TaskEntryData | null;
     description_versions: DescriptionVersionData[];
     description_edited: boolean;
+    texts_left_out: string[];
+    texts_rev: string;
+    description_version_count: number;
+    description_version_at: string;
+    description_version_by: string;
 }

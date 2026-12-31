@@ -6,6 +6,7 @@ import { TabList, TAB_ACTIVE_ATTR, TAB_REORDER_ATTR } from "./c.TabList";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { showTabMenu } from "./showTabMenu";
 import "./s.tabs.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 export const Tabs = container((props: {
     store: TabsStore;
@@ -49,7 +50,7 @@ export const Tabs = container((props: {
                         >
                             <span className="tabs__tab_label">{tab.label}</span>
                             <Clickable stopPropagation onClick={() => store.closeTab(tab.path)}>
-                                <span className="tabs__tab_close">×</span>
+                                <span className="tabs__tab_close"><Icon name="x" line /></span>
                             </Clickable>
                         </div>
                     </Clickable>

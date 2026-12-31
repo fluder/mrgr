@@ -235,6 +235,8 @@ export class ProjectStore {
         // Not entity.remoteValue: while a sync request is in flight the repository is frozen and
         // addRemote() parks the value as pending, leaving remoteValue null (an empty project).
         entity.update(project);
+        // A new managed project starts with the setup of its team; plain folders have none.
+        if (repoUrl) this.root.state.openSetupWizard(id);
         return this.selectProject(id);
     }
 

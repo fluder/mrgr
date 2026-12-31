@@ -2,6 +2,7 @@ import { MutableRefObject } from 'react';
 import * as monaco from 'monaco-editor';
 import { useInputEvent } from '@/components/toolkit/InputProvider';
 import { MonacoEditorStore } from '../store';
+import { isOnEditorWidget } from '../widgets';
 
 function positionCursorFromTap(ed: monaco.editor.IStandaloneCodeEditor, x: number, y: number) {
     const dom = ed.getDomNode();
@@ -25,13 +26,13 @@ export function useTapToCursor(
     isTouch: boolean,
 ) {
     useInputEvent('tap', (e) => {
-        if (!isTouch) return;
-        // The touch overlay sits above the editor and swallows taps, so Monaco widgets
+        if (!isTouch || isOnEditorWidget(e.startTarget)) return;
+        // The touches go to the scroller around the editor, not to Monaco, so its widgets
         // (CodeLens "Accept mine/Accept theirs" links) never receive them. Find CodeLens
         // anchor elements by bounding rect and dispatch synthetic mousedown — Monaco's
         // CodeLensController fires via editor.onMouseDown (not DOM 'click'), so only a
         // mousedown that bubbles to Monaco's viewDomNode triggers the command.
-        // Search from overlay's parent (the wrapper div) so this works for both std and
+        // Search from the scroller's parent so this works for both std and
         // diff editors without needing getDomNode(), which is absent on DiffEditorWidget.
         const wrapper = targetRef.current?.parentElement;
         if (wrapper) {

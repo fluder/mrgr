@@ -1,6 +1,7 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
+import { Icon } from "@/components/toolkit/Icon";
 import { StreamViewer } from "@/components/toolkit/StreamViewer";
 import { ProgressBar } from "@/components/toolkit/ProgressBar";
 import { t } from "@/i18n";
@@ -33,7 +34,7 @@ export const AndroidPanel = observer(function AndroidPanel(props: { store: Deplo
                             className="deploy_section__browser_tab_close"
                             title="Stop emulator"
                             onClick={e => { e.stopPropagation(); store.requestStopAndroid(tab.id); }}
-                        >×</span>
+                        ><Icon name="x" line /></span>
                     </div>
                 ))}
                 <button
@@ -84,10 +85,10 @@ const AndroidView = observer(function AndroidView(props: { active: boolean; sess
     return (
         <div className={"android_view" + (active ? " android_view--active" : "")} data-testid="android-view">
             <div className="android_view__toolbar">
-                <button className="android_view__btn" title="Back" disabled={!ready} onClick={press(s => s.back())}>◁</button>
-                <button className="android_view__btn" title="Home" disabled={!ready} onClick={press(s => s.home())}>○</button>
-                <button className="android_view__btn" title="Recents" disabled={!ready} onClick={press(s => s.recents())}>▢</button>
-                <button className="android_view__btn" title="Rotate" disabled={!ready} onClick={press(s => s.rotate())}>⟳</button>
+                <button className="android_view__btn" title="Back" disabled={!ready} onClick={press(s => s.back())}><Icon name="back" line /></button>
+                <button className="android_view__btn" title="Home" disabled={!ready} onClick={press(s => s.home())}><Icon name="home" line /></button>
+                <button className="android_view__btn" title="Recents" disabled={!ready} onClick={press(s => s.recents())}><Icon name="recents" line /></button>
+                <button className="android_view__btn" title="Rotate" disabled={!ready} onClick={press(s => s.rotate())}><Icon name="refresh" line /></button>
                 <span className="android_view__label">{androidTabLabel(session)}</span>
                 <span className={`android_view__state android_view__state--${state}`} data-testid="android-state">{STATE_LABEL[state] ?? state}</span>
             </div>

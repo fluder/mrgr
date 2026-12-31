@@ -777,12 +777,11 @@ export class InputManager {
         this.dispatchToBindings(event, localStack.length ? localStack : this.focusStack());
     };
 
+    // Under data-suppress-tap-click a tap gives no click; data-keep-tap-click (a selector) names parts that keep it.
     private hasSuppressTapClick(el: Element | null): boolean {
-        let node: Element | null = el;
-        while (node) {
-            if (node.hasAttribute('data-suppress-tap-click')) return true;
-            node = node.parentElement;
-        }
-        return false;
+        const marked = el?.closest('[data-suppress-tap-click]');
+        if (!marked) return false;
+        const keep = marked.getAttribute('data-keep-tap-click');
+        return !(keep && el!.closest(keep));
     }
 }

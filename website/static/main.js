@@ -9,6 +9,12 @@ addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // iPhone Safari's own event of a two finger zoom. Only on touch screens: Safari on a Mac sends it
+    // for the touchpad too.
+    if (matchMedia("(pointer: coarse)").matches) {
+        document.addEventListener("gesturestart", (e) => e.preventDefault());
+    }
+
     document.addEventListener("click", (e) => {
         if (!menu.contains(e.target) || e.target.closest("a")) {
             menu.open = false;

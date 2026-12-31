@@ -30,6 +30,12 @@
     display: none;
 }
 
+/* An open menu that lives on the body leaves its wrapper empty: as a box it would still take a flex or
+   grid gap and move the elements around it. */
+.context_menu:empty {
+    display: none;
+}
+
 /* A field's dropdown: as wide as its longest entry while the screen has room, then entries wrap. */
 .context_menu__popup--anchored {
     position: fixed;

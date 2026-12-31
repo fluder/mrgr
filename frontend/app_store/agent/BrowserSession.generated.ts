@@ -238,6 +238,26 @@ export class BrowserSessionStore {
         return callRpc(this._transport, this._chainPath, "touchpad", [x, y, dx, dy, speed], {});
     }
 
+    async touch_start(x: any, y: any, session?: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "touch_start", [x, y, session], {});
+    }
+
+    async touch_move(x: any, y: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "touch_move", [x, y], {});
+    }
+
+    async touch_end(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "touch_end", [], {});
+    }
+
+    async touch_cancel(): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "touch_cancel", [], {});
+    }
+
+    async hit_test(x: any, y: any): Promise<any> {
+        return callRpc(this._transport, this._chainPath, "hit_test", [x, y], {});
+    }
+
     async get_console_log(): Promise<any> {
         return callRpc(this._transport, this._chainPath, "get_console_log", [], {});
     }

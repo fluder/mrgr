@@ -206,25 +206,16 @@
     top: max(2.875rem, calc(var(--find-bottom, 0px) + 0.375rem));
 }
 
-/* Markdown files: one place in Raw, Preview and Edit, over the text below the Edit toolbar's row
-   (2.5625rem; its buttons wrap onto a second row in a very narrow pane). Percentages in a margin
-   are of the pane's width. */
-.code_section__pane {
-    --md-toolbar-height: calc(2.5625rem + clamp(0rem, (20.5rem - 100%) * 999, 2.125rem));
+/* Markdown Edit has a toolbar row: the switch floats over the text just below it (2.5625rem; its
+   buttons wrap onto a second row in a very narrow pane). Percentages in a margin are of the pane's
+   width. */
+.code_section__float--md-edit {
+    margin-top: calc(2.5625rem + clamp(0rem, (20.5rem - 100%) * 999, 2.125rem));
 }
 
-.code_section__float--md {
-    margin-top: var(--md-toolbar-height);
-}
-
-.code_section__float--md.code_section__float--find {
+.code_section__float--md-edit.code_section__float--find {
     margin-top: 0;
     top: max(5.4375rem, calc(var(--find-bottom, 0px) + 0.375rem));
-}
-
-/* Preview has no toolbar: its text starts as far down as in Edit, so the switch sits the same over both. */
-.code_section__pane .md_preview:not(.milkdown_editor__doc) {
-    padding-top: calc(1.25rem + var(--md-toolbar-height));
 }
 
 /* The first lines of the rendered text wrap beside the float, so nothing stays covered. */
@@ -744,19 +735,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.code_section__overlay_banner {
-    flex-shrink: 0;
-    padding: 0.25rem 0.625rem;
-    font-size: 0.75rem;
-    color: var(--color-accent);
-    background: var(--color-bg-3);
-    border-bottom: 1px solid var(--color-border);
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .code_section__dialog_error {

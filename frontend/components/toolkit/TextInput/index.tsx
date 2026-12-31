@@ -44,6 +44,7 @@ export const TextInput = container((props: {
     // Shown over the on-screen keyboard's own edit box, for what stands over this input and the keyboard covers.
     keyboardHeader?: React.ReactNode;
     // A new object opens the on-screen keyboard (touch): for a button that asks the user to type. Focus alone does not.
+    // With `select: [start, end]` it also focuses the field without one, and that range is selected.
     keyboardRequest?: object | null;
 }) => {
     const store = props.store;
@@ -99,8 +100,10 @@ export const TextInput = container((props: {
         );
     };
 
-    const openKeyboard = () => {
-        if (store.selectOnFocus) {
+    const openKeyboard = (select?: [number, number]) => {
+        if (select) {
+            store.setSelectionRange(...select);
+        } else if (store.selectOnFocus) {
             store.setSelectionRange(0, store.value.length);
         } else {
             store.setCursor(store.value.length);
@@ -116,7 +119,22 @@ export const TextInput = container((props: {
     useEffect(() => {
         if (props.keyboardRequest === lastRequest.current) return;
         lastRequest.current = props.keyboardRequest;
-        if (IS_TOUCH && props.keyboardRequest && !store.vkbVisible) openKeyboard();
+        if (!props.keyboardRequest) return;
+        const { select } = props.keyboardRequest as { select?: [number, number] };
+        if (!select) {
+            if (IS_TOUCH && !store.vkbVisible) openKeyboard();
+            return;
+        }
+        // A value set together with the request is in the field a frame later.
+        const frame = requestAnimationFrame(() => {
+            if (!IS_TOUCH) {
+                const el = textareaRef.current ?? plainInputRef.current;
+                el?.focus();
+                el?.setSelectionRange(...select);
+            } else if (store.vkbVisible) store.setSelectionRange(...select);
+            else openKeyboard(select);
+        });
+        return () => cancelAnimationFrame(frame);
     }, [props.keyboardRequest]);
 
     if (IS_TOUCH) {
@@ -207,6 +225,8 @@ export const TextInput = container((props: {
                             menuX={store.menuX}
                             onMenu={(x) => store.setMenu(x)}
                             oneLine={!props.isTextArea}
+                            // More than one: a tap picks the line under the finger.
+                            lines={props.isTextArea ? 2 : 1}
                             password={store.password}
                         />
                     )}
@@ -223,7 +243,13 @@ export const TextInput = container((props: {
                 />
                 <VirtualKeyboard
                     store={store.vkbStore}
-                    onKey={(key) => store.handleVkbKey(key)}
+                    onKey={(key) => {
+                        // A one-line field without its own Enter: the key goes on as a hardware one, so a dialog
+                        // presses its main button.
+                        if (key === "Enter" && !props.isTextArea && !store.onEnter) {
+                            plainInputRef.current?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+                        } else return store.handleVkbKey(key);
+                    }}
                     onClose={() => store.closeKeyboard()}
                     visible={store.vkbVisible}
                     value={store.value}
@@ -249,6 +275,7 @@ export const TextInput = container((props: {
 
     return props.isTextArea ? (
         <textarea
+            ref={textareaRef}
             className={className}
             value={store.value}
             placeholder={store.placeholder}
@@ -270,6 +297,7 @@ export const TextInput = container((props: {
         />
     ) : (
         <input
+            ref={plainInputRef}
             type={store.password ? "password" : (props.type ?? "text")}
             className={className}
             value={store.value}

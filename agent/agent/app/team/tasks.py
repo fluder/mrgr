@@ -88,6 +88,8 @@ class DescriptionVersion(BaseModel):
 # Cap of one task_history() page.
 TASK_HISTORY_LIMIT = 100
 TASK_HISTORY_PAGE = 50
+# The long texts of a task stub, with what stands in a stub that leaves them out.
+TASK_TEXTS = {"description": "", "description_versions": [], "description_comment": None, "note": ""}
 
 
 class TeamTask(BaseModel):
@@ -134,6 +136,15 @@ class TeamTask(BaseModel):
     description_comment: Optional[TaskEntry] = Field(default=None, exclude=True)
     description_versions: list[DescriptionVersion] = Field(default_factory=list, exclude=True)
     description_edited: bool = Field(default=False, exclude=True)
+    # Also computed, only in a stub for a page that opted into lazy task texts: the names of the TASK_TEXTS
+    # that are empty here because they were left out, a stamp that changes with any of these texts, and how many
+    # versions the description has. The texts come from ProjectTeam.task_texts(). See _leave_out_texts().
+    texts_left_out: list[str] = Field(default_factory=list, exclude=True)
+    texts_rev: str = Field(default="", exclude=True)
+    description_version_count: int = Field(default=0, exclude=True)
+    # Time and author of the newest version: the page shows them without loading the versions.
+    description_version_at: str = Field(default="", exclude=True)
+    description_version_by: str = Field(default="", exclude=True)
 
 
 # Who gets each event (besides watchers).
@@ -248,6 +259,23 @@ def project_task_stub(task: dict) -> dict:
     return stub
 
 
+def _texts_rev(stub: dict) -> str:
+    """Changes with any of the TASK_TEXTS (their times have only seconds, and a new note leaves no history entry).
+    Comparable while the agent runs: after its restart the same texts have another stamp."""
+    versions = tuple((v["at"], v["who"], v["text"], str(v["attachments"])) for v in stub["description_versions"])
+    return f"{hash((stub['description'], stub['note'], str(stub['description_comment']), versions)) & (2 ** 64 - 1):016x}"
+
+
+def _leave_out_texts(stub: dict) -> dict:
+    """The stub for a page with lazy task texts: a closed task without its long texts, an open one
+    without the versions of its description."""
+    left_out = list(TASK_TEXTS) if stub["closed"] else ["description_versions"]
+    last = stub["description_versions"][-1] if stub["description_versions"] else {"at": "", "who": ""}
+    return {**stub, **{name: TASK_TEXTS[name] for name in left_out}, "texts_left_out": left_out,
+            "texts_rev": _texts_rev(stub), "description_version_count": len(stub["description_versions"]),
+            "description_version_at": last["at"], "description_version_by": last["who"]}
+
+
 def _team_tasks(session) -> list:
     project = getattr(session, "project", None)
     team = getattr(project, "team", None)
@@ -260,7 +288,7 @@ def _task_at(session, index: int):
     return tasks[index] if 0 <= index < len(tasks) else None
 
 
-def _project_team_dump(team: dict, task_objs: list | None = None) -> dict:
+def _project_team_dump(team: dict, task_objs: list | None = None, lazy_texts: bool = False) -> dict:
     tasks = team.get("tasks")
     if isinstance(tasks, list):
         team = dict(team)
@@ -268,14 +296,16 @@ def _project_team_dump(team: dict, task_objs: list | None = None) -> dict:
             team["tasks"] = [task_stub(task_objs[i], tasks[i]) for i in range(len(tasks))]
         else:
             team["tasks"] = [project_task_stub(t) if isinstance(t, dict) else t for t in tasks]
+        if lazy_texts:
+            team["tasks"] = [_leave_out_texts(t) if isinstance(t, dict) else t for t in team["tasks"]]
     return team
 
 
-def project_lazy_project_dump(project: dict, task_objs: list | None = None) -> dict:
+def project_lazy_project_dump(project: dict, task_objs: list | None = None, lazy_texts: bool = False) -> dict:
     team = project.get("team")
     if isinstance(team, dict):
         project = dict(project)
-        project["team"] = _project_team_dump(team, task_objs)
+        project["team"] = _project_team_dump(team, task_objs, lazy_texts)
     return project
 
 
@@ -283,7 +313,7 @@ def project_lazy_session_dump(session, state: dict) -> dict:
     project = state.get("project")
     if isinstance(project, dict):
         state = dict(state)
-        state["project"] = project_lazy_project_dump(project, _team_tasks(session))
+        state["project"] = project_lazy_project_dump(project, _team_tasks(session), session.task_texts_lazy)
     return state
 
 
@@ -292,13 +322,15 @@ def project_lazy_op(session, op: dict) -> dict:
     path = op.get("path") or ""
     value = op.get("value")
     objs = _team_tasks(session)
+    lazy_texts = session.task_texts_lazy
+    row = _leave_out_texts if lazy_texts else dict
     if path == "/project" and isinstance(value, dict):
-        return {**op, "value": project_lazy_project_dump(value, objs)}
+        return {**op, "value": project_lazy_project_dump(value, objs, lazy_texts)}
     if path == "/project/team" and isinstance(value, dict):
-        return {**op, "value": _project_team_dump(value, objs)}
+        return {**op, "value": _project_team_dump(value, objs, lazy_texts)}
     prefix = "/project/team/tasks/"
     if path == "/project/team/tasks" and isinstance(value, list):
-        return {**op, "value": _project_team_dump({"tasks": value}, objs)["tasks"]}
+        return {**op, "value": _project_team_dump({"tasks": value}, objs, lazy_texts)["tasks"]}
     if path.startswith(prefix):
         rest = path[len(prefix):]
         index, sep, tail = rest.partition("/")
@@ -306,15 +338,15 @@ def project_lazy_op(session, op: dict) -> dict:
         if not sep:
             if op.get("op") in ("add", "replace"):
                 if task is not None:
-                    return {**op, "value": task_stub(task)}
+                    return {**op, "value": row(task_stub(task))}
                 if isinstance(value, dict):
-                    return {**op, "value": project_task_stub(value)}
+                    return {**op, "value": row(project_task_stub(value))}
             if isinstance(value, list):
-                return {**op, "value": [project_task_stub(v) if isinstance(v, dict) else v for v in value]}
+                return {**op, "value": [row(project_task_stub(v)) if isinstance(v, dict) else v for v in value]}
             return op
         # A nested change under one task (not emitted by _put_task today): replace the whole stub.
         if task is not None:
-            return {"op": "replace", "path": f"{prefix}{index}", "value": task_stub(task)}
+            return {"op": "replace", "path": f"{prefix}{index}", "value": row(task_stub(task))}
     return op
 
 
@@ -908,6 +940,13 @@ class TaskOps:
         end = len(entries) if before is None else min(max(int(before), 0), len(entries))
         start = max(0, end - limit)
         return {"items": [e.model_dump(mode="json") for e in entries[start:end]], "more": start > 0}
+
+    @ui_exposed
+    def task_texts(self, task_id: str) -> dict:
+        """The TASK_TEXTS of task `task_id`, which a page with lazy task texts gets left out of its stub,
+        and `texts_rev`: another one on the stub means that these texts are old."""
+        stub = task_stub(self._task(task_id))
+        return {**{name: stub[name] for name in TASK_TEXTS}, "texts_rev": _texts_rev(stub)}
 
     @ui_exposed
     def task_info(self, task: TeamTask) -> dict:

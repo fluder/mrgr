@@ -9,6 +9,7 @@ import { TextInput } from "@/components/toolkit/TextInput";
 import { isTouchDevice } from "@/utils/device";
 import { SelectInputStore, SelectInputOption, SelectInputSubmenu } from "./store";
 import "./s.select_input.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 
 export type { SelectInputOption, SelectInputSubmenu };
@@ -167,7 +168,7 @@ const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React
                 {submenu ? (
                     <ul className="select_input__list">
                         <li className="select_input__option select_input__back" onClick={store.closeSubmenu}>
-                            <span className="select_input__option_title">‹ {submenu.title}</span>
+                            <span className="select_input__option_title"><Icon name="chevron-left" /> {submenu.title}</span>
                         </li>
                         {submenu.options.map((option, i) => (
                             <React.Fragment key={option.value}>{optionRow(option, i, submenu.value)}</React.Fragment>
@@ -185,7 +186,7 @@ const SearchPopup = observer((props: { store: SelectInputStore; anchorRef: React
                                         onMouseEnter={() => store.focusOption(i)}
                                     >
                                         <span className="select_input__option_title">{row.submenu.title}</span>
-                                        <span className="select_input__option_hint">{store.getSubmenuValueTitle(row.submenu)} ›</span>
+                                        <span className="select_input__option_hint">{store.getSubmenuValueTitle(row.submenu)} <Icon name="chevron-right" /></span>
                                     </li>
                                 ))}
                             </ul>

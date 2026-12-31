@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+<!-- The mrgr sign, its one source. favicon.ico, apple-touch-icon.png and icon-192.png beside it are exports of it: make them again after a change here. -->
+<mask id="cut" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240">
+<rect x="-20" y="-20" width="240" height="240" fill="#fff"/>
+<path fill="#000" d="M132.6 141.8Q115.2 171.4 81.9 172.8Q112.7 159.7 132.6 141.8Z"/>
+<path fill="#000" d="M83.3 151.4Q47.7 152.3 27.7 123.5Q56.2 143.8 83.3 151.4Z"/>
+<path fill="#000" d="M39.8 115.0Q22.6 90.5 31.1 63.4Q32.5 91.7 39.8 115.0Z"/>
+</mask>
+<path d="M174.0 100.0C189.0 107.5 186.3 149.8 145.5 187.5C144.0 176.6 142.2 169.6 137.0 164.1C138.0 180.8 100.0 199.7 49.8 185.1C58.4 177.9 60.8 171.4 63.0 164.1C49.8 172.3 15.5 148.8 3.4 98.7C12.9 102.5 19.2 101.7 26.0 100.0C9.5 92.4 11.5 48.9 47.6 13.4C50.3 25.2 57.4 29.7 63.0 35.9C62.7 20.7 100.0 3.1 149.6 17.9C141.7 24.0 138.8 29.4 137.0 35.9C149.9 28.3 183.6 51.7 195.5 104.6C186.5 100.6 180.5 98.3 174.0 100.0Z" fill="#d0742c" mask="url(#cut)"/>
+<ellipse cx="68" cy="102" rx="31" ry="32.9" fill="#fff"/>
+<circle cx="77.3" cy="93.9" r="16.7" fill="#1d1a26"/>
+<ellipse cx="134" cy="89" rx="37" ry="39.2" fill="#fff"/>
+<circle cx="145.1" cy="79.4" r="20.0" fill="#1d1a26"/>
+</svg>

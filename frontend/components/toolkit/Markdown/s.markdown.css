@@ -91,13 +91,17 @@
     margin: 0.6em 0;
 }
 
-.markdown a {
+.markdown a,
+.markdown a:hover {   /* over the a:hover of base.css, which comes later in the bundle */
     color: var(--color-accent);
     text-decoration: none;
 }
 
-.markdown a:hover {
-    text-decoration: underline;
+/* Underlined only under a mouse: on touch the hover stays on a pressed link. */
+@media (hover: hover) {
+    .markdown a:hover {
+        text-decoration: underline;
+    }
 }
 
 .markdown strong {

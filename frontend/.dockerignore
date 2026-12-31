@@ -8,3 +8,7 @@ static/*
 !static/sw.js
 !static/icon-192.png
 !static/icon-512.png
+!static/sign.svg
+!static/favicon.ico
+!static/apple-touch-icon.png
+!static/badge.png

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import time
@@ -55,6 +56,54 @@ _CLIPBOARD_JS = """(async () => {
 })()"""
 
 
+# Whether (x, y) is on a text field or on selected text; booleans only, never page text.
+# Same editable rules as FocusTracker (focus.py); elementFromPoint through open shadow roots,
+# selection by the client rects of the page selection, or the active input/textarea's box when it
+# has a non-empty selection.
+_HIT_TEST_JS = """(function(x,y){
+  var NOTEXT=/^(checkbox|radio|button|submit|reset|file|image|range|color|hidden)$/i;
+  function editable(el){
+    while(el&&el.nodeType===1){
+      if(el.isContentEditable)return true;
+      if(el.tagName==='TEXTAREA')return !el.readOnly&&!el.disabled;
+      if(el.tagName==='INPUT')return !NOTEXT.test(el.type)&&!el.readOnly&&!el.disabled;
+      el=el.parentElement||(el.getRootNode&&el.getRootNode().host)||null;
+    }
+    return false;
+  }
+  function at(x,y){
+    var el=document.elementFromPoint(x,y);
+    while(el&&el.shadowRoot){
+      var inner=el.shadowRoot.elementFromPoint(x,y);
+      if(!inner||inner===el)break;
+      el=inner;
+    }
+    return el;
+  }
+  function has(r){return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}
+  var field=editable(at(x,y));
+  var onsel=false;
+  try{
+    var s=window.getSelection();
+    if(s&&!s.isCollapsed&&s.rangeCount>0){
+      for(var i=0;i<s.rangeCount&&!onsel;i++){
+        var rs=s.getRangeAt(i).getClientRects();
+        for(var j=0;j<rs.length;j++){if(has(rs[j])){onsel=true;break;}}
+      }
+    }
+  }catch(e){}
+  if(!onsel){
+    try{
+      var a=document.activeElement;
+      while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;
+      if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&typeof a.selectionStart==='number'
+        &&a.selectionStart!==a.selectionEnd&&has(a.getBoundingClientRect()))onsel=true;
+    }catch(e){}
+  }
+  return JSON.stringify({is_text_field:!!field,is_on_selected_text:!!onsel});
+})(%d,%d)"""
+
+
 class BrowserSession(Observable):
     id: str
     cwd: Optional[str]
@@ -92,6 +141,7 @@ class BrowserSession(Observable):
     _injector: object = PrivateAttr(default=None)
     # Keys and mouse buttons down per viewer (id of its Session): (injector method, keysym or button)
     _held: dict[int, set[tuple[str, int]]] = PrivateAttr(default_factory=dict)
+    _touch: Optional[object] = PrivateAttr(default=None)  # the finger that is down: a new object per touch_start
     _ended: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
     _rtsp_base_url: str = PrivateAttr(default="")
     _whep_base_url: str = PrivateAttr(default="")
@@ -489,6 +539,71 @@ class BrowserSession(Observable):
         }, timeout=math.hypot(dx, dy) / speed + 10)
 
     @ui_exposed
+    async def touch_start(self, x: int, y: int, session: Session = None) -> None:
+        """Finger down at (x, y), the same coordinates as mouse_move: one finger, a real CDP touch
+        (touch emulation stays off). A start while a touch is still held cancels the old one first."""
+        if self._touch is not None:
+            self._cancel_touch()
+        # Noted before the first await: an end or cancel can come while the start is on its way.
+        touch = self._touch = object()
+        self._track_held(session, ("touch", 1), True)
+        try:
+            await self._send_touch("touchStart", x, y)
+        except Exception:
+            if self._touch is touch:  # else already let go, or a newer touch is down
+                self._cancel_touch()  # after a timeout the page may have got the start
+            raise
+
+    @ui_exposed
+    async def touch_move(self, x: int, y: int) -> None:
+        """Move the held finger to (x, y); ignored when no touch is down."""
+        if self._touch is not None:
+            await self._send_touch("touchMove", x, y)
+
+    @ui_exposed
+    async def touch_end(self) -> None:
+        """Lift the finger (a tap/click when it did not move); ignored when no touch is down."""
+        if self._touch is None:
+            return
+        self._touch = None
+        self._track_held(None, ("touch", 1), False)
+        await self._send_touch("touchEnd")
+
+    @ui_exposed
+    async def touch_cancel(self) -> None:
+        """Cancel the held touch: the page gets touchcancel/pointercancel and no click; ignored when
+        no touch is down."""
+        if self._touch is None:
+            return
+        self._touch = None
+        self._track_held(None, ("touch", 1), False)
+        await self._send_touch("touchCancel")
+
+    @ui_exposed
+    async def hit_test(self, x: int, y: int) -> dict:
+        """Whether (x, y) is on a text field, and whether it is on selected text:
+        {"is_text_field": bool, "is_on_selected_text": bool}; never returns page text."""
+        infra = self._manager.get(self.id)
+        if infra is None or infra.cdp_session is None or not infra.cdp_session.connected:
+            raise RuntimeError("browser is not connected")
+        resp = await infra.cdp_session.send_cmd("Runtime.evaluate", {
+            "expression": _HIT_TEST_JS % (int(x), int(y)), "returnByValue": True})
+        try:
+            data = json.loads(resp["result"]["value"])
+        except Exception as e:
+            raise RuntimeError("hit test failed") from e
+        return {"is_text_field": bool(data.get("is_text_field")),
+                "is_on_selected_text": bool(data.get("is_on_selected_text"))}
+
+    async def _send_touch(self, type: str, x: int = 0, y: int = 0) -> None:
+        point = [] if type in ("touchEnd", "touchCancel") else [{
+            "x": int(x), "y": int(y), "id": 1, "radiusX": 5, "radiusY": 5, "force": 1}]
+        infra = self._manager.get(self.id)
+        if infra is None or infra.cdp_session is None or not infra.cdp_session.connected:
+            raise RuntimeError("browser is not connected")
+        await infra.cdp_session.send_cmd("Input.dispatchTouchEvent", {"type": type, "touchPoints": point})
+
+    @ui_exposed
     @cli_exposed
     def get_console_log(self) -> list[dict]:
         """Buffered console log, whether or not devtools are open."""
@@ -623,7 +738,24 @@ class BrowserSession(Observable):
     def _release_held(self, viewer: int) -> None:
         for method, code in self._held.pop(viewer):
             if not any((method, code) in held for held in self._held.values()):
-                getattr(self._injector, method)(code, False)
+                if method == "touch":
+                    if self._touch is not None:
+                        self._cancel_touch()
+                else:
+                    getattr(self._injector, method)(code, False)
+
+    def _cancel_touch(self) -> None:
+        """Let the held touch go without waiting. Started eagerly: the cancel is written before this
+        returns, so a touch_start that follows stays behind it."""
+        self._touch = None
+        self._track_held(None, ("touch", 1), False)
+        asyncio.Task(self._release_touch(), loop=asyncio.get_running_loop(), eager_start=True)
+
+    async def _release_touch(self) -> None:
+        try:
+            await self._send_touch("touchCancel")
+        except Exception as e:  # noqa: BLE001 - the browser may already be gone
+            logger.debug("browser %s: held touch release failed: %s", self.id, e)
 
     async def _run(self, url: str) -> None:
         try:

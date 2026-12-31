@@ -1,6 +1,7 @@
 import React from "react";
 import { container } from "@/utils/mobx";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import { ActivityBarStore } from "./store";
 import { SSHKeysSettings } from "./SSHKeysSettings";
 import { AgentsSettings } from "./AgentsSettings";
@@ -115,36 +116,12 @@ export const SettingsModal = container((props: { store: ActivityBarStore }) => {
                                     <span className="activity_bar__language_name">{lang.nativeName}</span>
                                     <span className="activity_bar__language_subname">{lang.name}</span>
                                     {store.currentLanguage === lang.id && (
-                                        <span className="activity_bar__theme_check">✓</span>
+                                        <span className="activity_bar__theme_check"><Icon name="check" line /></span>
                                     )}
                                 </button>
                             </Clickable>
                         ))}
                     </div>
-                </div>
-                <div className="activity_bar__settings_section">
-                    <div className="activity_bar__settings_section_title">{t("settings_editor_guides")}</div>
-                    <div className="activity_bar__language_list">
-                        {[true, false].map(on => (
-                            <Clickable key={String(on)} onClick={() => store.previewEditorHideGuidesAtHighSpeed(on)}>
-                                <button className={"activity_bar__language_item" + (store.currentEditorHideGuidesAtHighSpeed === on ? " active" : "")}>
-                                    <span className="activity_bar__language_name">{t(on ? "settings_editor_guides_hide_fast" : "settings_editor_guides_always")}</span>
-                                    {store.currentEditorHideGuidesAtHighSpeed === on && (
-                                        <span className="activity_bar__theme_check">✓</span>
-                                    )}
-                                </button>
-                            </Clickable>
-                        ))}
-                    </div>
-                    {store.currentEditorHideGuidesAtHighSpeed && (
-                        <label className="activity_bar__settings_checkbox">
-                            <span>{t("settings_editor_guides_speed")}</span>
-                            <DecimalInput
-                                value={store.currentEditorGuidesHideSpeed}
-                                onCommit={v => store.previewEditorGuidesHideSpeed(v)}
-                            />
-                        </label>
-                    )}
                 </div>
                 <div className="activity_bar__settings_section">
                     <div className="activity_bar__settings_section_title">{t("settings_editor_sticky_scroll")}</div>
@@ -154,7 +131,7 @@ export const SettingsModal = container((props: { store: ActivityBarStore }) => {
                                 <button className={"activity_bar__language_item" + (store.currentEditorStickyScroll === on ? " active" : "")}>
                                     <span className="activity_bar__language_name">{t(on ? "settings_editor_sticky_scroll_on" : "settings_editor_sticky_scroll_off")}</span>
                                     {store.currentEditorStickyScroll === on && (
-                                        <span className="activity_bar__theme_check">✓</span>
+                                        <span className="activity_bar__theme_check"><Icon name="check" line /></span>
                                     )}
                                 </button>
                             </Clickable>
@@ -178,25 +155,6 @@ export const SettingsModal = container((props: { store: ActivityBarStore }) => {
                     ))}
                     <Clickable onClick={() => store.resetTouchInertia()}>
                         <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_inertia_reset")}</button>
-                    </Clickable>
-                </div>
-                <div className="activity_bar__settings_section">
-                    <div className="activity_bar__settings_section_title">{t("settings_axis_lock")}</div>
-                    {([
-                        ["settings_axis_lock_px", "touch_axis_lock_px", "lockPx"],
-                        ["settings_axis_lock_ratio", "touch_axis_lock_ratio", "ratio"],
-                        ["settings_axis_escape_px", "touch_axis_escape_px", "escapePx"],
-                    ] as const).map(([label, field, key]) => (
-                        <label key={field} className="activity_bar__settings_checkbox">
-                            <span>{t(label)}</span>
-                            <DecimalInput
-                                value={store.currentTouchAxisLock[key]}
-                                onCommit={v => store.previewTouchAxisLock({ [field]: v })}
-                            />
-                        </label>
-                    ))}
-                    <Clickable onClick={() => store.resetTouchAxisLock()}>
-                        <button className="activity_bar__dialog_btn activity_bar__dialog_btn--cancel">{t("settings_axis_lock_reset")}</button>
                     </Clickable>
                 </div>
                 </>}

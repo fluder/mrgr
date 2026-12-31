@@ -2,8 +2,7 @@ import React from "react";
 import { container } from "@/utils/mobx";
 import { ActivityBarStore } from "./store";
 import { Clickable } from "@/components/toolkit/Clickable";
-import { AgentRunCommand, AgentSecurityNote } from "@/components/AgentRunCommand";
-import { agentCommandStore } from "@/components/AgentRunCommand/store";
+import { AgentMachineNeeds, AgentRunCommand, AgentSecurityNote } from "@/components/AgentRunCommand";
 import { t } from "@/i18n";
 
 export const SetupAgentModal = container((props: { store: ActivityBarStore }) => {
@@ -17,7 +16,9 @@ export const SetupAgentModal = container((props: { store: ActivityBarStore }) =>
                 <div className="activity_bar__dialog_title">{t("setup_agent_title")}</div>
 
                 <div className="activity_bar__dialog_body">
-                    <div className="activity_bar__setup_step_desc">{t("setup_agent_run_desc").replace("{engine}", agentCommandStore.engineName)}</div>
+                    <div className="activity_bar__setup_step_desc">
+                        <AgentMachineNeeds>{t("setup_agent_run_desc")}</AgentMachineNeeds>
+                    </div>
                     <AgentRunCommand />
                     <div className="activity_bar__setup_note">{t("setup_agent_token_note")}</div>
                     <div className="activity_bar__setup_note">

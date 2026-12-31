@@ -3,6 +3,7 @@ import { computed } from "mobx";
 import { observer } from "mobx-react-lite";
 import { container } from "@/utils/mobx";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { Icon } from "@/components/toolkit/Icon";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
 import { MemberState } from "@/components/AgentPane/team/c.MemberState";
 import { memberState } from "@/components/AgentPane/team/member";
@@ -69,7 +70,7 @@ const Board = observer(function Board(props: { store: TeamSectionStore }) {
                     {/* Blur first: a focused control that goes away mid-scroll aborts the smooth scroll. */}
                     <Clickable onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); scrollerRef.current?.scrollTo({ top: 0, behavior: "smooth" }); }}>
                         <button className="virtual_list__scroll_btn agent_pane__scroll_btn team_section__scroll_top_btn" title={t("team_board_to_top")} aria-label={t("team_board_to_top")}
-                                data-testid="board-to-top">↑</button>
+                                data-testid="board-to-top"><Icon name="arrow-up" line /></button>
                     </Clickable>
                 </div>
             )}
@@ -133,7 +134,7 @@ function Part(props: { title: string; count?: number; open?: boolean; onToggle?:
     const { title, count, open = true, onToggle, aside, testId, children } = props;
     const label = (
         <>
-            {onToggle && <span>{open ? "▾" : "▸"}</span>}
+            {onToggle && <span><Icon name={open ? "chevron-down" : "chevron-right"} line /></span>}
             {title}
             {count !== undefined && <span className="team_section__count">{count}</span>}
         </>
@@ -170,7 +171,7 @@ const SearchedList = observer(function SearchedList(props: { store: TeamSectionS
                 {searching && <span className="team_section__search_count">{t("team_board_search_count").replace("{n}", String(result.matches))}</span>}
                 {query && (
                     <Clickable onClick={() => store.setListQuery(list, "")}>
-                        <button className="team_section__search_clear" title={t("team_board_search_clear")}>×</button>
+                        <button className="team_section__search_clear" title={t("team_board_search_clear")}><Icon name="x" line /></button>
                     </Clickable>
                 )}
             </div>

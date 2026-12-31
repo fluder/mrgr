@@ -20,8 +20,8 @@ type Box = { left: number; top: number; height: number };
 type Layout = { start: Box | null; end: Box | null };
 type Drag = { fixed: monaco.IRange; point: Point; grabX: number; grabY: number };
 
-// Position under a viewport point, clamped into the text area. The touch overlay and the handles lie above the
-// text and Monaco hit-tests the DOM, so they step aside for the call.
+// Position under a viewport point, clamped into the text area. The handles and the scrollbar strips lie above
+// the text and Monaco hit-tests the DOM, so they step aside for the call.
 function hitTest(ed: monaco.editor.IStandaloneCodeEditor, wrapper: HTMLElement, point: Point, clamp: boolean) {
     let { x, y } = point;
     if (clamp) {

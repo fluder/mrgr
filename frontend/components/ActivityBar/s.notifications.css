@@ -67,10 +67,10 @@
 
 .activity_bar__bottom { flex-direction: column; }
 
-/* Mobile: unread badge on the avatar — indicator only, the avatar stays one tap target. */
+/* Mobile: unread badge on the account button's sign — indicator only, the button stays one tap target. */
 .activity_bar__account_btn { position: relative; }
 .activity_bar__avatar_badge {
-    position: absolute; top: -0.25rem; right: -0.375rem; min-width: 1rem; height: 1rem; padding: 0 0.25rem;
+    position: absolute; top: -0.4375rem; right: -0.5rem; min-width: 1rem; height: 1rem; padding: 0 0.25rem;
     border-radius: 0.5rem; background-color: var(--color-danger); color: var(--color-on-accent); pointer-events: none;
     font-size: 0.625rem; font-weight: 700; line-height: 1rem; text-align: center; box-sizing: border-box;
     box-shadow: 0 0 0 2px var(--color-bg-2);

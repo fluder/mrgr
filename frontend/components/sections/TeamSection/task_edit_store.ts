@@ -7,7 +7,7 @@ import { MAX_FILE_BYTES, MAX_FILES, formatSize, uniqueName } from "@/components/
 import { uploadAttachment } from "@/components/AgentPane/attachments/api";
 import type { TeamTaskData } from "@/app_store/agent/TeamTask.generated";
 import { isTaskStub } from "./task_history_store";
-import type { AttachmentData } from "@/components/AgentPane/attachments/api";
+import { taskTextsStore, type DescriptionVersion } from "./task_texts_store";
 import { attachmentIdsIn, attachmentSrc, resolveAttachmentImage } from "@/components/AgentPane/attachments/store";
 
 // One Markdown text being written for a task (a new comment, or the edited description): the editor,
@@ -114,26 +114,6 @@ export class TaskTextDraft {
     }
 }
 
-// One saved text of a task's description.
-export interface DescriptionVersion {
-    n: number;
-    at: string;
-    who: string;
-    text: string;
-    attachments: AttachmentData[];
-}
-
-// Versions of the description, oldest first: the text given at creation, the first set and every edit
-// (all kept in the task's history). A description with no such entry is one version by the owner.
-export function descriptionVersions(task: TeamTaskData): DescriptionVersion[] {
-    if (isTaskStub(task)) return task.description_versions;
-    const found = task.history
-        .filter(h => h.event === "described" || h.event === "edited" || (h.event === "created" && !!h.text.trim()))
-        .map((h, i) => ({ n: i + 1, at: h.at, who: h.actor, text: h.text, attachments: h.attachments ?? [] }));
-    if (found.length || !task.description) return found;
-    return [{ n: 1, at: task.created_at, who: task.owner, text: task.description, attachments: task.attachments ?? [] }];
-}
-
 // What the user is writing on one task page: the comment box and the description editor.
 export class TaskEditStore {
     comment = new TaskTextDraft();
@@ -175,7 +155,27 @@ export class TaskEditStore {
     }
 
     get versions(): DescriptionVersion[] {
-        return this.task ? descriptionVersions(this.task) : [];
+        return (this.task && taskTextsStore.get(this.task).description_versions) || [];
+    }
+
+    // The versions are still to be read (only asked for while their list is open).
+    get versionsMissing(): boolean {
+        return !!this.task && taskTextsStore.get(this.task).description_versions === undefined;
+    }
+
+    // How many there are, known without their texts.
+    get versionCount(): number {
+        return this.task?.texts_left_out?.includes("description_versions")
+            ? this.task.description_version_count : this.versions.length;
+    }
+
+    // When and by whom the current text was written.
+    get lastVersion(): { at: string; who: string } | null {
+        const task = this.task;
+        if (task?.texts_left_out?.includes("description_versions")) {
+            return task.description_version_at ? { at: task.description_version_at, who: task.description_version_by } : null;
+        }
+        return this.versions[this.versions.length - 1] ?? null;
     }
 
     get edited(): boolean {
@@ -256,7 +256,18 @@ export class TaskEditStore {
         if (!this.canSaveDescription) return;
         this.error = null;
         // Changed by somebody else since: say so and keep the text; the next save replaces theirs.
-        const current = this.task?.description ?? "";
+        const task = this.task;
+        // Closed meanwhile: its row came without the text, read it before comparing.
+        if (task?.texts_left_out?.includes("description")) {
+            this.saving = true;
+            const read = await taskTextsStore.refresh(this._team, task);
+            runInAction(() => { this.saving = false; });
+            if (!read) {
+                runInAction(() => { this.error = taskTextsStore.error(task); });
+                return;
+            }
+        }
+        const current = (this.task && taskTextsStore.get(this.task).description) ?? "";
         if (!this._bases.includes(current)) {
             this._bases = [current];
             this.error = t("team_task_description_conflict");

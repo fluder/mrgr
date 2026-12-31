@@ -84,7 +84,7 @@ export const DraftChips = observer(function DraftChips(props: { draft: Attachmen
                     <span className="attachments__chip_name">{a.name}</span>
                     <span className="attachments__chip_size">{formatSize(a.size)}</span>
                     <Clickable onClick={() => draft.removeRestored(a.id)}>
-                        <button className="attachments__chip_remove" title={t("attach_remove")} disabled={draft.uploading}>×</button>
+                        <button className="attachments__chip_remove" title={t("attach_remove")} disabled={draft.uploading}><Icon name="x" line /></button>
                     </Clickable>
                 </div>
             ))}
@@ -98,7 +98,7 @@ export const DraftChips = observer(function DraftChips(props: { draft: Attachmen
                         {draft.uploading ? `${Math.floor(100 * f.sent / Math.max(1, f.file.size))}%` : formatSize(f.file.size)}
                     </span>
                     <Clickable onClick={() => draft.remove(f.id)}>
-                        <button className="attachments__chip_remove" title={t("attach_remove")} disabled={draft.uploading}>×</button>
+                        <button className="attachments__chip_remove" title={t("attach_remove")} disabled={draft.uploading}><Icon name="x" line /></button>
                     </Clickable>
                 </div>
             ))}
@@ -314,7 +314,7 @@ export const ImageViewer = observer(function ImageViewer(props: { attachment: At
                  }}>
                 {gallery && (
                     <Clickable onClick={() => gallery.onStep(-1)}>
-                        <button className="attachments__viewer_nav attachments__viewer_nav--prev" title={t("attach_prev")} aria-label={t("attach_prev")}>‹</button>
+                        <button className="attachments__viewer_nav attachments__viewer_nav--prev" title={t("attach_prev")} aria-label={t("attach_prev")}><Icon name="chevron-left" line /></button>
                     </Clickable>
                 )}
                 {!error && !wasKept && shown?.id !== a.id && <LoadingOverlay />}
@@ -332,7 +332,7 @@ export const ImageViewer = observer(function ImageViewer(props: { attachment: At
                 ) : <div className="attachments__error">{error}</div>}
                 {gallery && (
                     <Clickable onClick={() => gallery.onStep(1)}>
-                        <button className="attachments__viewer_nav attachments__viewer_nav--next" title={t("attach_next")} aria-label={t("attach_next")}>›</button>
+                        <button className="attachments__viewer_nav attachments__viewer_nav--next" title={t("attach_next")} aria-label={t("attach_next")}><Icon name="chevron-right" line /></button>
                     </Clickable>
                 )}
             </div>

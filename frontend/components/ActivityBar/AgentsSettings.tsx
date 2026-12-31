@@ -1,6 +1,7 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 import { Clickable } from "@/components/toolkit/Clickable";
+import { useDismissEscape } from "@/components/toolkit/DismissBackdrop";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { SelectInput, SelectInputOption } from "@/components/toolkit/SelectInput";
@@ -11,6 +12,7 @@ import { AgentEnvEditor } from "./AgentEnvEditor";
 import { AgentAuthModal, loginPictureSize } from "./AgentAuthModal";
 import type { HarnessStore } from "@/app_store/agent/Harness.generated";
 import { t } from "@/i18n";
+import { Icon } from "@/components/toolkit/Icon";
 
 // One line under the agent's name, from the catalog's background probe. Always takes its line, also
 // with nothing to say yet, so the row does not grow when the status arrives.
@@ -49,7 +51,8 @@ function loginRunning(harness: HarnessStore): boolean {
 
 // Authenticate runs the agent's default method; the arrow lists the others (e.g. API key vs ChatGPT).
 // The arrow is disabled rather than absent without others: the methods arrive after the row does.
-// Env-var methods aren't run: picking one opens the env editor with its variables added.
+// Env-var and API-key methods aren't run when picked: that opens the env editor with the variables added.
+// A key method names no variable, so it is the agent's API key from the catalog.
 const AuthButton = observer(function AuthButton(props: {
     harness: HarnessStore;
     disabled: boolean;
@@ -70,11 +73,16 @@ const AuthButton = observer(function AuthButton(props: {
         document.addEventListener("pointerdown", close, { capture: true });
         return () => document.removeEventListener("pointerdown", close, { capture: true });
     }, [open]);
+    // A running login replaces the menu, so there is nothing for Escape to close then.
+    useDismissEscape(open && !loginRunning(harness), () => setOpen(false));
 
     const pick = (methodId?: string) => {
         setOpen(false);
         const method = harness.auth_methods.find(m => m.id === methodId);
+        const keys = harness.info.env_vars.filter(v => v.kind === "api_key");
+        const key = (keys.find(v => v.sufficient) ?? keys[0])?.name;
         if (method?.type === "env_var") onEnvVars(method.vars);
+        else if (method?.setup === "api-key" && key) onEnvVars([key]);
         else onAuth(methodId);
     };
 
@@ -100,7 +108,7 @@ const AuthButton = observer(function AuthButton(props: {
                 </button>
             </Clickable>
             <Clickable onClick={() => setOpen(!open)}>
-                <button className="activity_bar__ssh_key_use activity_bar__agents_auth_more" disabled={disabled || methods.length < 2} title={t("agents_settings_auth_methods")}>▾</button>
+                <button className="activity_bar__ssh_key_use activity_bar__agents_auth_more" disabled={disabled || methods.length < 2} title={t("agents_settings_auth_methods")}><Icon name="chevron-down" line /></button>
             </Clickable>
             {open && (
                 <div className="activity_bar__agents_auth_menu">
@@ -126,7 +134,13 @@ const AuthButton = observer(function AuthButton(props: {
     );
 });
 
-export const AgentsSettings = observer(function AgentsSettings() {
+export const AgentsSettings = () => <AgentList />;
+
+// The installed agents with their rows, and the Install agent select: Settings > Agents and the setup wizard.
+// `offer`: ids that get a row also while not installed, with Install; these rows stand first. Such a list
+// leaves a login requested from elsewhere to the settings.
+export const AgentList = observer(function AgentList(props: { offer?: string[]; onInstalling?: (id: string | null) => void }) {
+    const { offer } = props;
     const catalog = appStore.agent.session?.harnesses ?? null;
     const available = catalog ? Object.values(catalog.available) : [];
     const [selected, setSelected] = React.useState<string | null>(null);
@@ -147,10 +161,13 @@ export const AgentsSettings = observer(function AgentsSettings() {
     const pending = installingId && !catalog?.installed[installingId]
         ? available.find(a => a.id === installingId)
         : undefined;
-    const items = pending ? [...installed, pending] : installed;
+    const listed = pending ? [...installed, pending] : installed;
+    const offered = (offer ?? []).map(id => listed.find(i => i.id === id) ?? available.find(a => a.id === id))
+        .filter((i): i is (typeof available)[number] => !!i);
+    const items = [...offered, ...listed.filter(i => !offered.some(o => o.id === i.id))];
 
     const installable: SelectInputOption[] = available
-        .filter(a => !catalog?.installed[a.id] && a.id !== installingId)
+        .filter(a => !catalog?.installed[a.id] && a.id !== installingId && !offer?.includes(a.id))
         .map(a => ({ value: a.id, title: a.name || a.id, hint: a.version || undefined }));
 
     const run = async (op: () => Promise<unknown>) => {
@@ -165,14 +182,16 @@ export const AgentsSettings = observer(function AgentsSettings() {
         }
     };
 
-    const install = () => run(async () => {
-        if (!catalog || !selected) return;
-        setInstallingId(selected);
+    const install = (id: string | null) => run(async () => {
+        if (!catalog || !id) return;
+        setInstallingId(id);
+        props.onInstalling?.(id);
         setSelected(null);
         try {
-            await catalog.install(selected);
+            await catalog.install(id);
         } finally {
             setInstallingId(null);
+            props.onInstalling?.(null);
         }
     });
 
@@ -203,7 +222,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
     });
 
     // Login requested from elsewhere (an agent's "needs login" error); runs once the agent is listed.
-    const authRequest = appStore.state.settingsRequest?.authHarness ?? null;
+    const authRequest = offer ? null : appStore.state.settingsRequest?.authHarness ?? null;
     const requested = authRequest ? catalog?.installed[authRequest] ?? null : null;
     React.useEffect(() => {
         if (!requested) return;
@@ -245,7 +264,11 @@ export const AgentsSettings = observer(function AgentsSettings() {
                         <div key={info.id} className="activity_bar__ssh_key_item activity_bar__agents_item">
                         <div
                             className={"activity_bar__agents_item_header" + (harness ? " activity_bar__agents_item_header--clickable" : "")}
-                            onClick={() => harness && unsavedGuard.guardLeave(() => setExpandedId(id => id === info.id ? null : info.id))}
+                            onClick={() => harness && unsavedGuard.guardLeave(() => {
+                                // Opened by hand: the editor must not take over an earlier method pick.
+                                setEnvPrefill(null);
+                                setExpandedId(id => id === info.id ? null : info.id);
+                            })}
                         >
                             <div className="activity_bar__ssh_key_info">
                                 <span className="activity_bar__ssh_key_name">{info.name || info.id}</span>
@@ -258,6 +281,10 @@ export const AgentsSettings = observer(function AgentsSettings() {
                                         <span className="activity_bar__agents_spinner" />
                                         {t("agents_settings_installing")}
                                     </span>
+                                ) : !harness ? (
+                                    <Clickable onClick={() => { if (!busy) install(info.id); }}>
+                                        <button className="activity_bar__ssh_key_use" disabled={busy} title={busy ? t("agents_settings_installing") : undefined}>{t("agents_settings_install")}</button>
+                                    </Clickable>
                                 ) : <>
                                     {/* First: the actions are right-aligned, so its arrival moves nothing. */}
                                     {harness && status === "error" && (
@@ -318,7 +345,7 @@ export const AgentsSettings = observer(function AgentsSettings() {
                         searchPlaceholder={t("agent_backend_search")}
                         emptyText={t("agents_settings_none_available")}
                     />
-                    <Clickable onClick={install}>
+                    <Clickable onClick={() => install(selected)}>
                         <button
                             className="activity_bar__dialog_btn activity_bar__dialog_btn--create"
                             disabled={!catalog || !selected || busy}

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useAction } from "@/components/toolkit/InputProvider";
 import { DialogBox, type DialogFocusStart } from "./c.DialogBox";
 import "./s.dialog.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 
 export function Dialog(props: {
@@ -38,7 +39,7 @@ export function Dialog(props: {
             <DialogBox focusStart={props.focusStart} fieldEnter className={`dialog__box${props.wide ? " dialog__box--wide" : ""}${props.fillOnPhone ? " dialog__box--fill-phone" : ""}${props.fillOnDesktop ? " dialog__box--fill-desktop" : ""}`}>
                 <div className="dialog__header">
                     <span className="dialog__title">{props.title}</span>
-                    <button className="dialog__close" onClick={props.onClose}>✕</button>
+                    <button className="dialog__close" onClick={props.onClose} aria-label="Close"><Icon name="x" line /></button>
                 </div>
                 <div className="dialog__body">
                     {props.children}

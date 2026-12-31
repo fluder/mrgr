@@ -5,3 +5,108 @@
     vertical-align: -0.125em;
     pointer-events: none;
 }
+
+/* An icon standing where a text glyph did: as tall as the line, so rows and buttons keep their height. */
+.icon.icon--line {
+    height: 1lh;
+    vertical-align: top;
+}
+
+/* Narrow glyphs (×, ‹ ›, ▾, ↑): give back the empty sides of the icon box, so widths stay too. */
+.icon--line[data-icon="x"],
+.icon--line[data-icon="chevron-down"],
+.icon--line[data-icon="arrow-up"],
+.icon--line[data-icon="arrow-down"] {
+    margin-inline: -0.22em;
+}
+
+.icon--line[data-icon="chevron-left"],
+.icon--line[data-icon="chevron-right"] {
+    margin-inline: -0.3em;
+}
+
+/* Places whose glyph was wider or taller (a fallback font) than the rule above gives. */
+.dialog__close .icon--line[data-icon="x"] {
+    margin-inline: -0.08em;
+}
+
+.review_section__file_action .icon--line,
+.review_section__group_action .icon--line {
+    margin-inline: -0.09em;
+}
+
+.review_section__error_banner_icon .icon--line {
+    margin-inline: -0.05em;
+}
+
+.activity_bar__theme_check .icon--line,
+.agent_pane__tool_output_toggle .icon--line {
+    margin-block: 1px;
+}
+
+.agent_pane__context_icon .icon--line {
+    margin-bottom: 1px;
+}
+
+/* A cross is drawn at the size and weight of the glyph it replaced: by default "×"; the dialog's
+   close button had the larger, heavier "✕". The box of the icon does not change. */
+.icon--line[data-icon="x"] path {
+    transform: scale(var(--icon-x-scale, 0.76));
+    transform-origin: center;
+    stroke-width: var(--icon-x-stroke, 2);
+}
+
+.dialog__close {
+    --icon-x-scale: 0.96;
+    --icon-x-stroke: 2.25;
+}
+
+/* Crosses in the Review banners and on the attachment chips are as strong as the dialog's. */
+.review_section__error_banner_dismiss,
+.attachments__chip_remove {
+    --icon-x-stroke: 2.5;
+}
+
+/* Terminal toolbar: the cross stood where the dialog's "✕" did. */
+.terminal_modal__btn--label {
+    --icon-x-scale: 0.96;
+    --icon-x-stroke: 2.25;
+}
+
+/* Widths of the read-only, Tab and team list collapse signs. */
+.agent_pane__toggle_btn .icon--line[data-icon="ban"] {
+    margin-inline: -0.09em;
+}
+
+.terminal_modal__btn--label .icon--line[data-icon="tab"] {
+    margin-inline: -0.2em;
+}
+
+.team_sidebar__collapse .icon--line[data-icon="chevron-left"] {
+    margin-inline: -0.11em;
+}
+
+/* The check of a language or editor setting row is no taller than the row's text, so the picked row
+   is as high as the others. */
+.activity_bar__language_item .activity_bar__theme_check {
+    line-height: 1;
+}
+
+.activity_bar__language_item .activity_bar__theme_check .icon--line {
+    margin-block: 0;
+}
+
+/* Widths of the phone's edit pencil and of the closed part of the team board. */
+.code_section__edit_toggle .icon--line[data-icon="edit"] {
+    margin-inline: -0.09em;
+}
+
+.team_section__part_title .icon--line[data-icon="chevron-right"] {
+    margin-inline: -0.22em;
+}
+
+/* Running (▶) and stop (■) stay solid, like the signs they replaced. */
+.team_sidebar__queue_mark .icon,
+.context_menu .icon--line[data-icon="stop"] {
+    fill: currentColor;
+}

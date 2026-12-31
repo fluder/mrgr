@@ -2,14 +2,13 @@ import { reaction, runInAction } from "mobx";
 
 export type SettingsTab = "appearance" | "tabs" | "ssh-keys" | "agents" | "language-servers" | "sandbox" | "notifications" | "teams";
 import { initComponentStore, noop } from "@/utils/mobx";
-import { ContextMenuStore } from "@/components/toolkit/ContextMenu/store";
 import { t } from "@/i18n";
 import { unsavedGuard } from "@/components/toolkit/UnsavedGuard/store";
 import { appStore } from "@/app_store";
 import { THEMES, LANGUAGES, Theme, Language } from "@/app_store/settings";
 import { CustomTheme, MAX_CUSTOM_THEMES, MAX_THEME_NAME, newCustomThemeId, BUILTIN_THEME_COLORS, isHexColor } from "@/app_store/themes";
 import type { Account } from "@/app_store/account";
-import { AXIS_LOCK_DEFAULTS, clampMaxOpenTabs, clampUiScale, UI_SCALE_DEFAULT } from "@/app_store/settings";
+import { clampMaxOpenTabs, clampUiScale, UI_SCALE_DEFAULT } from "@/app_store/settings";
 import { INERTIA_DEFAULTS } from "@/utils/input_manager/InputManager";
 import type { Project } from "@/app_store/project";
 import type { Section } from "@/app_store/state";
@@ -21,24 +20,12 @@ const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)"
 
 const MENU_PROJECT_LIMIT = 5;
 
-// The sections of the website's page: its anchors, named by its headings.
-const WEBSITE_SECTIONS = [
-    { anchor: "team", title: "website_team" },
-    { anchor: "chat", title: "website_chat" },
-    { anchor: "board", title: "website_board" },
-    { anchor: "review", title: "website_review" },
-    { anchor: "code", title: "website_code" },
-    { anchor: "deploy", title: "website_deploy" },
-    { anchor: "phone", title: "website_phone" },
-] as const;
-
 export class ActivityBarStore {
     section: Section = "code";
     onSectionChange: (s: Section) => any = noop;
     isAgentOpen: boolean = false;
     onAgentToggle: () => any = noop;
     isAccountMenuOpen: boolean = false;
-    websiteMenu = new ContextMenuStore();
     isSettingsModalOpen: boolean = false;
     settingsTab: SettingsTab = "appearance";
     teamSettingsId: string | null = null;   // Team settings dialog (replaces the Settings dialog while open)
@@ -93,7 +80,9 @@ export class ActivityBarStore {
         return !!appStore.agent.team;
     }
 
-    setSection(section: Section) {
+    // A tap on a section. Not `setSection`: that name would also run when the `section` prop comes in, and
+    // report a change the page made itself back to it, which closes the agent pane just opened on a phone.
+    pickSection(section: Section) {
         this.section = section;
         this.onSectionChange(section);
     }
@@ -132,20 +121,13 @@ export class ActivityBarStore {
         this.isAccountMenuOpen = false;
     }
 
-    // Empty where there is no website service: nothing of it is shown then.
-    get websiteSections(): { anchor: string; title: string }[] {
-        if (!(window as any).config?.website_enabled) return [];
-        return WEBSITE_SECTIONS.map(s => ({ anchor: s.anchor, title: t(s.title) }));
+    // An installed app has no button: the website would lead out of it.
+    get showWebsiteButton(): boolean {
+        return !!(window as any).config?.website_enabled && !appStore.settings.isStandalone;
     }
 
-    openWebsiteMenu(x: number, y: number) {
-        const options = this.websiteSections.map(s => ({ value: s.anchor, title: s.title }));
-        this.websiteMenu.show(x, y, options, anchor => this.openWebsiteSection(anchor));
-    }
-
-    openWebsiteSection(anchor: string) {
-        this.isAccountMenuOpen = false;
-        window.location.assign(`/about#${anchor}`);
+    openWebsite() {
+        window.open("/about", "_blank", "noopener");
     }
 
     closeProject() {
@@ -236,20 +218,8 @@ export class ActivityBarStore {
         return appStore.settings.editorStickyScroll;
     }
 
-    get currentEditorHideGuidesAtHighSpeed(): boolean {
-        return appStore.settings.editorHideGuidesAtHighSpeed;
-    }
-
-    get currentEditorGuidesHideSpeed(): number {
-        return appStore.settings.editorGuidesHideSpeed;
-    }
-
     get currentTouchInertia() {
         return appStore.settings.touchInertia;
-    }
-
-    get currentTouchAxisLock() {
-        return appStore.settings.touchAxisLock;
     }
 
     get languages(): Language[] {
@@ -280,19 +250,7 @@ export class ActivityBarStore {
         appStore.settings.testSettings({ editor_sticky_scroll: on });
     }
 
-    previewEditorHideGuidesAtHighSpeed(on: boolean) {
-        appStore.settings.testSettings({ editor_hide_guides_at_high_speed: on });
-    }
-
-    previewEditorGuidesHideSpeed(v: number) {
-        if (Number.isFinite(v)) appStore.settings.testSettings({ editor_guides_hide_speed: v });
-    }
-
     previewTouchInertia(partial: { touch_inertia_friction?: number; touch_inertia_stop_speed?: number; touch_inertia_window_ms?: number }) {
-        if (Object.values(partial).every(v => Number.isFinite(v))) appStore.settings.testSettings(partial);
-    }
-
-    previewTouchAxisLock(partial: { touch_axis_lock_px?: number; touch_axis_lock_ratio?: number; touch_axis_escape_px?: number }) {
         if (Object.values(partial).every(v => Number.isFinite(v))) appStore.settings.testSettings(partial);
     }
 
@@ -313,14 +271,6 @@ export class ActivityBarStore {
             touch_inertia_friction: INERTIA_DEFAULTS.friction,
             touch_inertia_stop_speed: INERTIA_DEFAULTS.stopSpeed,
             touch_inertia_window_ms: INERTIA_DEFAULTS.windowMs,
-        });
-    }
-
-    resetTouchAxisLock() {
-        appStore.settings.testSettings({
-            touch_axis_lock_px: AXIS_LOCK_DEFAULTS.lockPx,
-            touch_axis_lock_ratio: AXIS_LOCK_DEFAULTS.ratio,
-            touch_axis_escape_px: AXIS_LOCK_DEFAULTS.escapePx,
         });
     }
 

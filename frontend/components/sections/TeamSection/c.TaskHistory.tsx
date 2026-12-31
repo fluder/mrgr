@@ -8,6 +8,7 @@ import { AttachmentList } from "@/components/AgentPane/attachments";
 import type { AttachmentData } from "@/components/AgentPane/attachments/api";
 import { Pager, usePages } from "./c.Pager";
 import { isTaskStub, taskHistoryStore } from "./task_history_store";
+import { taskTextsStore } from "./task_texts_store";
 import { OlderHistory } from "./c.OlderHistory";
 import type { ProjectTeamStore } from "@/app_store/agent";
 
@@ -21,9 +22,12 @@ export const timeOf = (iso: string) => {
 
 // A task without a description field uses its first comment as the description (by convention: what the user
 // asked); the rest is its history.
-// A stub has that comment apart, and its loaded history comes without it.
+// A stub has that comment apart (and may have its texts apart too), and its loaded history comes without it.
 export function splitHistory(task: TeamTaskData, history: TaskEntryData[]): { description: TaskEntryData | null; entries: TaskEntryData[] } {
-    if (isTaskStub(task)) return { description: task.description ? null : task.description_comment, entries: history };
+    if (isTaskStub(task)) {
+        const texts = taskTextsStore.get(task);
+        return { description: texts.description ? null : texts.description_comment ?? null, entries: history };
+    }
     if (task.description) return { description: null, entries: history };
     const i = history.findIndex(h => h.event === "comment");
     if (i < 0) return { description: null, entries: history };

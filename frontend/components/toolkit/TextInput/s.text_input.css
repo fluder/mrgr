@@ -76,11 +76,11 @@
     display: none;
 }
 
-/* Multiline textarea variant */
+/* Multiline textarea variant. A block, so the caret follows the text: as a flex item it stood beside the whole
+   text before it, at the end of the first line. */
 .text_input__cursor_overlay--multiline {
+    display: block;
     white-space: pre-wrap;
     overflow-x: hidden;
     overflow-y: hidden;
-    align-items: flex-start;
-    flex-wrap: wrap;
 }

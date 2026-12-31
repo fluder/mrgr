@@ -7,6 +7,7 @@ import type { LanguageServerStore } from "@/app_store/agent/LanguageServer.gener
 import type { LanguageServerInfoStore } from "@/app_store/agent/LanguageServerInfo.generated";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { t } from "@/i18n";
+import { Icon } from "@/components/toolkit/Icon";
 
 function formatBytes(n: number): string {
     if (n < 1024) return `${n} B`;
@@ -42,7 +43,7 @@ const IgnoredCodes = observer(function IgnoredCodes(props: { server: LanguageSer
                 {codes.map(c => (
                     <span key={c} className="activity_bar__lsp_ignored_chip">
                         {c}
-                        <Clickable onClick={() => props.onChange(codes.filter(x => x !== c))}><button>×</button></Clickable>
+                        <Clickable onClick={() => props.onChange(codes.filter(x => x !== c))}><button aria-label="Remove"><Icon name="x" line /></button></Clickable>
                     </span>
                 ))}
             </div>

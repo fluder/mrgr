@@ -93,8 +93,8 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
 
     const sendKey = (keysym: number, pressed: boolean) => { void store.session?.key(keysym, pressed); };
 
-    // On-screen keyboard (touch devices only). The remote page does not report focus of an editable
-    // element, so the user opens it with the keyboard button; keys go over the normal key path.
+    // On-screen keyboard (touch devices only): follows the focus of a text field on the remote page, opens on a
+    // tap on one, and has its own button; keys go over the normal key path.
     const isTouch = isTouchDevice();
     const [vkbVisible, setVkbVisible] = useState(false);
     const vkbSpacerRef = useRef<HTMLDivElement>(null);
@@ -110,10 +110,23 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
         if (vkbSpacerRef.current) vkbSpacerRef.current.style.height = `${height}px`;
         setVkbHeight(height);
     };
+    // Number of the latest reason to drop a hit test answer that is still on its way.
+    const tapRef = useRef(0);
+    const setVkbByHand = (next: React.SetStateAction<boolean>) => { tapRef.current++; setVkbVisible(next); };
+    useEffect(() => { tapRef.current++; }, [store.isOpen, store.browserSessionId]);
     useEffect(() => { if (!store.isOpen) setVkbVisible(false); }, [store.isOpen]);
     // The remote page reports whether an editable element is focused: show/hide with it.
     const focusEditable = store.session?.focus_editable ?? false;
     useEffect(() => { if (isTouch) setVkbVisible(focusEditable); }, [focusEditable, isTouch]);
+    // A field that kept the focus reports nothing when tapped again, so the tap itself is asked about.
+    const onShortTap = (x: number, y: number) => {
+        if (!isTouch) return;
+        const tap = ++tapRef.current;
+        store.session?.hit_test(x, y).then(
+            (hit) => { if (tap === tapRef.current && hit.is_text_field) setVkbVisible(true); },
+            () => {},   // the keyboard stays as it is
+        );
+    };
 
     // DevTools resize drag
     const devtoolsResizeRef = useRef<{ startY: number; startH: number } | null>(null);
@@ -297,7 +310,7 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
                         className={"proxy_modal__btn" + (vkbVisible ? " active" : "")}
                         title="Keyboard"
                         data-testid="browser-vkb-toggle"
-                        onClick={() => setVkbVisible(v => !v)}
+                        onClick={() => setVkbByHand(v => !v)}
                     ><Icon name="keyboard" /></button>
                 )}
                 <button
@@ -316,6 +329,7 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
                     cursor={store.cssCurrentCursor}
                     controls={contentControls}
                     onLongPress={onLongPress}
+                    onShortTap={onShortTap}
                 />
                 <EditMenu session={store.session} point={menuPoint} onClose={closeMenu} bottomLimit={menuBottomLimit} layoutKey={vkbHeight} />
                 {devtoolsPanel}
@@ -327,7 +341,7 @@ export const BrowserStreamModal = container((props: BrowserStreamModalProps & {
                     disableAutoClose
                     onKey={handleVkbKey}
                     onHeightChange={handleVkbHeight}
-                    onVisibilityChange={setVkbVisible}
+                    onVisibilityChange={setVkbByHand}
                 />
             )}
         </div>

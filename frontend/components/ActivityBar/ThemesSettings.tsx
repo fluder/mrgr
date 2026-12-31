@@ -9,6 +9,7 @@ import { t } from "@/i18n";
 import { ActivityBarStore } from "./store";
 import { ThemeEditor } from "./ThemeEditor";
 import "./s.themes.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Settings > Appearance > Theme: built-in themes (read-only, can be duplicated) and own themes.
 export const ThemesSettings = observer(function ThemesSettings(props: { store: ActivityBarStore }) {
@@ -31,7 +32,7 @@ export const ThemesSettings = observer(function ThemesSettings(props: { store: A
                                 <span className="activity_bar__theme_swatch_accent" style={{ backgroundColor: theme.accent }} />
                             </span>
                             <span className="activity_bar__theme_name">{theme.name}</span>
-                            {store.currentTheme === theme.id && <span className="activity_bar__theme_check">✓</span>}
+                            {store.currentTheme === theme.id && <span className="activity_bar__theme_check"><Icon name="check" line /></span>}
                         </button>
                     </Clickable>
                     {store.canAddTheme && (
@@ -53,7 +54,7 @@ export const ThemesSettings = observer(function ThemesSettings(props: { store: A
                                     <span className="activity_bar__theme_swatch_accent" style={{ backgroundColor: themeColor(theme, "accent") }} />
                                 </span>
                                 <span className="activity_bar__theme_name">{theme.name || t("themes_unnamed")}</span>
-                                {store.currentTheme === theme.id && <span className="activity_bar__theme_check">✓</span>}
+                                {store.currentTheme === theme.id && <span className="activity_bar__theme_check"><Icon name="check" line /></span>}
                             </button>
                         </Clickable>
                         <Clickable onClick={() => store.editTheme(theme.id)}>

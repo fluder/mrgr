@@ -1198,3 +1198,15 @@
 .reaction_chip:disabled {
     cursor: default;
 }
+
+/* The first-task hint: a row of the chat without a header line, framed. */
+.member_view__first_task > .agent_pane__item_label {
+    display: none;
+}
+
+.member_view__first_task > .member_view__first_task_box {
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--color-accent);
+    border-radius: 0.25rem;
+    background: var(--color-bg-3);
+}

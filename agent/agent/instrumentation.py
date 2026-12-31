@@ -59,6 +59,15 @@ EXCLUDE = [
     "agent.app.team.project_team._is_member",
     "agent.app.team.telegram.is_human",
 
+    # Run for every task of the session state a page gets when it connects: volume, the span of the send covers them.
+    "agent.app.team.tasks._atts_dump",
+    "agent.app.team.tasks._description_comment_index",
+    "agent.app.team.tasks._leave_out_texts",
+    "agent.app.team.tasks._task_summary",
+    "agent.app.team.tasks._texts_rev",
+    "agent.app.team.tasks.project_task_stub",
+    "agent.app.team.tasks.task_stub",
+
     # Trivial lookups/appends called on their own from untraced loops: would be 1-span roots.
     "agent.app.agent.agent_session.AgentSession._apply_options",
     "agent.app.harness.harness_catalog.HarnessCatalog._launch_env",

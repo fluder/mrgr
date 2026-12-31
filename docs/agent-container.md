@@ -253,3 +253,11 @@ If the driver of the selected one is not `docker`, go back to the default builde
 unset BUILDX_BUILDER
 docker buildx use default
 ```
+
+## Third-party software built from source
+
+These programs in the image are built from their unchanged source. The build steps are in [`agent/Dockerfile`](../agent/Dockerfile).
+
+- **ffmpeg 8.1.4** (`ffmpeg`, `ffprobe`), licensed under the GPL, version 2 or later. Source: [ffmpeg-8.1.4.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz). The licence texts are in the image in `/usr/share/doc/ffmpeg`. It uses x264 (GPL, version 2 or later) from the unchanged Debian package `libx264-164`; its source is at [Debian](https://packages.debian.org/source/bookworm/x264).
+- **git 2.47.3**. Source: [v2.47.3.tar.gz](https://github.com/git/git/archive/refs/tags/v2.47.3.tar.gz).
+- **nsjail 3.4**. Source: [google/nsjail, tag 3.4](https://github.com/google/nsjail/tree/3.4).

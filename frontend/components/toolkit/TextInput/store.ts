@@ -125,13 +125,15 @@ export class TextInputStore {
         this.updateValue(newValue);
     }
 
-    handleVkbKey(key: string) {
+    // Returns true when the key made a new line.
+    handleVkbKey(key: string): boolean | void {
         this.menuX = null;
         if (key === "Enter") {
             if (this.onEnter && (!this.isTextArea || this.submitOnEnter)) {
                 this.onEnter(this.value);
             } else if (this.isTextArea) {
                 this.insertText("\n");
+                return true;
             }
             return;
         }

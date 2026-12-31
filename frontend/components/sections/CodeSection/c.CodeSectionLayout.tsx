@@ -1,5 +1,6 @@
 import React from "react";
 import { CollapseAllButton } from "@/components/toolkit/CollapseAllButton";
+import { Icon } from "@/components/toolkit/Icon";
 import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { Split, SplitPane } from "@/components/toolkit/Split";
@@ -28,7 +29,7 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
                 <button
                     className={"code_section__edit_toggle" + (activeEditMode ? " code_section__edit_toggle--active" : "")}
                     title={activeEditMode ? t("code_edit_mode_off") : t("code_edit_mode_on")}
-                >✎</button>
+                ><Icon name="edit" line /></button>
             </Clickable>
         );
 
@@ -50,7 +51,7 @@ export const CodeSectionLayout = observer(({ store, leftPane, rightPane, overlay
                         }
                     });
                 }}
-            >⋯</button>
+            ><Icon name="more" line /></button>
         );
 
         const editorControls = (

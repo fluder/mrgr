@@ -91,7 +91,7 @@ const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
             {/* The whole header collapses the panel; the arrow is its visual cue, the action buttons stop the click. */}
             <Clickable onClick={() => store.toggleTeamList()}>
                 <div className="team_sidebar__header" data-testid="team-sidebar-header">
-                    <button className="team_sidebar__collapse" title={t("team_collapse")}>◀</button>
+                    <button className="team_sidebar__collapse" title={t("team_collapse")}><Icon name="chevron-left" line /></button>
                     <span className="team_sidebar__title">{store.hasTeam ? team!.team_name || t("team_title") : t("team_title")}</span>
                     {store.hasTeam && (
                         <Clickable stopPropagation onClick={() => store.setUsageOpen(true)}>
@@ -116,7 +116,7 @@ const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
             {!store.hasTeam ? (
                 <div className="team_sidebar__empty">
                     <div className="team_sidebar__empty_text">{t("team_no_team")}</div>
-                    <Clickable onClick={() => store.setTeamDialogOpen(true)}>
+                    <Clickable onClick={() => store.setUpTeam()}>
                         <button className="team_sidebar__setup_btn" data-testid="team-setup-btn">{t("team_setup")}</button>
                     </Clickable>
                 </div>
@@ -153,9 +153,9 @@ const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
                                     )}
                                     {m.unread > 0 && <span className="team_sidebar__badge" title={t("team_unread")}>{m.unread}</span>}
                                     {paused > 0 && (
-                                        <span className="team_sidebar__paused" title={t("team_paused_hint")} data-testid={`team-paused-${m.name}`}>⏸ {paused}</span>
+                                        <span className="team_sidebar__paused" title={t("team_paused_hint")} data-testid={`team-paused-${m.name}`}><Icon name="pause" /> {paused}</span>
                                     )}
-                                    {m.inbox > 0 && <span className="team_sidebar__inbox" title={t("team_inbox")}>✉ {m.inbox}</span>}
+                                    {m.inbox > 0 && <span className="team_sidebar__inbox" title={t("team_inbox")}><Icon name="mail" /> {m.inbox}</span>}
                                 </button>
                             </Clickable>
                             {queue.length > 0 && (
@@ -166,11 +166,11 @@ const TeamList = observer(function TeamList(props: { store: AgentPaneStore }) {
                                         return (
                                         <Clickable key={i.id} onClick={() => store.openDoerItem(m.member_id, i.id)}>
                                         <button className={`team_sidebar__queue_item team_sidebar__queue_item--${i.state}${store.activeMemberId === m.member_id && store.memberDoerItem(m.member_id)?.id === i.id && store.memberView(m.member_id) === "doer" ? " team_sidebar__queue_item--picked" : ""}`} title={text} data-testid={`team-queue-item-${i.id}`}>
-                                            <span className="team_sidebar__queue_mark">{i.state === "running" ? "▶" : i.state === "held" ? (i.blocked ? "?" : "⏸") : "·"}</span>
+                                            <span className="team_sidebar__queue_mark">{i.state === "running" ? <Icon name="play" /> : i.state === "held" ? (i.blocked ? "?" : <Icon name="pause" />) : "·"}</span>
                                             <span className="team_sidebar__queue_task">#{i.task}</span>
                                             {i.priority !== 0 && <span className="team_sidebar__queue_flag" title={t("team_item_priority").replace("{n}", String(i.priority))}>p{i.priority}</span>}
                                             {i.jump && <span className="team_sidebar__queue_flag team_sidebar__queue_flag--next">{t("team_item_next")}</span>}
-                                            {i.interrupted_at && i.state === "queued" && <span className="team_sidebar__queue_flag">↺</span>}
+                                            {i.interrupted_at && i.state === "queued" && <span className="team_sidebar__queue_flag"><Icon name="reset" /></span>}
                                             <span className="team_sidebar__queue_text">{text}</span>
                                         </button>
                                         </Clickable>

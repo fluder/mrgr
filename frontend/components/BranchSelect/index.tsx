@@ -10,6 +10,8 @@ import { TextInput } from "@/components/toolkit/TextInput";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
+import { ConfigureVaultModal } from "@/components/ConfigureVaultModal";
+import { Icon } from "@/components/toolkit/Icon";
 import { t } from "@/i18n";
 import { BranchSelectStore } from "./store";
 import "./s.branch_select.css";
@@ -73,22 +75,22 @@ export const BranchSelect = container((props: {
 
     return (
         <div className="branch_select">
-            <span className="branch_select__icon">⎇</span>
+            <span className="branch_select__icon"><Icon name="branch" line /></span>
 
             <div ref={triggerWrapRef} className="branch_select__trigger_wrap">
                 <div className={"branch_select__trigger" + (store.isLoadingChanges ? " branch_select__trigger--disabled" : "")} onClick={handleTriggerClick}>
                     <span className="branch_select__trigger_label">{displayLabel}</span>
                     {!store.vaultSelected && store.ahead > 0 && (
                         <span className="branch_select__divergence" title={t("review_commits_ahead")}>
-                            ↑{store.ahead}
+                            <Icon name="arrow-up" line />{store.ahead}
                         </span>
                     )}
                     {!store.vaultSelected && store.behind > 0 && (
                         <span className="branch_select__divergence" title={t("review_commits_behind")}>
-                            ↓{store.behind}
+                            <Icon name="arrow-down" line />{store.behind}
                         </span>
                     )}
-                    <span className="branch_select__trigger_arrow">▾</span>
+                    <span className="branch_select__trigger_arrow"><Icon name="chevron-down" line /></span>
                 </div>
 
                 {store.isDropdownOpen && (
@@ -172,7 +174,14 @@ export const BranchSelect = container((props: {
                 )}
             </div>
 
-            {store.isBusy ? (
+            {store.vaultSelected ? (
+                <button
+                    className="branch_select__actions_btn"
+                    title={t("vault_configure_modal_title")}
+                    aria-label={t("vault_configure_modal_title")}
+                    onClick={store.openVaultSettings}
+                ><Icon name="gear" /></button>
+            ) : store.isBusy ? (
                 <span className="branch_select__actions_btn branch_select__actions_btn--busy">
                     <span className="branch_select__actions_spinner" />
                 </span>
@@ -182,9 +191,18 @@ export const BranchSelect = container((props: {
                     className="branch_select__actions_btn"
                     title={t("review_actions_btn")}
                     onClick={handleActionsClick}
-                >⋯</button>
+                ><Icon name="more" line /></button>
             )}
             <ContextMenu store={store.actionsMenuStore} options={store.actionsMenuStore.options ?? []} />
+
+            {store.vaultSettingsOpen && store.project && (
+                <ConfigureVaultModal
+                    project={store.project}
+                    activeId={store.vaultSettingsId}
+                    onActiveIdChange={store.selectVaultSettings}
+                    onClose={store.closeVaultSettings}
+                />
+            )}
 
             {store.resetDialogOpen && (
                 <ConfirmDialog focusStart="cancel"

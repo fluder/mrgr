@@ -72,6 +72,22 @@ export function useEditorSetup(
                 // shadow diffContents and prevent future diff reloads from being visible.
                 if (store.diffModifiedEditable && !event.isFlush) store.onChange?.(diffEditor.getModifiedEditor().getValue());
             });
+            // Touch: the inline diff puts the old numbers right against the new ones, so keep one
+            // blank character before the new ones. Checked again after a configuration change, because
+            // the diff editor writes its own options back over the modified editor.
+            if (isTouchDevice()) {
+                const modified = diffEditor.getModifiedEditor();
+                const spaceLineNumbers = () => {
+                    const chars = Math.max(3, String(modified.getModel()?.getLineCount() ?? 0).length + 1);
+                    if (modified.getOption(monaco.editor.EditorOption.lineNumbersMinChars) !== chars) {
+                        modified.updateOptions({ lineNumbersMinChars: chars });
+                    }
+                };
+                spaceLineNumbers();
+                modified.onDidChangeModel(spaceLineNumbers);
+                modified.onDidChangeModelContent(spaceLineNumbers);
+                modified.onDidChangeConfiguration(spaceLineNumbers);
+            }
             editor = diffEditor;
         } else {
             const stdModel = monaco.editor.createModel(store.value, store.language, nextModelUri());

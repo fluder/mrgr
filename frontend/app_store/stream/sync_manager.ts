@@ -1,6 +1,7 @@
 import sleep from "sleep-promise";
 import { EntityRepository } from "./entity_repository";
 import { performApiRequest } from "@/utils/api";
+import { ignoreCancel } from "@/utils/flow";
 import { Entity } from "./entity";
 
 
@@ -113,7 +114,7 @@ export class SyncManager {
 
     start() {
         if (this._syncPromise == null) {
-            this._syncPromise = this._sync();
+            this._syncPromise = ignoreCancel(this._sync());
         }
     }
 

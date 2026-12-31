@@ -1,6 +1,7 @@
 import { MutableRefObject, useEffect } from 'react';
 import * as monaco from 'monaco-editor';
 import { MonacoEditorStore } from '../store';
+import { isOnEditorWidget } from '../widgets';
 
 // Rightmost pixel band for vertical scroll zone.
 // Diff: scrollbar (8px) + overview ruler (30px) = 38px. Standard: scrollbar (16px).
@@ -61,7 +62,7 @@ export function useScrollbarDrag(
         };
 
         const onDown = (e: PointerEvent) => {
-            if (e.pointerType !== 'touch' || capturedId !== null) return;
+            if (e.pointerType !== 'touch' || capturedId !== null || isOnEditorWidget(e.target)) return;
             const rect = container.getBoundingClientRect();
             const inV = e.clientX >= rect.right - vZone;
             const inH = e.clientY >= rect.bottom - hZone;

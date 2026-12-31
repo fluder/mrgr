@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import type { ChatHistory } from "../history";
 import type { ChatSearchStore } from "./store";
 import "./s.chat_search.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 // The button in the row under a chat; none for a view without a chat.
 export const ChatSearchButton = observer(function ChatSearchButton(props: { history: ChatHistory<any> | null }) {
@@ -35,7 +36,7 @@ const status = (search: ChatSearchStore) => {
     }
 };
 
-function Step(props: { label: string; disabled?: boolean; onClick: () => void; testId: string; children: string }) {
+function Step(props: { label: string; disabled?: boolean; onClick: () => void; testId: string; children: React.ReactNode }) {
     return (
         <Clickable onClick={props.onClick}>
             <button className="chat_search__btn" title={props.label} aria-label={props.label} disabled={props.disabled} data-testid={props.testId}>{props.children}</button>
@@ -97,9 +98,9 @@ const ChatSearchBar = observer(function ChatSearchBar(props: { search: ChatSearc
             <TextInput className="chat_search__input" testId="chat-search-input" placeholder={t("chat_search_placeholder")}
                        value={search.text} onChange={v => search.setText(v)} submitOnEnter onEnter={() => search.older()} keyboardRequest={keyboard} />
             <span className="chat_search__count" role="status" data-testid="chat-search-count">{status(search)}</span>
-            <Step label={t("chat_search_older")} testId="chat-search-older" disabled={none} onClick={() => search.older()}>↑</Step>
-            <Step label={t("chat_search_newer")} testId="chat-search-newer" disabled={none} onClick={() => search.newer()}>↓</Step>
-            <Step label={t("chat_search_close")} testId="chat-search-close" onClick={() => search.close()}>×</Step>
+            <Step label={t("chat_search_older")} testId="chat-search-older" disabled={none} onClick={() => search.older()}><Icon name="arrow-up" line /></Step>
+            <Step label={t("chat_search_newer")} testId="chat-search-newer" disabled={none} onClick={() => search.newer()}><Icon name="arrow-down" line /></Step>
+            <Step label={t("chat_search_close")} testId="chat-search-close" onClick={() => search.close()}><Icon name="x" line /></Step>
         </div>
     );
 });

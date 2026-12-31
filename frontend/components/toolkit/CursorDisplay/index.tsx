@@ -245,7 +245,9 @@ export const CursorDisplay = (props: {
         // Resolve a tapped point to a caret position. While a selection is active
         // the before/caret/after structure doesn't hold, so use caret-from-point.
         const resolvePos = (x: number, y: number): number => {
-            const { value, cursorPos, selStart, selEnd, lines } = propsRef.current;
+            const { value, cursorPos, selStart, selEnd, lines, oneLine } = propsRef.current;
+            // Below the last line of a multi-line text there is no character to hit: the end of the text.
+            if (!oneLine && (lines ?? 1) > 1 && y > Math.max(...Array.from(el.children, c => c.getBoundingClientRect().bottom))) return value.length;
             const selS = selStart ?? cursorPos;
             const selE = selEnd ?? cursorPos;
             if (selS < selE) {

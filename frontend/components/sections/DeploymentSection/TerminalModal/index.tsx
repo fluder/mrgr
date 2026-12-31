@@ -12,6 +12,7 @@ import type { TerminalSessionStore } from "@/app_store/agent/TerminalSession.gen
 import { createOutputHistory, decodeOutput, SCROLLBACK } from "./history";
 import "@xterm/xterm/css/xterm.css";
 import "./s.terminal_modal.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 const IS_TOUCH = isTouchDevice();
 
@@ -406,19 +407,19 @@ export const TerminalModal = observer(function TerminalModal({ sessionId, isNew,
                         className="terminal_modal__btn terminal_modal__btn--label"
                         title="Send Tab"
                         onClick={sendTab}
-                    >⇥</button>
+                    ><Icon name="tab" line /></button>
                     <button
                         className="terminal_modal__btn terminal_modal__btn--label"
                         title="Arrow Up"
                         onClick={sendArrowUp}
-                    >↑</button>
+                    ><Icon name="arrow-up" line /></button>
                     <button
                         className="terminal_modal__btn terminal_modal__btn--label"
                         title="Arrow Down"
                         onClick={sendArrowDown}
-                    >↓</button>
+                    ><Icon name="arrow-down" line /></button>
                     {embedded && (
-                        <button className="terminal_modal__btn terminal_modal__btn--label" title="Close" onClick={onClose}>✕</button>
+                        <button className="terminal_modal__btn terminal_modal__btn--label" title="Close" onClick={onClose}><Icon name="x" line /></button>
                     )}
                 </div>
                 <div ref={contentRef} className="terminal_modal__content">

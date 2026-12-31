@@ -6,17 +6,18 @@ import { SelectInput } from "@/components/toolkit/SelectInput";
 import { TextInput } from "@/components/toolkit/TextInput";
 import { KB_FILE_ACCEPT, readKbFile } from "@/utils/kb_file";
 import { t } from "@/i18n";
-import type { TeamSettingsStore } from "./store";
+import { appStore } from "@/app_store";
 
 // Starting knowledge besides the ids of the built-in files.
 const OWN = ":own", NOTHING = ":nothing";
 
 const errorText = (e: any) => e?.message ?? String(e);
 
-// A new member with its starting knowledge. The first member of a team is prefilled as the lead; all of it can be changed.
-export const AddMemberDialog = observer(function AddMemberDialog(props: { store: TeamSettingsStore; onClose: () => void }) {
-    const { store } = props;
-    const [first] = React.useState(() => store.team!.members.length === 0);
+// A new member with its starting knowledge: Team settings and the setup wizard, which each say what adding does. The first member of a team is prefilled as the lead; all of it can be changed.
+export const AddMemberDialog = observer(function AddMemberDialog(props: {
+    first: boolean; onAdd: (name: string, role: string, kb: string) => unknown; onClose: () => void;
+}) {
+    const [first] = React.useState(() => props.first);
     const [name, setName] = React.useState(() => first ? "Lead" : t("teams_new_member_name"));
     const [role, setRole] = React.useState(first ? "lead" : "");
     const [files, setFiles] = React.useState<{ id: string; name: string }[] | null>(null);
@@ -28,7 +29,7 @@ export const AddMemberDialog = observer(function AddMemberDialog(props: { store:
 
     React.useEffect(() => {
         let live = true;
-        store.catalog!.kb_files().then(
+        appStore.agent.session.teams!.kb_files().then(
             (l: { id: string; name: string }[]) => { if (live) setFiles(l); },
             (e: any) => { if (live) { setFiles([]); setError(errorText(e)); } });
         return () => { live = false; };
@@ -42,9 +43,9 @@ export const AddMemberDialog = observer(function AddMemberDialog(props: { store:
         if (!ready) return;
         setBusy(true); setError(null);
         try {
-            const catalog = store.catalog!;
+            const catalog = appStore.agent.session.teams!;
             const kb = source === NOTHING ? "" : source === OWN ? await readKbFile(own!) : await catalog.kb_file(source);
-            await catalog.add_member(store.teamId, name.trim(), role.trim(), kb);
+            await props.onAdd(name.trim(), role.trim(), kb);
             props.onClose();
         } catch (e) {
             setError(errorText(e));

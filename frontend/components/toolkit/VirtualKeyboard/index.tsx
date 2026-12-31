@@ -4,6 +4,12 @@ import { VirtualKeyboardStore } from "./store";
 import { CursorDisplay } from "@/components/toolkit/CursorDisplay";
 import { setKeyboardTop } from "./overlay";
 import "./s.virtual_keyboard.css";
+import { Icon } from "@/components/toolkit/Icon";
+import type { IconName } from "@/components/toolkit/Icon";
+
+function KeyLabel({ label }: { label: string | { icon: IconName } }) {
+    return <>{typeof label === "string" ? label : <Icon name={label.icon} line />}</>;
+}
 
 
 // Enter closes the keyboard before the browser dispatches the tap's click, which would then hit whatever was under
@@ -14,7 +20,7 @@ function cancelEnterClick(e: TouchEvent) {
 
 export const VirtualKeyboard = container((props: {
     store: VirtualKeyboardStore;
-    onKey?: (key: string) => void;
+    onKey?: (key: string) => boolean | void;
     onClose?: () => void;
     visible?: boolean;
     value?: string;
@@ -171,7 +177,7 @@ export const VirtualKeyboard = container((props: {
                             onPointerLeave={(e) => { (e.currentTarget as HTMLElement).classList.remove("vkb__key--pressed"); store.stopRepeat(); }}
                             onPointerCancel={(e) => { (e.currentTarget as HTMLElement).classList.remove("vkb__key--pressed"); store.stopRepeat(); }}
                         >
-                            {store.getLabel(key)}
+                            <KeyLabel label={store.getLabel(key)} />
                         </button>
                     ))}
                 </div>

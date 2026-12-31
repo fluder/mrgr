@@ -3,6 +3,8 @@ import logging
 import os
 from typing import Any, Optional
 
+from pydantic import Field
+
 from common import ObservableRoot
 from agent.shared.interfaces.project_container import IProjectContainer
 from agent.infra.engines.sandbox import get_local_sandbox_engine
@@ -36,6 +38,9 @@ class Session(ObservableRoot):
     # Opt-in of this browser session: project snapshots and live task changes send task stubs
     # (no history) with summary fields; history comes page by page from ProjectTeam.task_history().
     task_history_lazy: bool = False
+    # Opt-in on top of it: closed tasks come without their long texts, open ones without the versions of their
+    # description (ProjectTeam.task_texts() has them). Not in the state a page gets: only one that asked knows it.
+    task_texts_lazy: bool = Field(default=False, exclude=True)
     root_sandbox: Sandbox
     # Vault file browser of this UI session; routes to the selected project's vaults.
     vault_sandbox: Sandbox
@@ -68,6 +73,7 @@ class Session(ObservableRoot):
     @ui_exposed
     async def reconcile(self, data: dict[str, Any]) -> None:
         self.task_history_lazy = bool(data.get("task_history_lazy", False))
+        self.task_texts_lazy = bool(data.get("task_texts_lazy", False))
         project_data = data.get("project") or {}
         managed_repo_url = project_data.get("managed_repo_url")
         path = project_data.get("path")
@@ -84,6 +90,12 @@ class Session(ObservableRoot):
         """Opt this page session into lazy task histories (call before select_project; additive:
         an older agent has no such method and the page falls back to the embedded history)."""
         self.task_history_lazy = bool(enabled)
+
+    @ui_exposed
+    def set_task_texts_lazy(self, enabled: bool = True) -> None:
+        """Opt this page session into lazy task texts, beside set_task_history_lazy() and like it: call it before
+        select_project; an older agent has no such method and the page gets the texts with the tasks."""
+        self.task_texts_lazy = bool(enabled)
 
     def _dump_field(self, field: str, value: Any) -> Any:
         # Open-time /project replace op: for a lazy page skip task histories in the dump itself

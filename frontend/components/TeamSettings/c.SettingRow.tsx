@@ -2,6 +2,7 @@ import React from "react";
 import { t } from "@/i18n";
 import type { SettingDecl } from "./declaration";
 import { TextInput } from "@/components/toolkit/TextInput";
+import { Icon } from "@/components/toolkit/Icon";
 
 // One setting row: name + description, value, unit. A changed value is marked and has a reset button;
 // in a member's view `note` says which team value an override replaces. `error` is the backend's message for the row.
@@ -31,7 +32,7 @@ export function SettingRow(props: {
             <span className="teams_settings__hint">{decl.unit}</span>
             {props.onReset ? (
                 <button className="team_settings__reset" title={props.resetTitle ?? t("ts_reset")} data-testid={props.testId && `reset-${props.testId}`}
-                        onClick={() => { setTyped(null); props.onReset!(); }}>↺</button>
+                        onClick={() => { setTyped(null); props.onReset!(); }}><Icon name="reset" line /></button>
             ) : <span />}
         </div>
     );

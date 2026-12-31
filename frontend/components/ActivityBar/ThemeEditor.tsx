@@ -6,6 +6,7 @@ import { BUILTIN_THEME_COLORS, CustomTheme, MAX_THEME_NAME, TOKEN_GROUPS, isHexC
 import { t } from "@/i18n";
 import { ActivityBarStore } from "./store";
 import { hexToHsl, hslToHex } from "./color";
+import { Icon } from "@/components/toolkit/Icon";
 
 // One token: swatch (opens H/S/L sliders, so no native colour input and no system keyboard), hex field, reset.
 const ColorRow = observer(function ColorRow(props: { store: ActivityBarStore; theme: CustomTheme; token: string }) {
@@ -65,7 +66,7 @@ export const ThemeEditor = observer(function ThemeEditor(props: { store: Activit
         <div className="theme_editor">
             <div className="theme_editor__head">
                 <Clickable onClick={() => store.editTheme(null)}>
-                    <button className="themes__btn">← {t("themes_back")}</button>
+                    <button className="themes__btn"><Icon name="arrow-left" line /> {t("themes_back")}</button>
                 </Clickable>
                 <span className="theme_editor__base">{t("themes_based_on")} {store.themes.find(th => th.id === theme.base)?.name ?? theme.base}</span>
             </div>

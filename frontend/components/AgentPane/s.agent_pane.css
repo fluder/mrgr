@@ -373,6 +373,12 @@
     flex-direction: column;
     gap: 0.1875rem;
     padding-top: 0.3125rem;
+}
+
+/* The side edges of the timeline's rows, also for the one-line notes that stand under or over the list */
+.agent_pane__item,
+.agent_pane__timeline_wrap > .agent_pane__thinking,
+.agent_pane__timeline_wrap > .member_view__status:not(.member_view__doer_result) {
     padding-left: 0.8125rem;
     padding-right: 0.8125rem;
 }

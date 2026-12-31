@@ -9,6 +9,7 @@ import { t } from "@/i18n";
 import { InlineConfirm, RowMenu } from "@/components/TeamSettings/c.RowMenu";
 import "./s.teams.css";
 import { TextInput } from "@/components/toolkit/TextInput";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Settings → Teams: pages with breadcrumbs (no accordions): teams › team › member › templates › template.
 type Level = "all" | "team" | "member";
@@ -75,7 +76,7 @@ const Breadcrumbs = observer(function Breadcrumbs(props: { stack: Page[]; goTo: 
         <div className="teams_settings__crumbs">
             {props.stack.map((p, i) => (
                 <React.Fragment key={i}>
-                    {i > 0 && <span className="teams_settings__crumb_sep">›</span>}
+                    {i > 0 && <span className="teams_settings__crumb_sep"><Icon name="chevron-right" line /></span>}
                     {i < props.stack.length - 1 ? (
                         <Clickable onClick={() => props.goTo(i)}>
                             <button className="teams_settings__crumb teams_settings__crumb--link">{crumbLabel(p)}</button>
@@ -95,7 +96,7 @@ function Row(props: { title: string; detail?: string; onClick: () => void; testI
             <button className="teams_settings__row" data-testid={props.testId}>
                 <span className="teams_settings__row_title">{props.title}</span>
                 {props.detail && <span className="teams_settings__row_detail">{props.detail}</span>}
-                <span className="teams_settings__row_chevron">›</span>
+                <span className="teams_settings__row_chevron"><Icon name="chevron-right" line /></span>
             </button>
         </Clickable>
     );
@@ -142,6 +143,17 @@ const TeamsPage = observer(function TeamsPage(props: { push: (p: Page) => void }
         setError(null);
         try { await fn(); } catch (e) { setError(errorText(e)); }
     };
+    // A removal the agent refused: its reason covers the team's row until closed.
+    const [refused, setRefused] = React.useState<{ id: string; reason: string } | null>(null);
+    const [removing, setRemoving] = React.useState(false);
+    const remove = async (id: string) => {
+        setAsked(null);
+        setRemoving(true);
+        try { await catalog()!.remove_team(id); } catch (e) { setRefused({ id, reason: errorText(e) }); }
+        setRemoving(false);
+    };
+    // Save must not close over an open question, nor before the answer to a removal is shown.
+    useUnsavedChanges(removing || teams.some(x => x.id === asked));
     const addTeam = () => run(async () => {
         const team = await catalog()!.create_team(freeTeamName(teams.map(x => x.name)));
         if (team?.id) appStore.state.requestTeamSettings(team.id);
@@ -152,18 +164,36 @@ const TeamsPage = observer(function TeamsPage(props: { push: (p: Page) => void }
                  onClick={() => props.push({ kind: "templates", level: "all" })} />
             <div className="teams_settings__list">
                 {teams.length === 0 && <div className="teams_settings__empty">{t("teams_empty")}</div>}
-                {teams.map(team => asked === team.id ? (
-                    <InlineConfirm key={team.id} name={team.name}
-                                   onConfirm={() => { setAsked(null); run(() => catalog()!.remove_team(team.id)); }} onCancel={() => setAsked(null)} />
-                ) : (
-                    <div key={team.id} className="team_settings__team_line">
-                        <Row title={team.name} testId={`team-row-${team.name}`}
-                             detail={membersLabel(team.members.length)
-                                 + (team.used_in.length ? " · " + t("teams_used_in").replace("{list}", team.used_in.join(", ")) : "")}
-                             onClick={() => appStore.state.requestTeamSettings(team.id)} />
-                        <RowMenu testId={`team-menu-${team.name}`} onDuplicate={() => run(() => catalog()!.copy_team(team.id))} onRemove={() => setAsked(team.id)} />
-                    </div>
-                ))}
+                {teams.map(team => {
+                    const asking = asked === team.id;
+                    const reason = refused?.id === team.id ? refused.reason : null;
+                    return (
+                        // The row keeps its place under the question / reason, so nothing below moves.
+                        <div key={team.id} className="teams_settings__team_slot">
+                            <div className={"team_settings__team_line" + (asking || reason ? " teams_settings__covered" : "")}>
+                                <Row title={team.name} testId={`team-row-${team.name}`}
+                                     detail={membersLabel(team.members.length)
+                                         + (team.used_in.length ? " · " + t("teams_used_in").replace("{list}", team.used_in.join(", ")) : "")}
+                                     onClick={() => appStore.state.requestTeamSettings(team.id)} />
+                                <RowMenu testId={`team-menu-${team.name}`} onDuplicate={() => run(() => catalog()!.copy_team(team.id))}
+                                         onRemove={() => { setRefused(null); setAsked(team.id); }} />
+                            </div>
+                            {asking && (
+                                <div className="teams_settings__over">
+                                    <InlineConfirm name={team.name} onConfirm={() => remove(team.id)} onCancel={() => setAsked(null)} />
+                                </div>
+                            )}
+                            {reason && !asking && (
+                                <div className="teams_settings__over">
+                                    <div className="team_settings__ask" data-testid="remove-refused" role="alert">
+                                        <span className="team_settings__ask_text">{reason}</span>
+                                        <Clickable onClick={() => setRefused(null)}><button className="team_settings__ask_btn">{t("md_link_ok")}</button></Clickable>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
             </div>
             {error && <div className="teams_settings__error">{error}</div>}
             <div className="teams_settings__actions">

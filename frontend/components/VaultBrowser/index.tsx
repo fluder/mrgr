@@ -1,12 +1,13 @@
-import React, { useState } from "react";
+import React from "react";
+import { runInAction } from "mobx";
 import { observer } from "mobx-react-lite";
 import { FileBrowser } from "@/components/FileBrowser";
-import { ConfigureVaultModal } from "@/components/ConfigureVaultModal";
+import { ViewBanner } from "@/components/ViewBanner";
 import { appStore } from "@/app_store";
 import { t } from "@/i18n";
 import "./s.vault_browser.css";
 
-/** The vault file tree with the "configure vault" banner and its modal. Shared by the Code and
+/** The vault file tree under the banner that leads back to the branch. Shared by the Code and
  *  Review sections; what a click or a context menu does is up to the section. */
 export const VaultBrowser = observer((props: {
     activePath: string | null;
@@ -16,12 +17,15 @@ export const VaultBrowser = observer((props: {
     contextMenuTarget?: string | null;
     collapseRef?: React.MutableRefObject<(() => void) | null>;
 }) => {
-    const [showModal, setShowModal] = useState(false);
-    const [activeId, setActiveId] = useState<string | null>(null);
-    const project = appStore.agent.session.project;
+    // The vault is left for the branch, never for an overlay it may have been opened from.
+    const backToBranch = () => runInAction(() => {
+        appStore.overlay.reset();
+        appStore.state.vaultMode = false;
+    });
 
     return (
         <div className="vault_browser">
+            <ViewBanner text={t("vault_banner")} onClick={backToBranch} />
             <div className="vault_browser__tree">
                 <FileBrowser
                     key="vault"
@@ -38,17 +42,6 @@ export const VaultBrowser = observer((props: {
                     collapseRef={props.collapseRef}
                 />
             </div>
-            <button className="vault_browser__configure" onClick={() => setShowModal(true)}>
-                {t("vault_configure_banner")}
-            </button>
-            {showModal && project && (
-                <ConfigureVaultModal
-                    project={project}
-                    activeId={activeId}
-                    onActiveIdChange={setActiveId}
-                    onClose={() => setShowModal(false)}
-                />
-            )}
         </div>
     );
 });

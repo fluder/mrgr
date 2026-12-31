@@ -1,4 +1,5 @@
 import type { ContextRefType } from "@/app_store/agent/ContextRefType.generated";
+import type { IconName } from "@/components/toolkit/Icon";
 
 // Everything the user can share with the agent as context. "file" travels as a path list;
 // the other kinds travel as refs and must exist in the generated backend type.
@@ -18,17 +19,17 @@ export function isShareableKind(kind: ContextKind): boolean {
 }
 
 interface KindInfo {
-    icon: string;
+    icon: IconName;
     // Tooltip text of a chip.
     title: (ref: { id: string; env?: string | null }) => string;
 }
 
 const KINDS: Record<ContextKind, KindInfo> = {
-    file: { icon: "@", title: ref => ref.id },
-    task: { icon: "#", title: ref => `task ${ref.id}` },
-    terminal: { icon: ">_", title: ref => `terminal ${ref.id}` },
-    browser: { icon: "◎", title: ref => `browser ${ref.id}` },
-    service: { icon: "⚙", title: ref => `service ${ref.id}${ref.env ? ` (${ref.env})` : ""}` },
+    file: { icon: "at", title: ref => ref.id },
+    task: { icon: "hash", title: ref => `task ${ref.id}` },
+    terminal: { icon: "terminal", title: ref => `terminal ${ref.id}` },
+    browser: { icon: "browser", title: ref => `browser ${ref.id}` },
+    service: { icon: "service", title: ref => `service ${ref.id}${ref.env ? ` (${ref.env})` : ""}` },
 };
 
 export const kindInfo = (kind: ContextKind): KindInfo => KINDS[kind];

@@ -16,8 +16,9 @@ export interface FollowAdapter {
 // this cap is mapped linearly, so there one scrolled px moves the component by more than one.
 const MAX_SPACER_PX = 15_000_000;
 
-/** Keeps a native scroller and a component in step, both ways. Returns the cleanup. */
-export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLElement, adapter: FollowAdapter): () => void {
+/** Keeps a native scroller and a component in step, both ways. Returns the cleanup.
+ *  `holdOnPinch`: two fingers belong to the component (zoom), the browser must not scroll with them. */
+export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLElement, adapter: FollowAdapter, holdOnPinch = false): () => void {
     // Component px per scroller px (1 unless the content is over the cap).
     let ratioX = 1, ratioY = 1;
     // The scroller position both sides agree on: its scroll event carries nothing new.
@@ -25,6 +26,8 @@ export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLE
     let moving = false;
     // The browser has scrolled since the last jump, so a run-out may still be going.
     let mayRunOut = false;
+    // Two fingers came down: the browser may not scroll until all are up.
+    let held = false;
 
     const resize = (): boolean => {
         const width = viewport.clientWidth, height = viewport.clientHeight;
@@ -50,10 +53,11 @@ export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLE
         if (Math.abs(viewport.scrollLeft - x) < 1 && Math.abs(viewport.scrollTop - y) < 1) return;
         // Taking the overflow away for a moment ends the browser's run-out, which would otherwise land past the target.
         // Only when there can be one: it costs a layout, too much for every step of a drag.
-        if (mayRunOut) viewport.style.overflow = 'hidden';
+        const halt = mayRunOut && !held;  // a held scroller has no run-out and must stay without overflow
+        if (halt) viewport.style.overflow = 'hidden';
         viewport.scrollLeft = x;
         viewport.scrollTop = y;
-        if (mayRunOut) {
+        if (halt) {
             void viewport.offsetHeight;
             viewport.style.overflow = '';
             mayRunOut = false;
@@ -64,7 +68,7 @@ export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLE
 
     const onScroll = () => {
         const x = viewport.scrollLeft, y = viewport.scrollTop;
-        if (x === lastX && y === lastY) return;
+        if (held || (x === lastX && y === lastY)) return;
         lastX = x;
         lastY = y;
         mayRunOut = true;
@@ -75,6 +79,27 @@ export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLE
             moving = false;
         }
     };
+
+    const fingers = (e: TouchEvent) => Array.from(e.touches).filter(t => viewport.contains(t.target as Node)).length;
+    // A scroll that a first finger has already started cannot be cancelled by a second one (touchmove is no
+    // longer cancelable, touch-action counts only at the start): taking the overflow away ends it at once.
+    const onTouchStart = (e: TouchEvent) => {
+        if (held || fingers(e) < 2) return;
+        held = true;
+        mayRunOut = false;
+        viewport.style.overflow = 'hidden';
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+        if (!held || fingers(e) > 0) return;
+        held = false;
+        viewport.style.overflow = '';
+        sync();
+    };
+    if (holdOnPinch) {
+        viewport.addEventListener('touchstart', onTouchStart, { passive: true });
+        viewport.addEventListener('touchend', onTouchEnd, { passive: true });
+        viewport.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    }
 
     viewport.addEventListener('scroll', onScroll, { passive: true });
     const unsubscribeMoved = adapter.onMoved(sync);
@@ -89,5 +114,9 @@ export function follow(viewport: HTMLElement, spacer: HTMLElement, sticky: HTMLE
         unsubscribeMoved();
         unsubscribeResized();
         viewport.removeEventListener('scroll', onScroll);
+        viewport.removeEventListener('touchstart', onTouchStart);
+        viewport.removeEventListener('touchend', onTouchEnd);
+        viewport.removeEventListener('touchcancel', onTouchEnd);
+        if (held) viewport.style.overflow = '';
     };
 }

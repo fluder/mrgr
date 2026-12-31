@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/toolkit/ConfirmDialog";
 import { t } from "@/i18n";
 import type { ProjectStore, VaultStore } from "@/app_store/agent";
 import "./s.configure_vault_modal.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 export const ConfigureVaultModal = observer(function ConfigureVaultModal(props: {
     project: ProjectStore;
@@ -66,7 +67,7 @@ export const ConfigureVaultModal = observer(function ConfigureVaultModal(props: 
     }, [attempt]);
 
     return (
-        <Dialog title={t("vault_configure_modal_title")} onClose={onClose}>
+        <Dialog onTop title={t("vault_configure_modal_title")} onClose={onClose}>
             <div className="configure_vault_modal__body">
                 {vaults.length === 0 ? (
                     <div className="configure_vault_modal__empty">
@@ -91,7 +92,7 @@ export const ConfigureVaultModal = observer(function ConfigureVaultModal(props: 
                                     <span
                                         className="configure_vault_modal__tab_close"
                                         onClick={e => { e.stopPropagation(); setVaultToRemove(vault); }}
-                                    >×</span>
+                                    ><Icon name="x" line /></span>
                                 </div>
                             ))}
                             <button

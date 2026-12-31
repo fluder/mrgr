@@ -8,7 +8,6 @@ import { SetupAgentModal } from "./SetupAgentModal";
 import { NotificationBell, NotificationSheet } from "./Notifications";
 import { Clickable } from "@/components/toolkit/Clickable";
 import { DismissBackdrop } from "@/components/toolkit/DismissBackdrop";
-import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { t } from "@/i18n";
 import { recorderStore } from "@/recorder/store";
 import { replayDebugStore } from "@/components/ReplayDebug/store";
@@ -25,16 +24,6 @@ export const ActivityBar = container((props: {
 }) => {
     const store = props.store;
     const account = store.account;
-    const websiteButton = React.useRef<HTMLButtonElement>(null);
-    const initials = account
-        ? account.full_name
-            .split(" ")
-            .map(w => w[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase()
-        : "?";
-
     // On mobile, Agent acts as a full-section tab — suppress Code/Review active state when agent is open
     const sectionActive = !store.isMobile || !store.isAgentOpen;
 
@@ -47,7 +36,7 @@ export const ActivityBar = container((props: {
         <aside className="activity_bar">
             {store.selectedProjectId && (
             <nav className="activity_bar__nav" onMouseDown={keepFocus}>
-                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("code")}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.pickSection("code")}>
                     <button
                         className={"activity_bar__item" + (sectionActive && store.section === "code" ? " active" : "")}
                         title={t("nav_code")}
@@ -55,7 +44,7 @@ export const ActivityBar = container((props: {
                         <span className="activity_bar__item_label">{t("nav_code")}</span>
                     </button>
                 </Clickable>
-                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("review")}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.pickSection("review")}>
                     <button
                         className={"activity_bar__item" + (sectionActive && store.section === "review" ? " active" : "")}
                         title={t("nav_review")}
@@ -63,7 +52,7 @@ export const ActivityBar = container((props: {
                         <span className="activity_bar__item_label">{t("nav_review")}</span>
                     </button>
                 </Clickable>
-                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("deploy")}>
+                <Clickable captureTouch={switchOnTouchDown} onClick={() => store.pickSection("deploy")}>
                     <button
                         className={"activity_bar__item" + (sectionActive && store.section === "deploy" ? " active" : "")}
                         title={t("nav_deploy")}
@@ -72,7 +61,7 @@ export const ActivityBar = container((props: {
                     </button>
                 </Clickable>
                 {store.hasTeam && (
-                    <Clickable captureTouch={switchOnTouchDown} onClick={() => store.setSection("team")}>
+                    <Clickable captureTouch={switchOnTouchDown} onClick={() => store.pickSection("team")}>
                         <button
                             className={"activity_bar__item" + (sectionActive && store.section === "team" ? " active" : "")}
                             title={t("nav_team")}
@@ -94,18 +83,9 @@ export const ActivityBar = container((props: {
             )}
 
             <div className="activity_bar__bottom">
-                {!store.isMobile && store.websiteSections.length > 0 && (
-                    <Clickable onClick={() => {
-                        const button = websiteButton.current!;
-                        const bar = button.closest(".activity_bar")!.getBoundingClientRect();
-                        store.openWebsiteMenu(bar.right + 8, button.getBoundingClientRect().bottom);
-                    }}>
-                        <button
-                            ref={websiteButton}
-                            className={"activity_bar__website_btn" + (store.websiteMenu.isVisible ? " activity_bar__website_btn--open" : "")}
-                            title={t("website_menu_label")}
-                            aria-label={t("website_menu_label")}
-                        >
+                {!store.isMobile && store.showWebsiteButton && (
+                    <Clickable onClick={() => store.openWebsite()}>
+                        <button className="activity_bar__website_btn" title={t("website_open")} aria-label={t("website_open")}>
                             <svg style={{ width: "1.1875rem", height: "1.1875rem" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <circle cx="12" cy="12" r="10"/>
                                 <line x1="12" y1="16" x2="12" y2="12"/>
@@ -114,14 +94,13 @@ export const ActivityBar = container((props: {
                         </button>
                     </Clickable>
                 )}
-                <ContextMenu store={store.websiteMenu} options={store.websiteMenu.options ?? []} />
                 {!store.isMobile && <NotificationBell />}
                 <Clickable onClick={() => store.toggleAccountMenu()}>
                     <button
                         className="activity_bar__account_btn"
                         aria-label={t("account_menu_label")}
                     >
-                        <span className="activity_bar__avatar">{initials}</span>
+                        <img className="activity_bar__sign" src="/sign.svg" alt="" draggable={false} />
                         {store.isMobile && store.unreadNotifications > 0 && (
                             <span className="activity_bar__avatar_badge" data-testid="avatar-unread-badge">
                                 {store.unreadNotifications > 99 ? "99+" : store.unreadNotifications}
@@ -212,16 +191,6 @@ export const ActivityBar = container((props: {
                         <Clickable onClick={() => store.openSetupAgentModal()}>
                             <button className="activity_bar__settings_btn">{t("account_setup_agent")}</button>
                         </Clickable>
-                        {store.isMobile && store.websiteSections.length > 0 && <>
-                            <div className="activity_bar__account_divider" />
-                            <div className="activity_bar__menu_caption">{t("website_menu_label")}</div>
-                            {store.websiteSections.map(section => (
-                                <Clickable key={section.anchor} onClick={() => store.openWebsiteSection(section.anchor)}>
-                                    <button className="activity_bar__settings_btn">{section.title}</button>
-                                </Clickable>
-                            ))}
-                            <div className="activity_bar__account_divider" />
-                        </>}
                         <Clickable onClick={() => store.signOut()}>
                             <button className="activity_bar__sign_out">{t("account_sign_out")}</button>
                         </Clickable>

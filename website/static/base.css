@@ -27,6 +27,13 @@ html, body {
     -webkit-font-smoothing: antialiased;
 }
 
+/* No zoom by two fingers or a double tap on touch screens: iPhone Safari ignores user-scalable of the viewport tag. */
+@media (pointer: coarse) {
+    html {
+        touch-action: pan-x pan-y;
+    }
+}
+
 body {
     background: var(--bg);
     color: var(--text);
@@ -116,11 +123,8 @@ a {
 .header__logo {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
     margin-right: auto;
-    font-size: 24px;
-    font-weight: 800;
-    text-decoration: none;
 }
 
 .header__nav {
@@ -149,6 +153,7 @@ a {
 .footer__inner {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 32px;
     max-width: 1240px;
     margin: 0 auto;
@@ -156,9 +161,10 @@ a {
 }
 
 .footer__logo {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     margin-right: auto;
-    color: #fff;
-    font-weight: 800;
 }
 
 @media (max-width: 860px) {
@@ -168,6 +174,10 @@ a {
 
     .wrap {
         padding: 0 20px;
+    }
+
+    .footer__inner {
+        gap: 20px;
     }
 
     .header__inner {

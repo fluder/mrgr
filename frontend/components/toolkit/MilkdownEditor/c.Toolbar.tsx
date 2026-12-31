@@ -11,7 +11,7 @@ const ITEMS: { action: ToolbarAction; label: React.ReactNode; title: Parameters<
     { action: "ordered", label: "1.", title: "md_tool_ordered" },
     { action: "code", label: "</>", title: "md_tool_code" },
     { action: "link", label: <Icon name="link" />, title: "md_tool_link" },
-    { action: "table", label: "▦", title: "md_tool_table" },
+    { action: "table", label: <Icon name="table" />, title: "md_tool_table" },
 ];
 
 export function MilkdownToolbar(props: { store: MilkdownEditorStore }) {

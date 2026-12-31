@@ -925,6 +925,20 @@
     }
 }
 
+/* An open set, or one whose action runs: an accent tint, opaque like the resting header. */
+.review_section__agent_session--active {
+    --set-tint: color-mix(in srgb, var(--color-accent) 22%, transparent);
+    color: var(--color-text);
+    background: linear-gradient(var(--set-tint), var(--set-tint)), var(--color-bg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .review_section__agent_session--active:hover {
+        --set-tint: color-mix(in srgb, var(--color-accent) 30%, transparent);
+        background: linear-gradient(var(--set-tint), var(--set-tint)), var(--color-bg);
+    }
+}
+
 /* The delivery's task label: the header's anchor (bolder and larger than the change rows). */
 .review_section__agent_session .review_section__agent_title {
     font-weight: 600;

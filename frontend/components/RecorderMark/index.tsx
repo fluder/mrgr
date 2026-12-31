@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { recorderStore } from "@/recorder/store";
 import { addMark } from "@/recorder/recorder";
 import "./s.recorder_mark.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Small corner button that adds a titled mark (optionally tied to a task) to the recording.
 // `rr-block`: the control itself is not part of the recording.
@@ -42,7 +43,7 @@ export const RecorderMark = observer(function RecorderMark() {
                 title={store.sendFailed ? t("recorder_send_failed") : t("recorder_mark_button")}
                 onClick={() => store.markFormOpen ? store.closeMarkForm() : store.openMarkForm()}
             >
-                ●
+                <Icon name="record" line />
             </button>
         </div>
     );

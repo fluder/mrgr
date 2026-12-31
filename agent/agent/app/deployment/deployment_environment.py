@@ -361,6 +361,20 @@ class DeploymentEnvironment(Observable):
             self._refresh_task = self.create_task(self._refresh_services())
         return self._refresh_task
 
+    def _refresh_after_deploy(self) -> None:
+        """Check the services anew. A check that runs already may have read them before the deploy ended: one more follows it."""
+        running = self._refresh_task
+
+        def start(_=None) -> None:
+            # Not when another check began meanwhile, the agent stops, or the environment was removed.
+            if (self._refresh_task is running and not (running and running.cancelled())
+                    and any(env is self for env in self._get_envs())):
+                self._start_refresh()
+        if running is None or running.done():
+            start()
+        else:
+            running.add_done_callback(start)
+
     @traced(kind="background")
     async def _refresh_services(self) -> None:
         started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -471,6 +485,7 @@ class DeploymentEnvironment(Observable):
                 svc.failed_source = record.get("failed", "")
                 svc.unfinished_source = record.get("unfinished", "")
         self.create_task(self._persist())
+        self._refresh_after_deploy()
 
     def _make_service(self, name: str, engine: IDeploymentEngine, vault, env_name: str | None) -> DeploymentService:
         recorded = self._sources.get(name) or {}

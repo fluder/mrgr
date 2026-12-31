@@ -5,6 +5,7 @@ import { ContextMenu } from "@/components/toolkit/ContextMenu";
 import { ContextMenuStore, ContextMenuOption } from "@/components/toolkit/ContextMenu/store";
 import { t } from "@/i18n";
 import "./s.team_settings.css";
+import { Icon } from "@/components/toolkit/Icon";
 
 // Small muted "⋯" button at the end of a list row; opens the toolkit context menu with Duplicate / Remove.
 // Optional items/onSelect replace the default two options (used e.g. by the dashboard with a single "Delete").
@@ -26,7 +27,7 @@ export const RowMenu = observer(function RowMenu(props: {
     };
     return (
         <>
-            <button className={`team_settings__more${props.active ? " team_settings__more--active" : ""}`} aria-current={props.active || undefined} title={t("ts_actions")} data-testid={props.testId} disabled={props.disabled} onClick={open}>⋯</button>
+            <button className={`team_settings__more${props.active ? " team_settings__more--active" : ""}`} aria-current={props.active || undefined} title={t("ts_actions")} data-testid={props.testId} disabled={props.disabled} onClick={open}><Icon name="more" line /></button>
             <ContextMenu store={menu} options={menu.options ?? []} />
         </>
     );

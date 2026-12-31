@@ -4,6 +4,8 @@ import { t } from "@/i18n";
 import { TeamSettingsStore } from "./store";
 import "./s.team_settings.css";
 import { SelectInput } from "@/components/toolkit/SelectInput";
+import { AgentSelect, ModelSelect } from "./c.ModelSelect";
+import { MatrixRow } from "./c.MatrixRow";
 
 // One row per member: harness, talker model + effort, doer model + effort ("" = the talker's).
 const LINE_LABEL: Record<number, string> = { 0: "ts_line_harness", 1: "ts_line_talker", 3: "ts_line_doer" };
@@ -25,39 +27,6 @@ export const ModelsMatrix = observer(function ModelsMatrix(props: { store: TeamS
                     const effort = store.memberValue(m, "effort");
                     const models = harness?.models ?? [];
                     const efforts = harness?.efforts ?? [];
-                    const cell = (i: number, node: React.ReactNode, wide = false) => (
-                        <React.Fragment key={i}>
-                            {LINE_LABEL[i] && <td className="team_settings__models_label">{t(LINE_LABEL[i] as any)}</td>}
-                            <td className={wide ? "team_settings__models_wide" : undefined}>{node}</td>
-                        </React.Fragment>
-                    );
-                    // The talker's field shows what the agent uses as chosen; it is saved only on a pick.
-                    const talkerModelSelect = (testId: string) => {
-                        const status = harness?.status;
-                        const loading = status === "unknown" || status === "checking";
-                        // Only a successful check vouches for it: a later failed one keeps the old value.
-                        const current = status === "ready" ? harness?.current_model ?? "" : "";
-                        const shown = model || current;
-                        const options = models.map(o => ({ value: o.value, title: o.name }));
-                        for (const value of [current, model]) {
-                            if (value && !options.some(o => o.value === value)) options.push({ value, title: value });
-                        }
-                        const failed = status === "error" || status === "unauthenticated";
-                        const title = options.find(o => o.value === shown)?.title
-                            ?? t(failed && !options.length ? "settings_model_unavailable" : "teams_default");
-                        const label = loading ? (
-                            <>
-                                <span className="agent_pane__tab_spinner agent_pane__model_spinner" />
-                                {t("settings_model_loading")}
-                            </>
-                        ) : title;
-                        return (
-                            <SelectInput className="teams_settings__select_input" testId={testId} value={shown}
-                                    isDisabled={!harness || loading || !options.length}
-                                    onChange={v => store.setMember(m, { model: v ?? "" })}
-                                    valueContent={label} options={options} />
-                        );
-                    };
                     const doerModelSelect = (testId: string) => {
                         const value = store.memberValue(m, "doer_model");
                         return (
@@ -77,19 +46,17 @@ export const ModelsMatrix = observer(function ModelsMatrix(props: { store: TeamS
                                     ...efforts.map(o => ({ value: o.value, title: o.name })),
                                     ...(value && !efforts.some(o => o.value === value) ? [{ value, title: value }] : [])]} />
                     ); };
+                    const cells = [
+                        <AgentSelect harnesses={store.harnesses} value={backend} emptyTitle={t("teams_choose_agent")} testId={`models-harness-${m.name}`}
+                                onChange={v => store.setBackend(m, v)} />,
+                        <ModelSelect harness={harness} model={model} testId={`models-model-${m.name}`} onChange={v => store.setMember(m, { model: v })} />,
+                        effortSelect(false, `models-effort-${m.name}`),
+                        doerModelSelect(`models-doer-model-${m.name}`),
+                        effortSelect(true, `models-doer-effort-${m.name}`),
+                    ];
                     return (
-                        <tr key={m.id}>
-                            <td className="team_settings__models_name">{store.memberValue(m, "name")}</td>
-                            {cell(0, (
-                                <SelectInput className="teams_settings__select_input" testId={`models-harness-${m.name}`} value={backend}
-                                        onChange={v => store.setBackend(m, v ?? "")}
-                                        options={[{ value: "", title: t("teams_choose_agent") }, ...Object.entries(store.harnesses).map(([id, h]) => ({ value: id, title: h.info.name }))]} />
-                            ), true)}
-                            {cell(1, talkerModelSelect(`models-model-${m.name}`))}
-                            {cell(2, effortSelect(false, `models-effort-${m.name}`))}
-                            {cell(3, doerModelSelect(`models-doer-model-${m.name}`))}
-                            {cell(4, effortSelect(true, `models-doer-effort-${m.name}`))}
-                        </tr>
+                        <MatrixRow key={m.id} name={store.memberValue(m, "name")}
+                            cells={cells.map((node, i) => ({ label: LINE_LABEL[i] ? t(LINE_LABEL[i] as any) : undefined, node, wide: i === 0 }))} />
                     );
                 })}</tbody>
             </table>
